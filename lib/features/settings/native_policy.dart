@@ -96,7 +96,12 @@ class _PolicyState extends State<NativePolicyPage> {
         if (snap.hasError) {
           return Center(
             child: TextButton(
-              onPressed: () => setState(() => page = load()),
+              onPressed: () {
+                final next = load();
+                setState(() {
+                  page = next;
+                });
+              },
               child: const Text('Retry'),
             ),
           );

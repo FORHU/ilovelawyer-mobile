@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ilovelawyer_mobile/core/network/api_client.dart';
 import 'package:ilovelawyer_mobile/features/lawyers/consultation_request.dart';
 
 void main() {
@@ -7,15 +8,35 @@ void main() {
     testWidgets(
       '$tenant consultation requests require separate current choices before submission',
       (t) async {
+        t.view.physicalSize = const Size(560, 1800);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
         final posts = <Map>[];
+        var version = 1;
         Future<dynamic> api(String m, String path, {Object? body}) async {
           if (path == '/client/cases') {
             return <Map<String, dynamic>>[
               {'id': 'c', 'title': 'Deposit'},
             ];
           }
+          if (path == '/client/cases/c/consultation-preview') {
+            return <String, dynamic>{
+              'summary': 'Summary $version',
+              'requestSummary': tenant == 'KR'
+                  ? 'KR initial brief'
+                  : 'Summary $version',
+              'caseAreas': ['Housing'],
+              'summaryVersion': 'v$version',
+              'documents': [
+                <String, dynamic>{'id': 'a', 'name': 'Deposit.pdf'},
+                <String, dynamic>{'id': 'b', 'name': 'Lease.pdf'},
+              ],
+            };
+          }
           if (path.contains('/eligibility?')) return {'eligible': true};
           if (path.contains('/consent?')) {
+            expect(path, contains('selective=true'));
             return <String, dynamic>{
               'version': 'v4',
               'workflow': tenant == 'KR' ? 'KR_DIRECT' : 'DIRECT',
@@ -36,6 +57,10 @@ void main() {
           }
           if (path == '/client/lawyer-requests' && m == 'POST') {
             posts.add(body as Map);
+            if (tenant == 'UK' && version == 1) {
+              version = 2;
+              throw const ApiException(409, 'changed', code: 'SUMMARY_CHANGED');
+            }
             return {'id': 'r'};
           }
           if (path == '/client/lawyer-requests/r') {
@@ -60,18 +85,75 @@ void main() {
         );
         await t.pumpAndSettle();
         final send = find.widgetWithText(FilledButton, 'Send request');
+        expect(find.text('Summary 1'), findsOneWidget);
+        if (tenant == 'KR') {
+          expect(find.text('KR initial brief'), findsOneWidget);
+          expect(find.text('Housing'), findsOneWidget);
+          expect(
+            find.text('Case summary · Available after approval'),
+            findsOneWidget,
+          );
+        }
         expect(t.widget<FilledButton>(send).onPressed, isNull);
-        final checks = find.byType(CheckboxListTile);
-        for (var i = 0; i < (tenant == 'KR' ? 2 : 1); i++) {
-          await t.ensureVisible(checks.at(i));
-          await t.tap(checks.at(i));
+        Future<void> tap(Finder control) async {
+          await t.ensureVisible(control);
+          await t.tap(control);
           await t.pumpAndSettle();
         }
-        await t.ensureVisible(send);
-        await t.tap(send);
-        await t.pumpAndSettle();
-        expect(posts.single['lawyerId'], 'l');
-        expect(posts.single['consentVersion'], 'v4');
+
+        final conversation = find.byKey(const Key('share-conversation'));
+        expect(t.widget<CheckboxListTile>(conversation).value, isFalse);
+        final file = find.byKey(const ValueKey('share-file-a'));
+        expect(t.widget<CheckboxListTile>(file).value, isFalse);
+        final noteDisclosure = find.text(
+          'Your chosen lawyer will receive this note after approval.',
+        );
+        expect(noteDisclosure, tenant == 'UK' ? findsOneWidget : findsNothing);
+        if (tenant == 'UK') {
+          await t.enterText(
+            find.widgetWithText(TextField, 'Note for your lawyer (optional)'),
+            '  Please call tomorrow.  ',
+          );
+          await tap(file);
+          await tap(conversation);
+          await t.enterText(
+            find.widgetWithText(
+              TextField,
+              'Names for the conflict check (optional, one per line)',
+            ),
+            'Opposing Person',
+          );
+        }
+        Future<void> agree() async {
+          for (final key
+              in (tenant == 'KR' ? ['PARTIES', 'AREA'] : ['consent'])) {
+            await tap(find.byKey(ValueKey('permission-$key')));
+          }
+        }
+
+        await agree();
+        await tap(send);
+        if (tenant == 'UK') {
+          expect(find.text('Summary 2'), findsOneWidget);
+          expect(t.widget<FilledButton>(send).onPressed, isNull);
+          expect(posts.length, 1);
+          await agree();
+          await tap(send);
+          expect(posts.length, 2);
+          expect(posts.last['summaryVersion'], 'v2');
+          expect(posts.last['sharedDocumentIds'], ['a']);
+          expect(posts.last['conflictNames'], ['Opposing Person']);
+          expect(posts.last['shareConversation'], isTrue);
+        } else {
+          expect(posts.single['sharedDocumentIds'], isEmpty);
+          expect(posts.single['shareConversation'], isFalse);
+        }
+        expect(
+          posts.last['note'],
+          tenant == 'UK' ? 'Please call tomorrow.' : '',
+        );
+        expect(posts.last['lawyerId'], 'l');
+        expect(posts.last['consentVersion'], 'v4');
         if (tenant == 'KR') {
           expect(posts.single['sharing'], {
             'version': 'sharing1',
@@ -79,7 +161,7 @@ void main() {
             'names': [],
           });
         } else {
-          expect(posts.single.containsKey('sharing'), isFalse);
+          expect(posts.last.containsKey('sharing'), isFalse);
         }
         expect(find.text('Withdraw request'), findsOneWidget);
       },

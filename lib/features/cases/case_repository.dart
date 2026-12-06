@@ -51,6 +51,7 @@ class CaseProgress {
     required this.done,
     required this.total,
     this.nextEvidence,
+    this.nextEvidenceId,
     this.nextStep,
     this.events = 0,
     this.documents = 0,
@@ -64,6 +65,9 @@ class CaseProgress {
       nextEvidence: next?['kind'] == 'evidence'
           ? next!['label'] as String?
           : null,
+      nextEvidenceId: next?['kind'] == 'evidence'
+          ? next!['id'] as String?
+          : null,
       nextStep: next?['kind'] == 'step' ? next!['step'] as String? : null,
       events: json['events'] as int? ?? 0,
       documents: json['documents'] as int? ?? 0,
@@ -73,7 +77,7 @@ class CaseProgress {
   final int done, total, events, documents, questionsLeft;
 
   /// A piece of proof to add next, by name; else [nextStep]: story, area, place, proof or questions.
-  final String? nextEvidence, nextStep;
+  final String? nextEvidence, nextEvidenceId, nextStep;
 }
 
 class CaseArea {
@@ -105,6 +109,7 @@ class CaseOverview {
 
 class CaseRepository extends ChangeNotifier {
   CaseRepository(this.request);
+  void refresh() => notifyListeners();
   final CaseRequest request;
   Future<int?> caseCredits() async {
     final pricing = await request('GET', '/client/pricing');
@@ -163,7 +168,7 @@ class CaseRepository extends ChangeNotifier {
           )
           as Json,
     );
-    notifyListeners();
+    refresh();
     return created;
   }
 }

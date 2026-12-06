@@ -26,7 +26,12 @@ class CreateCase extends StatefulWidget {
     this.pickFiles = openFiles,
     this.createVoiceRecorder = createMicrophoneRecorder,
     this.onReviewConsent,
+    this.confirmConsent,
+    this.confirmRecording,
+    this.onStoryCreated,
   });
+  final Future<bool> Function(BuildContext)? confirmConsent, confirmRecording;
+  final void Function(String, List<XFile>)? onStoryCreated;
   final VoiceRecorder Function() createVoiceRecorder;
   final Future<void> Function(BuildContext)? onReviewConsent;
   final CaseRepository repo;
@@ -53,10 +58,7 @@ class _CreateCaseState extends State<CreateCase> {
   final scroll = ScrollController();
   final areas = <String>{}, people = <_Party>[];
   late final files = [...widget.initialDraft.files];
-  late bool story =
-      widget.tenant != 'PH' &&
-      !widget.preferForm &&
-      widget.initialDraft.story.trim().isEmpty;
+  late bool story = widget.tenant != 'PH' && !widget.preferForm;
   String? region, side, fee, error;
   String budget = 'Not sure';
   int step = 0;
@@ -273,6 +275,10 @@ class _CreateCaseState extends State<CreateCase> {
   }
 
   Future<void> recordStory() async {
+    if (widget.confirmRecording != null &&
+        (await widget.confirmRecording!(context) != true || !mounted)) {
+      return;
+    }
     final transcript = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -283,7 +289,11 @@ class _CreateCaseState extends State<CreateCase> {
         korean: ko,
         initialText: notes.text,
 
-        maxLength: kr ? 11000 : 900,
+        maxLength: story
+            ? 8000
+            : kr
+            ? 11000
+            : 900,
         request: widget.repo.request,
         createRecorder: widget.createVoiceRecorder,
         onReviewConsent: widget.onReviewConsent,
@@ -296,7 +306,53 @@ class _CreateCaseState extends State<CreateCase> {
         transcript.split('\n').first.runes.take(75),
       );
     }
-    setState(() => story = false);
+    setState(() {});
+  }
+
+  Future<void> sendStory() async {
+    if (busy) return;
+    final text = notes.text.trim();
+    if (text.length < 20 || text.length > 8000) {
+      setState(
+        () => error = t(
+          'Write between 20 and 8,000 characters.',
+          '20자 이상 8,000자 이하로 입력해 주세요.',
+        ),
+      );
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (await widget.confirmConsent?.call(context) != true || !mounted) {
+        return;
+      }
+      final result = await widget.repo.request(
+        'POST',
+        '/client/cases/story',
+        body: {'text': text},
+      );
+      final id = result['case']['id'] as String;
+      if (mounted) {
+        (widget.onStoryCreated ?? widget.onCreated)(
+          id,
+          List.unmodifiable(files),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => error = t(
+            'Could not confirm submission. Check My cases before sending again.',
+            '전송을 확인하지 못했습니다. 다시 보내기 전에 내 사건을 확인하세요.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Widget heading(String name, String subtitle) => Padding(
@@ -481,7 +537,11 @@ class _CreateCaseState extends State<CreateCase> {
       controller: notes,
       minLines: 3,
       maxLines: 7,
-      maxLength: kr ? 11000 : 900,
+      maxLength: story
+          ? 8000
+          : kr
+          ? 11000
+          : 900,
       decoration: input(t('Tell us what happened.', '자세히 알려 주세요.')),
     ),
     if (widget.tenant != 'PH')
@@ -489,7 +549,7 @@ class _CreateCaseState extends State<CreateCase> {
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
           key: const Key('voice-start'),
-          onPressed: recordStory,
+          onPressed: busy ? null : recordStory,
           icon: const Icon(Icons.mic_none),
           label: Text(t('Add by voice', '음성으로 추가하기')),
         ),
@@ -617,6 +677,56 @@ class _CreateCaseState extends State<CreateCase> {
         choice(name, fee == code, () => setState(() => fee = code)),
     ],
   ];
+  List<Widget> filePicker() => [
+    Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: OutlinedButton.icon(
+        onPressed: busy || picking ? null : pick,
+        style: OutlinedButton.styleFrom(
+          minimumSize: story ? const Size(0, 36) : const Size.fromHeight(52),
+          padding: story
+              ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+              : null,
+          textStyle: story
+              ? const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)
+              : null,
+        ),
+        icon: Icon(
+          Icons.upload_file_outlined,
+          size: story ? 16 : null,
+          color: Brand.of(context).accent,
+        ),
+        label: Text(
+          story
+              ? t('Attach files (optional)', '파일 첨부 (선택)')
+              : t('Choose files', '파일 선택'),
+        ),
+      ),
+    ),
+    Text(
+      story
+          ? t(
+              'Review these in your evidence space before adding them to your case.',
+              '사건에 추가하기 전에 증거 공간에서 확인하세요.',
+            )
+          : t('They upload once your case is created.', '사건이 생성되면 업로드됩니다.'),
+      style: story
+          ? TextStyle(fontSize: 12, height: 1.4, color: Brand.of(context).muted)
+          : Theme.of(context).textTheme.bodySmall,
+    ),
+    for (final (i, file) in files.indexed)
+      ListTile(
+        contentPadding: const EdgeInsets.only(left: 4),
+        leading: const Icon(Icons.description_outlined),
+        title: Text(file.name),
+        trailing: IconButton(
+          tooltip: t('Remove', '삭제'),
+          icon: const Icon(Icons.close),
+          onPressed: busy ? null : () => setState(() => files.removeAt(i)),
+        ),
+      ),
+  ];
+
   List<Widget> filesStep() => [
     heading(
       t('Add your documents', '문서 추가'),
@@ -627,27 +737,7 @@ class _CreateCaseState extends State<CreateCase> {
         '증빙 서류를 첨부하거나 이 단계를 비워 둘 수 있습니다.',
       ),
     ),
-    OutlinedButton.icon(
-      onPressed: picking ? null : pick,
-      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-      icon: Icon(Icons.upload_file_outlined, color: Brand.of(context).accent),
-      label: Text(t('Choose files', '파일 선택')),
-    ),
-    Text(
-      t('They upload once your case is created.', '사건이 생성되면 업로드됩니다.'),
-      style: Theme.of(context).textTheme.bodySmall,
-    ),
-    for (final (i, file) in files.indexed)
-      ListTile(
-        contentPadding: const EdgeInsets.only(left: 4),
-        leading: const Icon(Icons.description_outlined),
-        title: Text(file.name),
-        trailing: IconButton(
-          tooltip: t('Remove', '삭제'),
-          icon: const Icon(Icons.close),
-          onPressed: () => setState(() => files.removeAt(i)),
-        ),
-      ),
+    ...filePicker(),
     const Divider(height: 30),
     label(t('Case summary', '사건 요약')),
     FolderCover(
@@ -660,125 +750,216 @@ class _CreateCaseState extends State<CreateCase> {
     final b = Brand.of(context);
     return Scaffold(
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-          children: [
-            Row(
-              children: [
-                RoundBack(onPressed: () => Navigator.maybePop(context)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 580),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
-                      Text(
-                        t('New case', '새 사건'),
-                        style: TextStyle(fontSize: 12, color: b.muted),
+                      RoundBack(
+                        onPressed: () {
+                          if (!busy) Navigator.maybePop(context);
+                        },
                       ),
-                      const SizedBox(height: 7),
-                      StepBar(step: 1, total: steps.length + 1),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              t('New case', '새 사건'),
+                              style: TextStyle(fontSize: 12, color: b.muted),
+                            ),
+                            const SizedBox(height: 7),
+                            StepBar(step: 1, total: steps.length + 1),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 28),
-            Eyebrow(t('Your story', '나의 이야기')),
-            const SizedBox(height: 10),
-            Semantics(
-              header: true,
-              child: Text(
-                t('What happened?\nJust tell us.', '무슨 일이 있었나요?\n그냥 말씀해 주세요.'),
-                style: display(36).copyWith(color: b.text),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              t(
-                "Talk the way you’d tell a friend. We’ll ask about anything we need.",
-                '친구에게 이야기하듯 말씀해 주세요. 필요한 건 저희가 여쭤볼게요.',
-              ),
-              style: TextStyle(fontSize: 15, height: 1.5, color: b.muted),
-            ),
-            const SizedBox(height: 26),
-            Container(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: b.accent.withValues(alpha: .45)),
-                color: b.accent.withValues(alpha: .05),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    t('Or start from one of these', '또는 이 중에서 시작하기'),
-                    style: eyebrowStyle(context),
+                  const SizedBox(height: 8),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: b.panel,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: b.line),
+                    ),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 20),
+                        Eyebrow(t('Your story', '나의 이야기')),
+                        const SizedBox(height: 6),
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            t(
+                              'What happened?\nJust tell us.',
+                              '무슨 일이 있었나요?\n그냥 말씀해 주세요.',
+                            ),
+                            style: display(32).copyWith(color: b.text),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          t(
+                            "Talk the way you’d tell a friend. We’ll ask about anything we need.",
+                            '친구에게 이야기하듯 말씀해 주세요. 필요한 건 저희가 여쭤볼게요.',
+                          ),
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 1.45,
+                            color: b.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          key: const Key('story-text'),
+                          controller: notes,
+                          enabled: !busy,
+                          minLines: 3,
+                          maxLines: 7,
+                          maxLength: 8000,
+                          decoration: InputDecoration(
+                            labelText: t('Tell your story', '이야기 입력'),
+                            filled: true,
+                            fillColor: b.canvas,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 14,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        ...filePicker(),
+                        const SizedBox(height: 18),
+                        Text(
+                          t('Or start from one of these', '또는 이 중에서 시작하기'),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: b.muted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 0,
+                          children: [
+                            for (final (en, k) in [
+                              ('I was let go without notice', '예고 없이 해고당했어요'),
+                              ('My employer owes me pay', '회사가 임금을 주지 않았어요'),
+                              (
+                                'My landlord kept my deposit',
+                                '집주인이 보증금을 돌려주지 않았어요',
+                              ),
+                              ('I got an eviction notice', '퇴거 통보를 받았어요'),
+                            ])
+                              ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                labelPadding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                backgroundColor: b.panel,
+                                shape: StadiumBorder(
+                                  side: BorderSide(color: b.line),
+                                ),
+                                side: BorderSide(color: b.line),
+                                labelStyle: TextStyle(
+                                  fontSize: 12.5,
+                                  color: b.text,
+                                ),
+                                label: Text(t(en, k)),
+                                onPressed: busy
+                                    ? null
+                                    : () {
+                                        setState(() => notes.text = t(en, k));
+                                      },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        if (error != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              error!,
+                              style: TextStyle(color: b.danger),
+                            ),
+                          ),
+                        FilledButton(
+                          key: const Key('story-send'),
+                          onPressed: busy || picking ? null : sendStory,
+                          child: Text(t('Review and send', '확인 후 보내기')),
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.mic_none),
+                          key: const Key('voice-start'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(48),
+                          ),
+                          onPressed: busy ? null : recordStory,
+                          label: Text(
+                            t('Tell your story by voice', '음성으로 이야기하기'),
+                          ),
+                        ),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => setState(() {
+                                    if (title.text.trim().isEmpty) {
+                                      title.text = String.fromCharCodes(
+                                        notes.text
+                                            .trim()
+                                            .split("\n")
+                                            .first
+                                            .runes
+                                            .take(75),
+                                      );
+                                    }
+                                    story = false;
+                                    error = null;
+                                  }),
+                            child: Text(
+                              t(
+                                'Prefer a form? Fill it in instead',
+                                '양식이 편하신가요? 양식으로 작성하기',
+                              ),
+                              style: TextStyle(
+                                color: b.muted,
+                                decoration: TextDecoration.underline,
+                                decorationColor: b.muted,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final (en, k) in [
-                        ('I was let go without notice', '예고 없이 해고당했어요'),
-                        ('My employer owes me pay', '회사가 임금을 주지 않았어요'),
-                        ('My landlord kept my deposit', '집주인이 보증금을 돌려주지 않았어요'),
-                        ('I got an eviction notice', '퇴거 통보를 받았어요'),
-                      ])
-                        ActionChip(
-                          avatar: Icon(Icons.add, size: 16, color: b.accent),
-                          label: Text(t(en, k)),
-                          onPressed: () {
-                            notes.text = t(en, k);
-                            setState(() => story = false);
-                          },
-                        ),
-                    ],
+                  Text(
+                    t(
+                      'AI guidance, not legal advice. Check dates before you rely on them.',
+                      'AI 안내이며 법률 자문이 아닙니다. 날짜는 직접 확인해 주세요.',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11.5, color: b.faint),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            TextButton(
-              onPressed: () => setState(() => story = false),
-              child: Text(
-                t('Prefer a form? Fill it in instead', '양식이 편하신가요? 양식으로 작성하기'),
-                style: TextStyle(
-                  color: b.text,
-                  decoration: TextDecoration.underline,
-                  decorationColor: b.accent,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FilledButton.icon(
-                icon: const Icon(Icons.mic_none),
-                key: const Key('voice-start'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(56),
-                ),
-                onPressed: recordStory,
-                label: Text(t('Tell your story by voice', '음성으로 이야기하기')),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                t(
-                  'AI guidance, not legal advice. Check dates before you rely on them.',
-                  'AI 안내이며 법률 자문이 아닙니다. 날짜는 직접 확인해 주세요.',
-                ),
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.5, color: b.faint),
-              ),
-            ],
           ),
         ),
       ),

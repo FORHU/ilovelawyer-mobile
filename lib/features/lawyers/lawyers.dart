@@ -95,9 +95,12 @@ class _LawyersPageState extends State<LawyersPage> {
       if (!mounted || version != generation) return;
       areas = defaults.first as List<CaseArea>;
       final cases = (defaults.last as List).whereType<Json>();
-      final current =
-          cases.where((c) => c['id'] == widget.caseId).firstOrNull ??
-          cases.firstOrNull;
+      final current = widget.caseId == null
+          ? cases.firstOrNull
+          : cases.where((c) => c['id'] == widget.caseId).firstOrNull;
+      if (widget.caseId != null && current == null) {
+        throw StateError('Selected case unavailable');
+      }
       final code = (current?['areas'] as List?)
           ?.whereType<Map>()
           .firstOrNull?['code'];

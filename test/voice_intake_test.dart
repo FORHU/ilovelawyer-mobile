@@ -170,9 +170,9 @@ void main() {
       await tester.enterText(key('voice-text'), 'My story');
       await tester.pump();
       await tap(tester, key('voice-continue'));
-      await waitFor(tester, key('case-title'));
+      await waitFor(tester, key('story-text'));
       expect(
-        tester.widget<TextField>(key('case-title')).controller!.text,
+        tester.widget<TextField>(key('story-text')).controller!.text,
         'My story',
       );
     },
@@ -199,6 +199,12 @@ void main() {
           'My deposit was returned late.',
         );
         await tap(tester, key('voice-continue'));
+        await waitFor(tester, key('story-text'));
+        expect(
+          tester.widget<TextField>(key('story-text')).controller!.text,
+          'My deposit was returned late.',
+        );
+        await tap(tester, find.text('Prefer a form? Fill it in instead'));
         await waitFor(tester, key('case-title'));
         expect(
           tester.widget<TextField>(key('case-title')).controller!.text,

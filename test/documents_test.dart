@@ -29,6 +29,43 @@ Future<void> upload(
 );
 void main() {
   test(
+    'story file retries a lost staging response without confirming it',
+    () async {
+      var grants = 0, puts = 0, saves = 0;
+      final repo = DocumentsRepository(
+        apiOrigin: origin,
+        clientWebOrigin: () => origin,
+        storageClient: () => MockClient((_) async {
+          puts++;
+          return http.Response('', 200);
+        }),
+        request: (method, path, {body}) async {
+          expect(method, 'POST');
+          switch (path) {
+            case '/client/cases/story-case/evidence/drafts':
+              grants++;
+              return {
+                'id': 'the-draft',
+                'uploadUrl': 'https://storage.example.com/proof',
+              };
+            case '/client/cases/story-case/evidence/drafts/the-draft/uploaded':
+              if (++saves == 1) throw StateError('response lost');
+              return {'id': 'original'};
+            default:
+              fail(path);
+          }
+        },
+      );
+      final file = PendingEvidence(sample(), null), control = UploadControl();
+      await expectLater(
+        repo.stageStoryFile('story-case', file, control),
+        throwsStateError,
+      );
+      await repo.stageStoryFile('story-case', file, control);
+      expect([grants, puts, saves], [1, 1, 2]);
+    },
+  );
+  test(
     'suggested proof retry acknowledges the same original and suggestion',
     () async {
       var grants = 0, puts = 0, attempts = 0;

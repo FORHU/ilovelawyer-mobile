@@ -1,7 +1,9 @@
+import '../documents/add_proof_sheet.dart';
 import 'dart:math' as math;
 
 import '../documents/original_preview.dart';
 import 'case_interview.dart';
+import 'story_attachments.dart';
 import '../../design_system/theme.dart';
 import 'client_shell.dart';
 import '../lawyers/consultation_request.dart';
@@ -20,7 +22,13 @@ String caseDate(BuildContext context, DateTime at) {
 }
 
 class CaseLoad<T> extends StatefulWidget {
-  const CaseLoad({super.key, required this.load, required this.render});
+  const CaseLoad({
+    super.key,
+    required this.load,
+    required this.render,
+    this.refreshOn,
+  });
+  final Listenable? refreshOn;
   final Future<T> Function() load;
   final Widget Function(T) render;
   @override
@@ -28,10 +36,37 @@ class CaseLoad<T> extends StatefulWidget {
 }
 
 class _CaseLoadState<T> extends State<CaseLoad<T>> {
-  late Future<T> result = widget.load();
+  Future<T>? result;
+  void reload() {
+    setState(() {
+      result = null;
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.refreshOn?.addListener(reload);
+  }
+
+  @override
+  void didUpdateWidget(CaseLoad<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshOn != widget.refreshOn) {
+      oldWidget.refreshOn?.removeListener(reload);
+      widget.refreshOn?.addListener(reload);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.refreshOn?.removeListener(reload);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<T>(
-    future: result,
+    future: result ??= widget.load(),
     builder: (context, s) {
       if (s.connectionState != ConnectionState.done) {
         return const Center(
@@ -48,7 +83,7 @@ class _CaseLoadState<T> extends State<CaseLoad<T>> {
             children: [
               Text(AppLocalizations.of(context)!.loadFailed),
               TextButton(
-                onPressed: () => setState(() => result = widget.load()),
+                onPressed: reload,
                 child: Text(AppLocalizations.of(context)!.retry),
               ),
             ],
@@ -220,7 +255,8 @@ class _FolderPainter extends CustomPainter {
 }
 
 class _CaseFolder extends StatelessWidget {
-  const _CaseFolder(this.item, {this.archived = false});
+  const _CaseFolder(this.item, {this.archived = false, this.addProof});
+  final VoidCallback? addProof;
   final ClientCase item;
   final bool archived;
 
@@ -333,12 +369,23 @@ class _CaseFolder extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            _next(context, progress),
-                            style: TextStyle(
-                              color: b.onRaised,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
+                          InkWell(
+                            onTap:
+                                !archived &&
+                                    (progress.nextEvidence != null ||
+                                        progress.nextStep == 'proof')
+                                ? addProof
+                                : null,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Text(
+                                _next(context, progress),
+                                style: TextStyle(
+                                  color: b.onRaised,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -452,9 +499,11 @@ class MyCases extends StatefulWidget {
     super.key,
     required this.repo,
     required this.signOut,
+    this.documents,
     required this.tenant,
     required this.openClient,
   });
+  final DocumentsRepository? documents;
   final String tenant;
   final Future<bool> Function(Uri) openClient;
   final CaseRepository repo;
@@ -659,7 +708,22 @@ class _MyCasesState extends State<MyCases> {
                     for (final c in matches)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 16),
-                        child: _CaseFolder(c, archived: archived),
+                        child: _CaseFolder(
+                          c,
+                          archived: archived,
+                          addProof: widget.documents == null
+                              ? null
+                              : () async {
+                                  final saved = await showAddProofSheet(
+                                    context,
+                                    documents: widget.documents!,
+                                    caseId: c.id,
+                                    tenant: widget.tenant,
+                                    suggestionId: c.progress?.nextEvidenceId,
+                                  );
+                                  if (saved && mounted) widget.repo.refresh();
+                                },
+                        ),
                       ),
                   ],
                 );
@@ -682,6 +746,7 @@ class CaseDetails extends StatelessWidget {
     required this.id,
     this.overview = false,
     this.showLawyer = false,
+    this.attachments,
     this.onReviewConsent,
   });
   final CaseRepository repo;
@@ -693,10 +758,12 @@ class CaseDetails extends StatelessWidget {
   final Future<bool> Function(Uri) openClient;
   final String id;
   final bool overview, showLawyer;
+  final StoryAttachments? attachments;
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
       child: CaseLoad<ClientCase>(
+        refreshOn: repo,
         load: () => repo.get(id),
         render: (c) {
           final ko = korean(context);
@@ -829,6 +896,12 @@ class CaseDetails extends StatelessWidget {
                     : ListView(
                         padding: const EdgeInsets.fromLTRB(22, 26, 22, 32),
                         children: [
+                          if (attachments case final items?)
+                            StoryAttachmentStatus(
+                              attachments: items,
+                              korean: ko,
+                              onOpen: () => context.push('$path/evidence'),
+                            ),
                           if (c.notes.isNotEmpty) ...[
                             Eyebrow(AppLocalizations.of(context)!.yourNotes),
                             const SizedBox(height: 10),
@@ -846,6 +919,16 @@ class CaseDetails extends StatelessWidget {
                           ),
                           const SizedBox(height: 26),
                           _CaseActions(
+                            addProof: () async {
+                              if (await showAddProofSheet(
+                                context,
+                                documents: docs,
+                                caseId: id,
+                                tenant: tenant,
+                              )) {
+                                repo.refresh();
+                              }
+                            },
                             path: path,
                             caseId: id,
                             lawyers: tenant != 'PH',
@@ -995,7 +1078,9 @@ class _CaseActions extends StatelessWidget {
     required this.path,
     required this.caseId,
     required this.lawyers,
+    required this.addProof,
   });
+  final VoidCallback addProof;
   final String path, caseId;
   final bool lawyers;
   @override
@@ -1054,7 +1139,7 @@ class _CaseActions extends StatelessWidget {
                 Icons.upload_outlined,
                 ko ? '증거 추가' : 'Add proof',
                 ko ? '사진, 파일, 이메일' : 'Photos, files, emails',
-                () => context.push('$path/evidence'),
+                addProof,
               ),
             ),
           ],
@@ -1070,7 +1155,7 @@ class _CaseActions extends StatelessWidget {
               contentPadding: const EdgeInsets.symmetric(horizontal: 18),
               leading: Icon(Icons.balance_outlined, color: brass),
               title: Text(
-                ko ? '상담 요청' : 'Consultation requests',
+                ko ? '변호사 상담 요청' : 'Request a lawyer',
                 style: TextStyle(
                   color: b.onRaised,
                   fontWeight: FontWeight.w600,

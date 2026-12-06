@@ -48,8 +48,9 @@ class VoiceIntake extends StatefulWidget {
     required this.request,
     required this.createRecorder,
     this.onReviewConsent,
+    this.isNote = false,
   });
-  final bool korean;
+  final bool korean, isNote;
   final String initialText;
   final int maxLength;
   final CaseRequest request;
@@ -271,7 +272,9 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
                   children: [
                     Expanded(
                       child: Text(
-                        t('Your story', '나의 이야기'),
+                        widget.isNote
+                            ? t('Proof note', '증거 메모')
+                            : t('Your story', '나의 이야기'),
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
@@ -316,7 +319,11 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
                         });
                       }
                     },
-                    child: Text(t('Type my story instead', '대신 직접 입력하기')),
+                    child: Text(
+                      widget.isNote
+                          ? t('Type my note instead', '메모 직접 입력')
+                          : t('Type my story instead', '대신 직접 입력하기'),
+                    ),
                   ),
                 ] else if (!editing) ...[
                   const LinearProgressIndicator(),
@@ -339,10 +346,9 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
                     minLines: 3,
                     maxLines: 6,
                     decoration: InputDecoration(
-                      labelText: t(
-                        'Review or type your story',
-                        '내용 확인 또는 직접 입력',
-                      ),
+                      labelText: widget.isNote
+                          ? t('Review or type your note', '메모 확인 또는 입력')
+                          : t('Review or type your story', '내용 확인 또는 직접 입력'),
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
@@ -370,7 +376,11 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
                             text.text.characters.length > widget.maxLength
                         ? null
                         : () => Navigator.pop(context, text.text.trim()),
-                    child: Text(t('Use this story', '이 내용으로 계속하기')),
+                    child: Text(
+                      widget.isNote
+                          ? t('Use this note', '이 메모 사용')
+                          : t('Use this story', '이 내용으로 계속하기'),
+                    ),
                   ),
                 ],
               ],
