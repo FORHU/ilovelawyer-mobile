@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ void main() {
     (tester) async {
       const text = 'The deposit was never returned.';
       var allow = false;
+      final pending = Completer<void>();
       final created = <String>[];
       final attachments = <String>[];
       final requests = <Object?>[];
@@ -32,6 +34,7 @@ void main() {
               expect(path, '/client/cases/story');
               expect(method, 'POST');
               requests.add(body);
+              await pending.future;
               return {
                 'case': {'id': 'saved'},
               };
@@ -52,6 +55,11 @@ void main() {
       expect(created, isEmpty);
       allow = true;
       await tester.tap(send);
+      await tester.pump();
+      expect(find.text('Sending your story…'), findsOneWidget);
+      expect(tester.widget<FilledButton>(send).onPressed, isNull);
+      expect(created, isEmpty);
+      pending.complete();
       await tester.pumpAndSettle();
       expect(requests, [
         {'text': text},

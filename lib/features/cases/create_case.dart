@@ -63,6 +63,7 @@ class _CreateCaseState extends State<CreateCase> {
   String budget = 'Not sure';
   int step = 0;
   bool busy = false, picking = false;
+  bool sendingStory = false;
   bool get kr => widget.tenant == 'KR';
   bool get ko => kr && Localizations.localeOf(context).languageCode == 'ko';
   String t(String en, String korean) => ko ? korean : en;
@@ -329,6 +330,7 @@ class _CreateCaseState extends State<CreateCase> {
       if (await widget.confirmConsent?.call(context) != true || !mounted) {
         return;
       }
+      setState(() => sendingStory = true);
       final result = await widget.repo.request(
         'POST',
         '/client/cases/story',
@@ -351,7 +353,12 @@ class _CreateCaseState extends State<CreateCase> {
         );
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() {
+          busy = false;
+          sendingStory = false;
+        });
+      }
     }
   }
 
@@ -899,7 +906,14 @@ class _CreateCaseState extends State<CreateCase> {
                         FilledButton(
                           key: const Key('story-send'),
                           onPressed: busy || picking ? null : sendStory,
-                          child: Text(t('Review and send', '확인 후 보내기')),
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              sendingStory
+                                  ? t('Sending your story…', '이야기를 보내는 중…')
+                                  : t('Review and send', '확인 후 보내기'),
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 8),
                         OutlinedButton.icon(
