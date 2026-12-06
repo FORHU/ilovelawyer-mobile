@@ -104,6 +104,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Original summary'), findsOneWidget);
+      expect(find.text('No timeline events yet'), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle_outline), findsNothing);
       await tester.tap(find.text('Request a lawyer'));
       expect(choseLawyer, isTrue);
       await tester.ensureVisible(find.text('Correct the story'));

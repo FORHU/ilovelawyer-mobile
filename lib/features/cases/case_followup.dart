@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../documents/proof_date.dart';
 import 'story_attachments.dart';
 import 'package:flutter/material.dart';
@@ -495,6 +496,8 @@ class _ProofState extends State<CaseProof> {
   List<Json> docs = [], drafts = [], suggestions = [];
   final dates = <String, ProofDate?>{};
   bool busy = false, loaded = false, finished = false;
+  bool suggestionsFailed = false, loadingSuggestions = false;
+  int suggestionGeneration = 0;
   String? error;
   String get base => '/client${_root(widget.caseId)}';
   String t(String e, String k) => _copy(context, e, k);
@@ -532,19 +535,40 @@ class _ProofState extends State<CaseProof> {
     final result = await Future.wait([
       widget.request('GET', base),
       widget.request('GET', '$base/evidence/drafts'),
-      widget
-          .request('POST', '$base/evidence-suggestions', body: {})
-          .catchError(
-            (Object _) => <String, dynamic>{'suggestions': <dynamic>[]},
-          ),
     ]);
     if (mounted) {
       setState(() {
         docs = _rows(result[0]['documents']);
         drafts = _rows(result[1]);
-        suggestions = _rows(result[2]['suggestions']);
         loaded = true;
       });
+      unawaited(loadSuggestions());
+    }
+  }
+
+  Future<void> loadSuggestions() async {
+    final generation = ++suggestionGeneration;
+    setState(() {
+      loadingSuggestions = true;
+      suggestionsFailed = false;
+    });
+    try {
+      final response = await widget.request(
+        'POST',
+        '$base/evidence-suggestions',
+        body: {},
+      );
+      if (mounted && generation == suggestionGeneration) {
+        setState(() => suggestions = _rows(response['suggestions']));
+      }
+    } catch (_) {
+      if (mounted && generation == suggestionGeneration) {
+        setState(() => suggestionsFailed = true);
+      }
+    } finally {
+      if (mounted && generation == suggestionGeneration) {
+        setState(() => loadingSuggestions = false);
+      }
     }
   }
 
@@ -864,6 +888,30 @@ class _ProofState extends State<CaseProof> {
                   ),
                 section(t('Suggested for your case', '내 사건에 도움이 될 자료')),
                 const Divider(),
+                if (loadingSuggestions)
+                  Text(t('Looking for suggestions…', '추천 자료를 찾고 있습니다…'))
+                else if (suggestionsFailed) ...[
+                  Text(
+                    t(
+                      'Suggestions could not be loaded. You can still add your own proof.',
+                      '추천 자료를 불러오지 못했습니다. 증거는 직접 추가할 수 있습니다.',
+                    ),
+                  ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: busy ? null : loadSuggestions,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(t('Try again', '다시 시도')),
+                    ),
+                  ),
+                ] else if (suggestions.isEmpty)
+                  Text(
+                    t(
+                      'No suggestions for this case yet.',
+                      '아직 이 사건에 추천된 자료가 없습니다.',
+                    ),
+                  ),
                 for (final s in suggestions)
                   ListTile(
                     contentPadding: EdgeInsets.zero,

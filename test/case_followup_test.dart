@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilovelawyer_mobile/features/cases/case_followup.dart';
@@ -5,6 +6,66 @@ import 'package:ilovelawyer_mobile/features/cases/case_repository.dart';
 import 'package:ilovelawyer_mobile/core/network/api_client.dart';
 
 void main() {
+  testWidgets(
+    'manual proof stays usable while suggestions load, fail and retry',
+    (tester) async {
+      var attempts = 0;
+      final first = Completer<dynamic>();
+      final requests = <String>[];
+      Future<dynamic> api(String method, String path, {Object? body}) async {
+        requests.add(path);
+        if (path.endsWith('/evidence-suggestions')) {
+          if (++attempts == 1) return first.future;
+          return {
+            'suggestions': [
+              {
+                'id': 's1',
+                'title': 'Employment contract',
+                'why': 'Confirms your terms.',
+                'state': 'OPEN',
+              },
+            ],
+          };
+        }
+        if (path.endsWith('/drafts')) return [];
+        return {'documents': []};
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CaseProof(
+            caseId: 'proof',
+            tenant: 'KR',
+            request: api,
+            openClient: (_) async => true,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Add proof'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      first.completeError(const ApiException(502, 'EVIDENCE_FAILED'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('You can still add your own proof'),
+        findsOneWidget,
+      );
+      final before = requests.length;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(requests.sublist(before), [
+        '/client/cases/proof/evidence-suggestions',
+      ]);
+      expect(find.text('Employment contract'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+    },
+  );
   testWidgets(
     'Korean suggested note review submits the displayed revision in Flutter',
     (tester) async {
