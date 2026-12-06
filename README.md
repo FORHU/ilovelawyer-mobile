@@ -25,7 +25,7 @@ From PowerShell, with the release environment loaded and the next available Play
 flutter build appbundle --release --build-number=$env:PLAY_VERSION_CODE --dart-define=MOBILE_API_ORIGIN=$env:MOBILE_API_ORIGIN --dart-define=CLIENT_WEB_TIER=$env:CLIENT_WEB_TIER
 ```
 
-The output is `build/app/outputs/bundle/release/app-release.aab`. Compare its certificate (`keytool -printcert -jarfile` followed by the bundle path) with the upload certificate in Play Console before uploading. The first upload fixes the application ID, so confirm `com.ilovelawyer.ilovelawyer_mobile` with the listing owner.
+The output is `build/app/outputs/bundle/release/app-release.aab`. Compare its certificate (`keytool -printcert -jarfile` followed by the bundle path) with the upload certificate in Play Console before uploading. The package for the existing Play listing is `com.forhu.ilovelawyer`.
 
 ## Project layout
 
