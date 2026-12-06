@@ -27,6 +27,12 @@ flutter build appbundle --release --build-number=$env:PLAY_VERSION_CODE --dart-d
 
 The output is `build/app/outputs/bundle/release/app-release.aab`. Compare its certificate (`keytool -printcert -jarfile` followed by the bundle path) with the upload certificate in Play Console before uploading. The package for the existing Play listing is `com.forhu.ilovelawyer`.
 
+### GitHub Actions
+
+**Flutter CI** checks pull requests and pushes to `main`. To prepare an internal build, run **Build signed internal Android bundle** on `main` and enter the next version code available in Play Console. The `android-signing` environment provides `ANDROID_KEYSTORE_BASE64` (upload keystore), the three existing `ANDROID_UPLOAD_*` password/alias secrets, and the variables `MOBILE_API_ORIGIN`, `CLIENT_WEB_TIER`, and `ANDROID_UPLOAD_CERT_SHA256` (64 uppercase hexadecimal characters from the Play upload certificate).
+
+Download the signed artifact to inspect it. Its source commit, version code, build run ID, and AAB SHA-256 appear in the build summary. To distribute those same bytes, run **Publish reviewed bundle to Play internal testing** on `main` with the build run ID and reviewed SHA-256. The `play-internal` environment supplies `PLAY_SERVICE_ACCOUNT_JSON` for a publisher authorized for this app. Restrict both GitHub environments to the `main` branch. Signed artifacts expire after 14 days.
+
 ## Project layout
 
 - `lib/app/` owns startup, session-sensitive navigation and tenant-aware Flutter routes.
