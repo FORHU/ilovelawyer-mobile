@@ -35,8 +35,13 @@ class CaseLoad<T> extends StatefulWidget {
 }
 
 class _CaseLoadState<T> extends State<CaseLoad<T>> {
-  late Future<T> result = widget.load();
-  void reload() => setState(() => result = widget.load());
+  Future<T>? result;
+  void reload() {
+    setState(() {
+      result = null;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -60,7 +65,7 @@ class _CaseLoadState<T> extends State<CaseLoad<T>> {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<T>(
-    future: result,
+    future: result ??= widget.load(),
     builder: (context, s) {
       if (s.connectionState != ConnectionState.done) {
         return const Center(
@@ -77,7 +82,7 @@ class _CaseLoadState<T> extends State<CaseLoad<T>> {
             children: [
               Text(AppLocalizations.of(context)!.loadFailed),
               TextButton(
-                onPressed: () => setState(() => result = widget.load()),
+                onPressed: reload,
                 child: Text(AppLocalizations.of(context)!.retry),
               ),
             ],
