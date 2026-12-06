@@ -15,6 +15,18 @@ For the disposable Android setup, select the QA emulator and use `adb reverse tc
 
 Signup, email-code verification and password recovery use native forms. On KR and UK, **Get started** opens the guided introduction. PH opens registration. The draft and file selections stay in app memory through sign-in. **Save to my cases** carries the reviewed story into the case form. Creating the case starts uploading its selected evidence through Documents. Closing the process before saving discards an unsaved draft. The signed-in experience supports case creation, case overview, linked originals, folders, moving files, and a multi-file upload queue with individual status and retries. KR and UK provide in-app voice intake and lawyer workflows. PH uses the manual case flow.
 
+## Android internal testing
+
+Set `MOBILE_API_ORIGIN` to the tester-accessible HTTPS origin running the native session and case APIs. Set `CLIENT_WEB_TIER` to `dev` or `production` to match its client file proxy. Supply the four `ANDROID_UPLOAD_*` environment variables through your release environment: `ANDROID_UPLOAD_STORE_FILE` (absolute path to the existing upload keystore), `ANDROID_UPLOAD_STORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS` and `ANDROID_UPLOAD_KEY_PASSWORD`. A build with no signing variables produces an unsigned bundle for local inspection. A partial signing configuration fails the build.
+
+From PowerShell, with the release environment loaded and the next available Play version code in `PLAY_VERSION_CODE`, run:
+
+```powershell
+flutter build appbundle --release --build-number=$env:PLAY_VERSION_CODE --dart-define=MOBILE_API_ORIGIN=$env:MOBILE_API_ORIGIN --dart-define=CLIENT_WEB_TIER=$env:CLIENT_WEB_TIER
+```
+
+The output is `build/app/outputs/bundle/release/app-release.aab`. Compare its certificate (`keytool -printcert -jarfile` followed by the bundle path) with the upload certificate in Play Console before uploading. The first upload fixes the application ID, so confirm `com.ilovelawyer.ilovelawyer_mobile` with the listing owner.
+
 ## Project layout
 
 - `lib/app/` owns startup, session-sensitive navigation and tenant-aware Flutter routes.
