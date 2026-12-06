@@ -108,6 +108,7 @@ class DocumentsRepository {
     required this.request,
     required this.apiOrigin,
     required this.clientWebOrigin,
+    this.currentUserId,
     http.Client Function()? storageClient,
     Future<bool> Function(Uri)? launchOriginal,
   }) : _storageClient = storageClient ?? http.Client.new,
@@ -115,6 +116,7 @@ class DocumentsRepository {
   final DocumentsRequest request;
   final Uri apiOrigin;
   final Uri Function() clientWebOrigin;
+  final String? Function()? currentUserId;
   final http.Client Function() _storageClient;
   final Future<bool> Function(Uri)? _launchOriginal;
   String _case(String id) => '/client/cases/${Uri.encodeComponent(id)}';
@@ -232,17 +234,19 @@ class DocumentsRepository {
     required void Function(int, int) progress,
     required void Function() confirming,
     String? suggestionId,
+    bool evidenceDraft = false,
   }) async {
-    final path = suggestionId == null
-        ? '${_case(caseId)}/documents'
-        : '${_case(caseId)}/evidence/drafts';
+    final stageDraft = evidenceDraft || suggestionId != null;
+    final path = stageDraft
+        ? '${_case(caseId)}/evidence/drafts'
+        : '${_case(caseId)}/documents';
     final file = item.file;
     final size = item._length ??= await file.length();
     control.ensureActive();
     if (!item.needsConfirmation) {
       final grant = await request(
         'POST',
-        suggestionId == null ? '$path/presign' : path,
+        stageDraft ? path : '$path/presign',
         body: {
           'filename': file.name,
           'suggestionId': ?suggestionId,
@@ -250,7 +254,7 @@ class DocumentsRepository {
           'fileSize': size,
         },
       );
-      final key = grant[suggestionId == null ? 'key' : 'id'] as String;
+      final key = grant[stageDraft ? 'id' : 'key'] as String;
       final signedUrl = Uri.parse(grant['uploadUrl'] as String);
       final localStorage =
           kDebugMode &&
@@ -292,7 +296,7 @@ class DocumentsRepository {
     }
     control.ensureActive();
     confirming();
-    if (suggestionId != null) {
+    if (stageDraft) {
       await request(
         'POST',
         '$path/${Uri.encodeComponent(item._uploadedKey!)}/uploaded',

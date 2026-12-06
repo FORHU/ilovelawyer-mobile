@@ -1,0 +1,168 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ilovelawyer_mobile/features/documents/add_proof_sheet.dart';
+import 'package:ilovelawyer_mobile/features/documents/documents_repository.dart';
+
+void main() {
+  testWidgets(
+    'interrupted camera offers a retake only to its original account, case and proof prompt',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'proofCamera:["UK","owner","case","prompt"]': true,
+      });
+      String user = 'other';
+      final repo = DocumentsRepository(
+        currentUserId: () => user,
+        apiOrigin: Uri.parse('http://localhost'),
+        clientWebOrigin: () => Uri.parse('http://localhost'),
+        request: (method, path, {body}) async {
+          expect(method, 'GET');
+          return <Map<String, dynamic>>[];
+        },
+      );
+      Future<void> open(String tenant, String caseId, String? prompt) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: AddProofSheet(
+                key: UniqueKey(),
+                documents: repo,
+                caseId: caseId,
+                tenant: tenant,
+                suggestionId: prompt,
+                onSaved: () => fail('Unexpected upload'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final hint = find.textContaining('Tap Camera to retake');
+      await open('UK', 'case', 'prompt');
+      expect(hint, findsNothing);
+      user = 'owner';
+      await open('UK', 'other', 'prompt');
+      expect(hint, findsNothing);
+      await open('UK', 'case', null);
+      expect(hint, findsNothing);
+      await open('KR', 'case', 'prompt');
+      expect(hint, findsNothing);
+      await open('UK', 'case', 'prompt');
+      expect(hint, findsOneWidget);
+    },
+  );
+  testWidgets(
+    'saving a note and retrying a failed confirmation keeps the same proof draft',
+    (tester) async {
+      const base = '/client/cases/c/evidence/drafts';
+      var confirmations = 0;
+      var notes = 0;
+      var saved = false;
+      final repo = DocumentsRepository(
+        apiOrigin: Uri.parse('http://localhost'),
+        clientWebOrigin: () => Uri.parse('http://localhost'),
+        request: (method, path, {body}) async {
+          if (method == 'GET' && path == base) {
+            return [
+              {'id': 'd', 'name': 'Lease.pdf', 'note': null},
+            ];
+          }
+          if (method == 'PATCH' && path == '$base/d/note') {
+            expect(body, {'note': 'Signed copy'});
+            notes++;
+            return null;
+          }
+          expect([method, path], ['POST', '$base/d/confirm']);
+          expect(body, {'eventDate': null});
+          confirmations++;
+          if (confirmations == 1) throw StateError('interrupted response');
+          return {'id': 'original'};
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AddProofSheet(
+              documents: repo,
+              caseId: 'c',
+              tenant: 'UK',
+              onSaved: () => saved = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'Signed copy');
+      await tester.tap(find.text('Save to case'));
+      await tester.pumpAndSettle();
+      expect(saved, false);
+      await tester.tap(find.text('Save to case'));
+      await tester.pumpAndSettle();
+      expect([notes, confirmations, saved], [1, 2, true]);
+      expect(find.text('Lease.pdf'), findsNothing);
+    },
+  );
+
+  for (final select in [true, false]) {
+    testWidgets('late proof date is optional on save (selected: $select)', (
+      tester,
+    ) async {
+      var reads = 0;
+      Object? confirmed;
+      final repo = DocumentsRepository(
+        apiOrigin: Uri.parse('http://localhost'),
+        clientWebOrigin: () => Uri.parse('http://localhost'),
+        request: (method, path, {body}) async {
+          if (method == 'GET') {
+            reads++;
+            return [
+              <String, dynamic>{
+                'id': 'd',
+                'name': 'Receipt.pdf',
+                'dateSuggestion': reads == 1
+                    ? null
+                    : {'date': '2026-04-07', 'purpose': 'Deposit paid'},
+              },
+            ];
+          }
+          expect(path, '/client/cases/c/evidence/drafts/d/confirm');
+          confirmed = body;
+          return {};
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AddProofSheet(
+              documents: repo,
+              caseId: 'c',
+              tenant: 'UK',
+              onSaved: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final choice = find.byKey(const ValueKey('proof-date-d'));
+      expect(choice, findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(choice).value, isFalse);
+      if (select) {
+        await tester.tap(choice);
+        await tester.pump();
+      }
+      await tester.tap(find.text('Save to case'));
+      await tester.pumpAndSettle();
+      expect(
+        confirmed,
+        select
+            ? {'eventDate': '2026-04-07', 'eventPurpose': 'Deposit paid'}
+            : {'eventDate': null},
+      );
+      expect(find.text('Receipt.pdf'), findsNothing);
+    });
+  }
+}

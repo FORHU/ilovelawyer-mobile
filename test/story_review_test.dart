@@ -1,0 +1,143 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ilovelawyer_mobile/features/cases/case_repository.dart';
+import 'package:ilovelawyer_mobile/features/cases/create_case.dart';
+import 'package:ilovelawyer_mobile/features/cases/story_review.dart';
+import 'package:ilovelawyer_mobile/features/landing/intake_draft.dart';
+
+void main() {
+  testWidgets(
+    'existing draft requires consent and creates once using the story route',
+    (tester) async {
+      const text = 'The deposit was never returned.';
+      var allow = false;
+      final created = <String>[];
+      final requests = <Object?>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CreateCase(
+            tenant: 'UK',
+            initialDraft: const IntakeDraft(story: text),
+            openClient: (_) async => true,
+            confirmConsent: (_) async => allow,
+            onCreated: (_, _) => fail('form callback'),
+            onStoryCreated: (id, files) => created.add(id),
+            repo: CaseRepository((method, path, {body}) async {
+              expect(path, '/client/cases/story');
+              expect(method, 'POST');
+              requests.add(body);
+              return {
+                'case': {'id': 'saved'},
+              };
+            }),
+          ),
+        ),
+      );
+      final send = find.byKey(const Key('story-send'));
+      await tester.ensureVisible(send);
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(requests, isEmpty);
+      expect(created, isEmpty);
+      allow = true;
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(requests, [
+        {'text': text},
+      ]);
+      expect(created, ['saved']);
+    },
+  );
+  testWidgets(
+    'completed empty collections are ready and correction uses the same case',
+    (tester) async {
+      var revision = 0;
+      final actions = <String>[];
+      final repo = CaseRepository((method, path, {body}) async {
+        actions.add('$method $path');
+        switch (path) {
+          case '/client/cases/c1':
+            return {'id': 'c1', 'title': 'My case', 'documents': []};
+          case '/client/cases/c1/story/facts':
+            return {'facts': []};
+          case '/client/cases/c1/intake':
+            return {
+              'status': 'READY',
+              'timeline': [],
+              'summary': revision == 0
+                  ? 'Original summary'
+                  : 'Corrected summary',
+            };
+          case '/client/cases/c1/questions':
+            return {'status': 'DONE', 'total': 0};
+          case '/client/cases/c1/story':
+            expect(body, {'text': 'Payment was on Friday'});
+            revision++;
+            return {};
+          default:
+            fail(path);
+        }
+      });
+      var opened = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StoryReview(
+            repo: repo,
+            caseId: 'c1',
+            korean: false,
+            onOpen: () => opened = true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Original summary'), findsOneWidget);
+      await tester.ensureVisible(find.text('Correct the story'));
+      await tester.tap(find.text('Correct the story'));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const Key('story-correction')),
+        'Payment was on Friday',
+      );
+      await tester.ensureVisible(find.text('Send correction'));
+      await tester.tap(find.text('Send correction'));
+      await tester.pumpAndSettle();
+      expect(find.text('Corrected summary'), findsOneWidget);
+      await tester.ensureVisible(find.text('Open your case'));
+      await tester.tap(find.text('Open your case'));
+      expect(opened, isTrue);
+      expect(
+        actions.where((a) => a == 'POST /client/cases/c1/story').length,
+        1,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  for (final status in ['RUNNING', 'FAILED']) {
+    testWidgets('$status intake allows opening the already created case', (
+      tester,
+    ) async {
+      final repo = CaseRepository((method, path, {body}) async {
+        if (path.endsWith('/intake')) return {'status': status};
+        if (path.endsWith('/facts')) return {'facts': []};
+        return {'id': 'c1', 'title': 'My case', 'documents': []};
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StoryReview(
+            repo: repo,
+            caseId: 'c1',
+            korean: false,
+            onOpen: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+      if (status == 'RUNNING') {
+        expect(find.text('Open your case'), findsNothing);
+        await tester.pump(const Duration(seconds: 45));
+      }
+      expect(find.text('Open your case'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+}

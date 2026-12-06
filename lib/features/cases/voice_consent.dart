@@ -15,8 +15,30 @@ Future<void> reviewVoiceConsent(
   );
 }
 
+Future<bool> confirmStoryConsent(
+  BuildContext context,
+  SessionController session,
+) async {
+  return await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => _ConsentSheet(
+          session: session,
+          source: 'case_step',
+          sendingStory: true,
+        ),
+      ) ??
+      false;
+}
+
 class _ConsentSheet extends StatefulWidget {
-  const _ConsentSheet({required this.session, required this.source});
+  const _ConsentSheet({
+    required this.session,
+    required this.source,
+    this.sendingStory = false,
+  });
+  final bool sendingStory;
   final String source;
   final SessionController session;
   @override
@@ -342,6 +364,34 @@ class _ConsentSheetState extends State<_ConsentSheet> {
                     ],
                   ),
           ),
+          if (widget.sendingStory)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: FilledButton(
+                  onPressed:
+                      !loading &&
+                          !saving &&
+                          error == null &&
+                          answers['SENSITIVE_INFO']?['status'] == 'granted' &&
+                          answers['SENSITIVE_INFO']?['outdated'] != true &&
+                          answers['AI_PROCESSING']?['status'] != 'withdrawn' &&
+                          answers['AI_PROCESSING']?['outdated'] != true &&
+                          (!kr ||
+                              (transferAvailable &&
+                                  answers['OVERSEAS_TRANSFER_AI']?['status'] ==
+                                      'granted' &&
+                                  answers['OVERSEAS_TRANSFER_AI']?['outdated'] !=
+                                      true &&
+                                  answers['OVERSEAS_TRANSFER_AI']?['version'] ==
+                                      notice?['version']))
+                      ? () => Navigator.pop(context, true)
+                      : null,
+                  child: Text(t('Send my story', '이야기 보내기')),
+                ),
+              ),
+            ),
         ],
       ),
     );

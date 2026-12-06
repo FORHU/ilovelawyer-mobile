@@ -1,6 +1,7 @@
+import '../documents/proof_date.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:file_selector/file_selector.dart';
+import '../documents/add_proof_sheet.dart';
 import '../documents/documents_repository.dart';
 import 'evidence_references.dart';
 import 'voice_intake.dart';
@@ -458,8 +459,10 @@ class CaseProof extends StatefulWidget {
     required this.request,
     required this.openClient,
     this.documents,
+    this.onProofChanged,
   });
   final DocumentsRepository? documents;
+  final VoidCallback? onProofChanged;
   final String caseId, tenant;
   final CaseRequest request;
   final Future<bool> Function(Uri) openClient;
@@ -469,10 +472,10 @@ class CaseProof extends StatefulWidget {
 
 class _ProofState extends State<CaseProof> {
   List<Json> docs = [], drafts = [], suggestions = [];
+  final dates = <String, ProofDate?>{};
   bool busy = false, loaded = false, finished = false;
   String? error;
   String get base => '/client${_root(widget.caseId)}';
-  final pendingUploads = <String, PendingEvidence>{};
   String t(String e, String k) => _copy(context, e, k);
   @override
   void initState() {
@@ -521,24 +524,6 @@ class _ProofState extends State<CaseProof> {
   }
 
   Future<void> load() => action(refresh);
-  Future<void> stage(String id) => action(() async {
-    final repo = widget.documents!;
-    if (!pendingUploads.containsKey(id)) {
-      final file = await openFile();
-      if (file == null) return;
-      pendingUploads[id] = PendingEvidence(file, null);
-    }
-    await repo.upload(
-      widget.caseId,
-      pendingUploads[id]!,
-      UploadControl(),
-      progress: (_, _) {},
-      confirming: () {},
-      suggestionId: id,
-    );
-    pendingUploads.remove(id);
-    await refresh();
-  });
   Future<void> draftNote(Json draft) async {
     var value = draft['note'] as String? ?? '';
     final result = await showDialog<String>(
@@ -575,8 +560,20 @@ class _ProofState extends State<CaseProof> {
     }
   }
 
-  Future<void> upload() async {
-    await context.push('${_root(widget.caseId)}/documents');
+  Future<void> upload([String? suggestionId]) async {
+    final documents = widget.documents;
+    if (documents == null) {
+      await context.push('${_root(widget.caseId)}/documents');
+    } else {
+      final saved = await showAddProofSheet(
+        context,
+        documents: documents,
+        caseId: widget.caseId,
+        tenant: widget.tenant,
+        suggestionId: suggestionId,
+      );
+      if (saved && mounted) widget.onProofChanged?.call();
+    }
     if (mounted) await load();
   }
 
@@ -587,7 +584,10 @@ class _ProofState extends State<CaseProof> {
     if (latest.length != drafts.length ||
         latest.any(
           (d) => !drafts.any(
-            (seen) => seen['id'] == d['id'] && seen['note'] == d['note'],
+            (seen) =>
+                seen['id'] == d['id'] &&
+                seen['note'] == d['note'] &&
+                suggestedProofDate(seen) == suggestedProofDate(d),
           ),
         )) {
       await refresh();
@@ -606,9 +606,11 @@ class _ProofState extends State<CaseProof> {
         await widget.request(
           'POST',
           "$base/evidence/drafts/${Uri.encodeComponent(d['id'] as String)}/confirm",
+          body: proofDateConfirmation(dates[d['id']], d),
         );
       }
       await widget.request('POST', '$base/evidence/done', body: {});
+      if (mounted) widget.onProofChanged?.call();
     } catch (_) {
       await refresh();
       rethrow;
@@ -820,7 +822,7 @@ class _ProofState extends State<CaseProof> {
                           TextButton(
                             onPressed: busy || widget.documents == null
                                 ? null
-                                : () => stage(s['id']),
+                                : () => upload(s['id']),
                             child: Text(t('Add suggested proof', '추천 증거 추가')),
                           ),
                         if (s['state'] != 'ADDED' &&
@@ -892,7 +894,21 @@ class _ProofState extends State<CaseProof> {
                     ListTile(
                       leading: const Icon(Icons.pending_outlined),
                       title: Text(d['name'] as String),
-                      subtitle: Text(d['note'] as String? ?? ''),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(d['note'] as String? ?? ''),
+                          ProofDateChoice(
+                            draft: d,
+                            chosen: dates[d['id']],
+                            onChanged: busy
+                                ? null
+                                : (choice) => setState(
+                                    () => dates[d['id'] as String] = choice,
+                                  ),
+                          ),
+                        ],
+                      ),
                       onTap: busy ? null : () => draftNote(d),
                     ),
                 ],

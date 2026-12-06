@@ -26,7 +26,15 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
       names = TextEditingController(),
       message = TextEditingController();
   List<Json> cases = [], messages = [];
-  Json? consent, eligibility, detail, profile;
+  Json? consent, eligibility, detail, profile, preview;
+  final sharedFiles = <String>{};
+  bool shareConversation = false;
+  bool get selective => widget.tenant == 'UK' || widget.tenant == 'KR';
+  List<String> get conflictNames => names.text
+      .split('\n')
+      .map((n) => n.trim())
+      .where((n) => n.isNotEmpty)
+      .toList();
   String? selected, error;
   String? id;
   bool busy = false, ready = false;
@@ -78,6 +86,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
   Future<void> load() => run(fetch);
   Future<void> fetch() async {
     chosen.clear();
+    preview = null;
     ready = false;
     eligibility = null;
     consent = null;
@@ -88,7 +97,11 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
           detail!['status'] == 'CLAIMED' &&
           detail!['approvalConsented'] != true) {
         consent =
-            await widget.request('GET', '$base/consent?direct=true') as Json;
+            await widget.request(
+                  'GET',
+                  '$base/consent?direct=true${detail!['selectiveSharing'] == true ? '&selective=true' : ''}',
+                )
+                as Json;
         final lawyer = detail!['requestedLawyer']?['id'];
         if (lawyer != null) {
           profile =
@@ -121,8 +134,35 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
                 )
                 as Json;
         if (eligibility!['eligible'] == true) {
+          if (selective) {
+            final current =
+                await widget.request(
+                      'GET',
+                      '/client/cases/${Uri.encodeComponent(selected!)}/consultation-preview',
+                    )
+                    as Json;
+            if (current['summary'] is! String ||
+                current['summaryVersion'] is! String ||
+                (current['summaryVersion'] as String).isEmpty ||
+                (kr &&
+                    (current['requestSummary'] is! String ||
+                        current['caseAreas'] is! List)) ||
+                current['documents'] is! List) {
+              throw StateError('Incomplete consultation preview');
+            }
+            preview = current;
+            final ids = (current['documents'] as List)
+                .whereType<Map>()
+                .map((d) => d['id'])
+                .toSet();
+            sharedFiles.removeWhere((id) => !ids.contains(id));
+          }
           consent =
-              await widget.request('GET', '$base/consent?direct=true') as Json;
+              await widget.request(
+                    'GET',
+                    '$base/consent?direct=true${selective ? '&selective=true' : ''}',
+                  )
+                  as Json;
           if (kr) {
             profile =
                 await widget.request(
@@ -142,7 +182,10 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
               [])
           .cast<Json>();
   bool get agreed {
-    if (consent?['version'] is! String) return false;
+    if (consent?['version'] is! String ||
+        (id == null && selective && preview == null)) {
+      return false;
+    }
     if (!kr) return chosen.contains('consent');
     return consent!['workflow'] == 'KR_DIRECT' &&
         consent!['sharingVersion'] is String &&
@@ -163,16 +206,18 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
             'caseId': selected,
             'consentVersion': consent!['version'],
             'consentAccepted': true,
+            if (selective) ...{
+              'summaryVersion': preview!['summaryVersion'],
+              'sharedDocumentIds': sharedFiles.toList(),
+              'shareConversation': shareConversation,
+              if (!kr) 'conflictNames': conflictNames,
+            },
             'note': kr ? '' : note.text.trim(),
             if (kr)
               'sharing': {
                 'version': consent!['sharingVersion'],
                 'purposes': permissions.map((p) => p['purpose']).toList(),
-                'names': names.text
-                    .split('\n')
-                    .map((n) => n.trim())
-                    .where((n) => n.isNotEmpty)
-                    .toList(),
+                'names': conflictNames,
               },
           },
         );
@@ -189,6 +234,18 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
         );
       }
     } on ApiException catch (e) {
+      if (e.code == 'SUMMARY_CHANGED') {
+        await fetch();
+        if (mounted) {
+          setState(
+            () => error = t(
+              'Your summary changed. Review it and confirm your choices again.',
+              '사건 요약이 변경되었습니다. 다시 읽고 동의해 주세요.',
+            ),
+          );
+        }
+        return;
+      }
       if (e.code == 'CONSENT_VERSION_STALE') await fetch();
       rethrow;
     }
@@ -239,6 +296,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
   }
 
   Widget checkbox(String key, String title) => CheckboxListTile(
+    key: ValueKey('permission-$key'),
     contentPadding: EdgeInsets.zero,
     title: Text(title),
     value: chosen.contains(key),
@@ -260,15 +318,6 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
       Text(
         '${profile?['name'] ?? ''} · ${profile?['firmName'] ?? '개인 사무소'} · ${profile?['registrationNumber'] ?? ''}',
       ),
-      if (id == null)
-        TextField(
-          controller: names,
-          maxLines: 3,
-          maxLength: 2400,
-          decoration: const InputDecoration(
-            labelText: '이해충돌 확인용 이름 (선택 사항, 한 줄에 한 명)',
-          ),
-        ),
       for (final p in permissions)
         checkbox(p['purpose'], '${profile?['name'] ?? ''} 변호사에게 ${p['text']}'),
     ] else
@@ -290,7 +339,11 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          FolderCover(t('Consultation request', '상담 요청')),
+          FolderCover(
+            id != null && ['REQUESTED', 'ROUTED', 'CLAIMED'].contains(status)
+                ? t('Request sent', '요청을 보냈습니다')
+                : t('Consultation request', '상담 요청'),
+          ),
           const SizedBox(height: 16),
           if (error != null) ...[
             Text(error!),
@@ -325,11 +378,119 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
                     ? null
                     : (v) {
                         selected = v;
+                        sharedFiles.clear();
+                        shareConversation = false;
+                        names.clear();
+                        note.clear();
                         load();
                       },
                 decoration: InputDecoration(labelText: t('Case', '사건')),
               ),
             if (eligibility?['eligible'] == true) ...[
+              Text(
+                t('What your lawyer sees, and when', '변호사가 볼 수 있는 정보와 시점'),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              if (selective && preview != null) ...[
+                if (kr) ...[
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.send_outlined),
+                    title: Text(
+                      t(
+                        'Request brief · Shared when you send',
+                        '요청 개요 · 요청을 보내면 공유',
+                      ),
+                    ),
+                    subtitle: SelectableText(
+                      preview!['requestSummary'] as String,
+                    ),
+                  ),
+                  if ((preview!['caseAreas'] as List).isNotEmpty)
+                    Text(
+                      (preview!['caseAreas'] as List).cast<String>().join(
+                        ' · ',
+                      ),
+                    ),
+                ],
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    kr ? Icons.folder_outlined : Icons.send_outlined,
+                  ),
+                  title: Text(
+                    kr
+                        ? t(
+                            'Case summary · Available after approval',
+                            '사건 요약 · 승인 후 열람',
+                          )
+                        : t(
+                            'Case summary · Shared when you send',
+                            '사건 요약 · 요청을 보내면 공유',
+                          ),
+                  ),
+                  subtitle: SelectableText(preview!['summary'] as String),
+                ),
+                TextField(
+                  controller: names,
+                  maxLines: 3,
+                  maxLength: 2400,
+                  decoration: InputDecoration(
+                    labelText: t(
+                      'Names for the conflict check (optional, one per line)',
+                      '이해충돌 확인용 이름 (선택 사항, 한 줄에 한 명)',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  t('Files · Available after approval', '파일 · 승인 후 열람'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                if ((preview!['documents'] as List).isEmpty)
+                  Text(
+                    t(
+                      'There are no eligible files in this case.',
+                      '공유할 수 있는 사건 파일이 없습니다.',
+                    ),
+                  ),
+                for (final doc in (preview!['documents'] as List).cast<Json>())
+                  CheckboxListTile(
+                    key: ValueKey('share-file-${doc['id']}'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(doc['name'] as String),
+                    value: sharedFiles.contains(doc['id']),
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() {
+                            if (v == true) {
+                              sharedFiles.add(doc['id'] as String);
+                            } else {
+                              sharedFiles.remove(doc['id']);
+                            }
+                          }),
+                  ),
+                CheckboxListTile(
+                  key: const Key('share-conversation'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    t(
+                      'Include my AI conversation after approval',
+                      '승인 후 AI 대화도 공유',
+                    ),
+                  ),
+                  subtitle: Text(
+                    t(
+                      'Leave unchecked to keep the conversation private.',
+                      '선택하지 않으면 대화는 비공개로 유지됩니다.',
+                    ),
+                  ),
+                  value: shareConversation,
+                  onChanged: busy
+                      ? null
+                      : (v) => setState(() => shareConversation = v == true),
+                ),
+              ],
               if (!kr)
                 TextField(
                   controller: note,
@@ -337,6 +498,13 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
                   maxLines: 3,
                   decoration: InputDecoration(
                     labelText: t('Note for your lawyer (optional)', '메모 (선택)'),
+                    helperText: widget.tenant == 'UK'
+                        ? t(
+                            'Your chosen lawyer will receive this note after approval.',
+                            '승인 후 선택한 변호사에게 이 메모가 전달됩니다.',
+                          )
+                        : null,
+                    helperMaxLines: 2,
                   ),
                 ),
               ...choices(),

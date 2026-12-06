@@ -4,6 +4,10 @@
 <dict>
 	<key>CFBundleURLTypes</key>
 	<array><dict><key>CFBundleURLSchemes</key><array><string>com.googleusercontent.apps.$(MOBILE_GOOGLE_IOS_CLIENT_SUFFIX)</string></array></dict></array>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to add as proof to your case.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Select a photo to add as proof to your case.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record your case story and turn it into editable text when you choose voice input.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

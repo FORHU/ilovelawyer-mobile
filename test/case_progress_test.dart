@@ -11,7 +11,11 @@ void main() {
         'progress': {
           'done': 3,
           'total': 5,
-          'next': {'kind': 'evidence', 'label': 'your tenancy agreement'},
+          'next': {
+            'kind': 'evidence',
+            'id': 'gap-1',
+            'label': 'your tenancy agreement',
+          },
           'events': 2,
           'documents': 1,
           'questionsLeft': 1,
@@ -23,6 +27,7 @@ void main() {
         [3, 5, 2, 1, 1],
       );
       expect(p.nextEvidence, 'your tenancy agreement');
+      expect(p.nextEvidenceId, 'gap-1');
       expect(p.nextStep, isNull);
     },
   );

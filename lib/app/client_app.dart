@@ -14,6 +14,7 @@ import '../features/cases/case_pages.dart';
 import '../features/cases/client_shell.dart';
 import '../features/cases/case_repository.dart';
 import '../features/cases/create_case.dart';
+import '../features/cases/story_review.dart';
 import '../features/documents/case_documents.dart';
 import '../features/landing/landing.dart';
 import '../features/session/session_controller.dart';
@@ -172,6 +173,7 @@ class _ClientAppState extends State<ClientApp> {
     cases = CaseRepository(session.request);
     documents = DocumentsRepository(
       request: session.request,
+      currentUserId: () => session.userId,
       apiOrigin: session.apiOrigin,
       clientWebOrigin: () => originalSite(session.tenantCode),
     );
@@ -388,6 +390,7 @@ class _ClientAppState extends State<ClientApp> {
         GoRoute(
           path: '/cases',
           builder: (_, s) => MyCases(
+            documents: documents,
             key: ValueKey('${session.tenantCode}/${session.userId}'),
             repo: cases,
             tenant: session.tenantCode!,
@@ -411,6 +414,14 @@ class _ClientAppState extends State<ClientApp> {
                 initialDraft: draft,
                 onReviewConsent: (context) =>
                     reviewVoiceConsent(context, session),
+                confirmConsent: (ctx) => confirmStoryConsent(ctx, session),
+                onStoryCreated: (id, files) {
+                  queuedCase = id;
+                  queuedFiles = List.unmodifiable(files);
+                  draft = const IntakeDraft();
+                  resumeReview = false;
+                  router.replace('/cases/${Uri.encodeComponent(id)}/story');
+                },
                 onCreated: caseCreated,
                 preferForm: s.uri.queryParameters['mode'] == 'form',
                 repo: cases,
@@ -434,6 +445,23 @@ class _ClientAppState extends State<ClientApp> {
               ),
               routes: [
                 GoRoute(
+                  path: 'story',
+                  builder: (ctx, s) {
+                    final id = s.pathParameters['id']!;
+                    return StoryReview(
+                      key: ValueKey(id),
+                      repo: cases,
+                      caseId: id,
+                      korean:
+                          session.tenantCode == 'KR' &&
+                          Localizations.localeOf(ctx).languageCode == 'ko',
+                      onOpen: () => router.go(
+                        '/cases/${Uri.encodeComponent(id)}${queuedCase == id && queuedFiles.isNotEmpty ? '/documents' : '?tab=overview'}',
+                      ),
+                    );
+                  },
+                ),
+                GoRoute(
                   path: 'questions',
                   builder: (_, s) => CaseQuestions(
                     onReviewConsent: (context) =>
@@ -447,6 +475,7 @@ class _ClientAppState extends State<ClientApp> {
                 GoRoute(
                   path: 'evidence',
                   builder: (_, s) => CaseProof(
+                    onProofChanged: cases.refresh,
                     documents: documents,
                     caseId: s.pathParameters['id']!,
                     tenant: session.tenantCode!,

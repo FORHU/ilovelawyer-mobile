@@ -26,7 +26,11 @@ class CreateCase extends StatefulWidget {
     this.pickFiles = openFiles,
     this.createVoiceRecorder = createMicrophoneRecorder,
     this.onReviewConsent,
+    this.confirmConsent,
+    this.onStoryCreated,
   });
+  final Future<bool> Function(BuildContext)? confirmConsent;
+  final void Function(String, List<XFile>)? onStoryCreated;
   final VoiceRecorder Function() createVoiceRecorder;
   final Future<void> Function(BuildContext)? onReviewConsent;
   final CaseRepository repo;
@@ -53,10 +57,7 @@ class _CreateCaseState extends State<CreateCase> {
   final scroll = ScrollController();
   final areas = <String>{}, people = <_Party>[];
   late final files = [...widget.initialDraft.files];
-  late bool story =
-      widget.tenant != 'PH' &&
-      !widget.preferForm &&
-      widget.initialDraft.story.trim().isEmpty;
+  late bool story = widget.tenant != 'PH' && !widget.preferForm;
   String? region, side, fee, error;
   String budget = 'Not sure';
   int step = 0;
@@ -283,7 +284,11 @@ class _CreateCaseState extends State<CreateCase> {
         korean: ko,
         initialText: notes.text,
 
-        maxLength: kr ? 11000 : 900,
+        maxLength: story
+            ? 8000
+            : kr
+            ? 11000
+            : 900,
         request: widget.repo.request,
         createRecorder: widget.createVoiceRecorder,
         onReviewConsent: widget.onReviewConsent,
@@ -296,7 +301,53 @@ class _CreateCaseState extends State<CreateCase> {
         transcript.split('\n').first.runes.take(75),
       );
     }
-    setState(() => story = false);
+    setState(() {});
+  }
+
+  Future<void> sendStory() async {
+    if (busy) return;
+    final text = notes.text.trim();
+    if (text.length < 20 || text.length > 8000) {
+      setState(
+        () => error = t(
+          'Write between 20 and 8,000 characters.',
+          '20자 이상 8,000자 이하로 입력해 주세요.',
+        ),
+      );
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (await widget.confirmConsent?.call(context) != true || !mounted) {
+        return;
+      }
+      final result = await widget.repo.request(
+        'POST',
+        '/client/cases/story',
+        body: {'text': text},
+      );
+      final id = result['case']['id'] as String;
+      if (mounted) {
+        (widget.onStoryCreated ?? widget.onCreated)(
+          id,
+          List.unmodifiable(files),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => error = t(
+            'Could not confirm submission. Check My cases before sending again.',
+            '전송을 확인하지 못했습니다. 다시 보내기 전에 내 사건을 확인하세요.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Widget heading(String name, String subtitle) => Padding(
@@ -481,7 +532,11 @@ class _CreateCaseState extends State<CreateCase> {
       controller: notes,
       minLines: 3,
       maxLines: 7,
-      maxLength: kr ? 11000 : 900,
+      maxLength: story
+          ? 8000
+          : kr
+          ? 11000
+          : 900,
       decoration: input(t('Tell us what happened.', '자세히 알려 주세요.')),
     ),
     if (widget.tenant != 'PH')
@@ -489,7 +544,7 @@ class _CreateCaseState extends State<CreateCase> {
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
           key: const Key('voice-start'),
-          onPressed: recordStory,
+          onPressed: busy ? null : recordStory,
           icon: const Icon(Icons.mic_none),
           label: Text(t('Add by voice', '음성으로 추가하기')),
         ),
@@ -665,7 +720,11 @@ class _CreateCaseState extends State<CreateCase> {
           children: [
             Row(
               children: [
-                RoundBack(onPressed: () => Navigator.maybePop(context)),
+                RoundBack(
+                  onPressed: () {
+                    if (!busy) Navigator.maybePop(context);
+                  },
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -700,7 +759,47 @@ class _CreateCaseState extends State<CreateCase> {
               ),
               style: TextStyle(fontSize: 15, height: 1.5, color: b.muted),
             ),
-            const SizedBox(height: 26),
+            const SizedBox(height: 16),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                      if (title.text.trim().isEmpty) {
+                        title.text = String.fromCharCodes(
+                          notes.text.trim().split("\n").first.runes.take(75),
+                        );
+                      }
+                      story = false;
+                      error = null;
+                    }),
+              child: Text(
+                t('Prefer a form? Fill it in instead', '양식이 편하신가요? 양식으로 작성하기'),
+                style: TextStyle(
+                  color: b.text,
+                  decoration: TextDecoration.underline,
+                  decorationColor: b.accent,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            TextField(
+              key: const Key('story-text'),
+              controller: notes,
+              enabled: !busy,
+              minLines: 3,
+              maxLines: 7,
+              maxLength: 8000,
+              decoration: InputDecoration(
+                labelText: t('Tell your story', '이야기 입력'),
+              ),
+            ),
+            if (error != null) Text(error!, style: TextStyle(color: b.danger)),
+            FilledButton(
+              key: const Key('story-send'),
+              onPressed: busy ? null : sendStory,
+              child: Text(t('Review and send', '확인 후 보내기')),
+            ),
+            const SizedBox(height: 18),
             Container(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               decoration: BoxDecoration(
@@ -729,26 +828,15 @@ class _CreateCaseState extends State<CreateCase> {
                         ActionChip(
                           avatar: Icon(Icons.add, size: 16, color: b.accent),
                           label: Text(t(en, k)),
-                          onPressed: () {
-                            notes.text = t(en, k);
-                            setState(() => story = false);
-                          },
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  setState(() => notes.text = t(en, k));
+                                },
                         ),
                     ],
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextButton(
-              onPressed: () => setState(() => story = false),
-              child: Text(
-                t('Prefer a form? Fill it in instead', '양식이 편하신가요? 양식으로 작성하기'),
-                style: TextStyle(
-                  color: b.text,
-                  decoration: TextDecoration.underline,
-                  decorationColor: b.accent,
-                ),
               ),
             ),
           ],
@@ -766,7 +854,7 @@ class _CreateCaseState extends State<CreateCase> {
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(56),
                 ),
-                onPressed: recordStory,
+                onPressed: busy ? null : recordStory,
                 label: Text(t('Tell your story by voice', '음성으로 이야기하기')),
               ),
               const SizedBox(height: 8),
