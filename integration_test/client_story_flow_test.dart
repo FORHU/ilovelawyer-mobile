@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ilovelawyer_mobile/app/client_app.dart';
 import 'package:ilovelawyer_mobile/features/session/session_controller.dart';
+import 'package:ilovelawyer_mobile/features/cases/case_followup.dart'
+    show CaseQuestions;
 import 'native_session_test.dart' show fixture;
 
 void main() {
@@ -38,12 +40,14 @@ void main() {
       }
 
       Future<void> tap(Finder widget) async {
-        await waitFor(() => widget.evaluate().isNotEmpty, widget.toString());
-        await tester.ensureVisible(widget.first);
-        await tester.pumpAndSettle(
-          const Duration(milliseconds: 100),
-          EnginePhase.sendSemanticsUpdate,
-          const Duration(seconds: 4),
+        await waitFor(() => widget.evaluate().isNotEmpty, 'target control');
+        await Scrollable.ensureVisible(
+          tester.element(widget.first),
+          alignment: 0.5,
+        );
+        await waitFor(
+          () => widget.hitTestable().evaluate().isNotEmpty,
+          'target control hit-testable',
         );
         await tester.tap(widget.first);
         await tester.pump(const Duration(milliseconds: 250));
@@ -143,12 +147,16 @@ void main() {
           await tester.pump(const Duration(milliseconds: 300));
         }
         expect(tester.widget<FilledButton>(send.first).onPressed, isNotNull);
+        final saveTimer = Stopwatch()..start();
         await tap(send);
         final open = find.byKey(const Key('story-open'));
         await waitFor(
           () => open.evaluate().isNotEmpty,
           'case available after processing or fallback',
           seconds: 75,
+        );
+        debugPrint(
+          'E2E $market story send to review visible: ${saveTimer.elapsedMilliseconds} ms (UI test polling included)',
         );
         final newIds = (await ids()).difference(before);
         expect(newIds, hasLength(1));
@@ -183,6 +191,215 @@ void main() {
           );
           expect((await ids()).difference(before), newIds);
         }
+        if (market == 'KR' &&
+            const String.fromEnvironment('QA_RECIPIENT') != '') {
+          // Only a uniquely named, local synthetic lawyer may receive this test request.
+          const recipient = String.fromEnvironment('QA_RECIPIENT');
+          expect(recipient, startsWith('QA lawyer internalrecip-'));
+          final run = const String.fromEnvironment('EVIDENCE_RUN');
+          final filename = 'ill-e2e-KR-$run.txt';
+          Finder label(String en, String ko) => find.byWidgetPredicate(
+            (w) => w is Text && (w.data == en || w.data == ko),
+          );
+          Future<void> settleEnabled(Finder f) async {
+            await waitFor(
+              () =>
+                  f.evaluate().isNotEmpty &&
+                  tester.widget<FilledButton>(f.first).onPressed != null,
+              'enabled ${f.toString()}',
+            );
+          }
+
+          await tap(label('Start questions', '질문 시작'));
+          final skip = label('I don’t know, skip', '모르겠어요, 건너뛰기');
+          final evidence = find.descendant(
+            of: find.byType(CaseQuestions),
+            matching: label('Add your proof', '증거 추가하기'),
+          );
+          await waitFor(
+            () => skip.evaluate().isNotEmpty,
+            'first question displayed',
+          );
+          for (int i = 0; i < 12; i++) {
+            await waitFor(
+              () =>
+                  skip.evaluate().isNotEmpty || evidence.evaluate().isNotEmpty,
+              'question or completed interview',
+            );
+            if (evidence.evaluate().isNotEmpty) break;
+            final skipButton = find.ancestor(
+              of: skip.first,
+              matching: find.byType(TextButton),
+            );
+            await waitFor(
+              () =>
+                  skipButton.evaluate().isNotEmpty &&
+                  tester.widget<TextButton>(skipButton.first).onPressed != null,
+              'question ready to accept a response',
+            );
+            final readyProgress = tester
+                .widget<LinearProgressIndicator>(
+                  find.byType(LinearProgressIndicator).first,
+                )
+                .value;
+            final questionTimer = Stopwatch()..start();
+            await tap(skip);
+            await waitFor(
+              () =>
+                  evidence.evaluate().isNotEmpty ||
+                  (find.byType(LinearProgressIndicator).evaluate().isNotEmpty &&
+                      (tester
+                                  .widget<LinearProgressIndicator>(
+                                    find.byType(LinearProgressIndicator).first,
+                                  )
+                                  .value ??
+                              0) >
+                          (readyProgress ?? 0)),
+              'next question or completed interview',
+            );
+            debugPrint(
+              'E2E KR skip to next question: ${questionTimer.elapsedMilliseconds} ms (UI test polling included)',
+            );
+            await tester.pump(const Duration(milliseconds: 300));
+          }
+          await tap(evidence);
+          final manualProof = label('Add proof', '증거 더하기');
+          await waitFor(
+            () => label('Add other proof', '다른 증거 추가').evaluate().isNotEmpty,
+            'evidence loaded',
+          );
+          if (manualProof.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              manualProof,
+              240,
+              scrollable: find.byType(Scrollable).last,
+            );
+          }
+          await tap(manualProof);
+          debugPrint('E2E KR PICK $filename');
+          await tap(label('Files', '파일').last);
+          await waitFor(
+            () => find.text(filename).evaluate().isNotEmpty,
+            'staged native original',
+            seconds: 120,
+          );
+          await tap(label('Place in evidence space', '증거 공간에 넣기'));
+          final confirmProof = label('Upload to my case', '내 사건에 저장');
+          if (confirmProof.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              confirmProof,
+              250,
+              scrollable: find.byType(Scrollable).last,
+            );
+          }
+          await tap(confirmProof);
+          await tap(label('Request a lawyer', '변호사 상담 요청'));
+          debugPrint(
+            'E2E KR explicitly confirmed original and opened lawyer directory',
+          );
+          final search = find.byType(TextField).first;
+          await waitFor(() => search.evaluate().isNotEmpty, 'lawyer directory');
+          await tester.enterText(search, recipient);
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+          // Finder.text can also match the directory's EditableText search query.
+          // Match only exact Text descendants within a result Card.
+          final card = find.ancestor(
+            of: find.byWidgetPredicate((w) => w is Text && w.data == recipient),
+            matching: find.byType(Card),
+          );
+          await waitFor(
+            () => card.evaluate().length == 1,
+            'named synthetic recipient card',
+          );
+          await tap(
+            find.descendant(of: card, matching: find.byType(FilledButton)),
+          );
+          debugPrint('E2E KR opened exact synthetic lawyer sharing screen');
+          final file = find.widgetWithText(CheckboxListTile, filename);
+          await waitFor(
+            () => label(
+              'What your lawyer sees, and when',
+              '변호사가 볼 수 있는 정보와 시점',
+            ).evaluate().isNotEmpty,
+            'sharing preview loaded',
+          );
+          if (file.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              file,
+              250,
+              scrollable: find
+                  .descendant(
+                    of: find.byType(ListView).last,
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            );
+          }
+          await waitFor(
+            () => file.evaluate().isNotEmpty,
+            'actual uploaded file appears in sharing review',
+          );
+          if (!tester.widget<CheckboxListTile>(file.first).value!) {
+            await tap(file);
+          }
+          final permissions = find.byWidgetPredicate(
+            (w) =>
+                w is CheckboxListTile &&
+                w.key is ValueKey<String> &&
+                (w.key as ValueKey<String>).value.startsWith('permission-'),
+          );
+          final sendRequest = find.byWidgetPredicate(
+            (w) =>
+                w is FilledButton &&
+                w.child is Text &&
+                const {
+                  'Send request',
+                  '상담 요청 보내기',
+                }.contains((w.child as Text).data),
+          );
+          // Permission rows are lazy children in the real, vertically scrollable sharing view.
+          for (int i = 0; i < 22; i++) {
+            final remaining = permissions
+                .evaluate()
+                .map((e) => e.widget as CheckboxListTile)
+                .where((w) => w.value == false)
+                .toList();
+            if (remaining.isNotEmpty) {
+              await tap(find.byKey(remaining.first.key!));
+            } else if (sendRequest.evaluate().isNotEmpty &&
+                tester.widget<FilledButton>(sendRequest.first).onPressed !=
+                    null) {
+              break;
+            } else {
+              await tester.drag(
+                find.byType(ListView).last,
+                const Offset(0, -270),
+              );
+              await tester.pump(const Duration(milliseconds: 200));
+            }
+          }
+          await settleEnabled(sendRequest);
+          await tap(sendRequest);
+          await waitFor(
+            () => label('Request sent', '요청을 보냈습니다').evaluate().isNotEmpty,
+            'request sent to local synthetic recipient',
+          );
+          final result = await session.request(
+            'GET',
+            '/client/cases/${newIds.single}',
+          );
+          expect(
+            (result['documents'] as List).where((d) => d['name'] == filename),
+            hasLength(1),
+          );
+          debugPrint(
+            'E2E KR completed real questions, original upload, named synthetic consultation and same-case verification',
+          );
+          // Android disconnects its external DocumentsUI accessibility client asynchronously.
+          await Future<void>.delayed(const Duration(seconds: 4));
+          await tester.pumpAndSettle();
+          return;
+        }
         await tap(open);
         await waitFor(
           () =>
@@ -216,7 +433,15 @@ void main() {
           if (find.text('Done').evaluate().isNotEmpty) {
             await tap(find.text('Done').last);
           }
+          await waitFor(
+            () => find.text('Documents').evaluate().isNotEmpty,
+            'overview document tab after proof save',
+          );
           await tap(find.text('Documents').last);
+          await waitFor(
+            () => find.text(filename).evaluate().isNotEmpty,
+            'document appears after list load',
+          );
           await tap(find.text(filename).first);
           await waitFor(
             () => find

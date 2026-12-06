@@ -307,13 +307,22 @@ class _QuestionsState extends State<CaseQuestions> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: LinearProgressIndicator(
-                    value: total == 0 ? 1 : (completed / total).clamp(0, 1),
+                    value: busy
+                        ? null
+                        : total == 0
+                        ? 1
+                        : (completed / total).clamp(0, 1),
                     backgroundColor: Brand.of(context).line,
                     color: Brand.of(context).accent,
                     minHeight: 4,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
+                if (busy)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(t('Saving your response…', '답변을 저장하는 중…')),
+                  ),
                 Expanded(
                   child: ListView(
                     controller: scroll,

@@ -121,6 +121,7 @@ void main() {
     'question retry preserves typed answer and sends current question only',
     (t) async {
       var failed = false;
+      final pending = Completer<void>();
       final posts = <Object?>[];
       final open = {
         'status': 'OPEN',
@@ -140,6 +141,7 @@ void main() {
           posts.add(body);
           if (!failed) {
             failed = true;
+            await pending.future;
             throw const ApiException(502, 'Try again');
           }
           return {...open, 'status': 'DONE', 'current': null, 'answered': 1};
@@ -162,7 +164,20 @@ void main() {
       expect(find.text('What outcome would you like?'), findsOneWidget);
       await t.enterText(find.byType(TextField), 'Return my deposit');
       await t.tap(find.byTooltip('Send answer'));
+      await t.pump();
+      expect(find.text('Saving your response…'), findsOneWidget);
+      expect(
+        t
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        isNull,
+      );
+      expect(posts.length, 1);
+      pending.complete();
       await t.pumpAndSettle();
+      expect(find.text('Saving your response…'), findsNothing);
       expect(find.text('Return my deposit'), findsOneWidget);
       await t.tap(find.byTooltip('Send answer'));
       await t.pumpAndSettle();

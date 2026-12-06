@@ -108,6 +108,9 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
     final market = SizedBox(
       width: 132,
       child: DropdownButtonFormField<String>(
+        // The surrounding locale can change with the selection. Rebuild the
+        // decorated field so its menu lays out using the new text baselines.
+        key: ValueKey(tenant),
         initialValue: tenant,
         isExpanded: true,
         borderRadius: BorderRadius.circular(16),
