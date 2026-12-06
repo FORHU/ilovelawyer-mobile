@@ -1,4 +1,4 @@
-﻿"""Select only the staged synthetic original in Android DocumentsUI on emulator-5556."""
+"""Select only the staged synthetic original in Android DocumentsUI on emulator-5556."""
 import argparse
 import os
 import re
@@ -38,7 +38,13 @@ def main():
         xml=shell('cat','/sdcard/ill-qa-picker.xml')
         try: nodes=list(ElementTree.fromstring(xml).iter('node'))
         except ElementTree.ParseError: continue
-        target=next((n for n in nodes if n.get('text')==filename and n.get('class')!='android.widget.EditText'),None)
+        # Search history and the input field may also display this exact name.
+        # A document row exposes a preview control alongside its non-editable title.
+        target = None
+        if any(n.get('content-desc') == f'Preview the file {filename}' for n in nodes):
+            target = next((n for n in nodes
+                           if n.get('text') == filename
+                           and n.get('resource-id') == 'android:id/title'), None)
         if target is not None:
             print(f'DocumentsUI selected {filename}',flush=True);tap(target);time.sleep(.6)
             shell('uiautomator','dump','/sdcard/ill-qa-picker.xml');xml=shell('cat','/sdcard/ill-qa-picker.xml')

@@ -53,6 +53,11 @@ void main() {
           await tap(find.text('로그인'));
           await tap(find.byType(DropdownButtonFormField<String>));
           await tap(find.text(market.value).last);
+          expect(
+            t.takeException(),
+            isNull,
+            reason: 'market switch must render without a Flutter exception',
+          );
           await t.enterText(
             find.byType(TextFormField).first,
             record['email'] as String,
@@ -66,7 +71,7 @@ void main() {
           await visible(t, find.text(tr('Your cases', '내 사건')));
           expect(session.tenantCode, market.key);
           mark('sign-in');
-          await tap(find.text(tr('NEW CASE', '새 사건')));
+          await tap(find.byIcon(Icons.add));
           if (market.key != 'PH') {
             await tap(
               find.text(
@@ -134,6 +139,10 @@ void main() {
           expect(session.signedIn, false);
           expect(await vault.read(), isNull);
           mark('logout passed');
+          // Android may still hold the accessibility connection used by DocumentsUI.
+          // Let it disconnect before Flutter verifies the test semantics handles.
+          await Future<void>.delayed(const Duration(seconds: 4));
+          await t.pumpAndSettle();
         } finally {
           await t.pumpWidget(const SizedBox());
           await t.pump();
