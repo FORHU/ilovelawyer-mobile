@@ -29,9 +29,9 @@ The output is `build/app/outputs/bundle/release/app-release.aab`. Compare its ce
 
 ### GitHub Actions
 
-**Flutter CI** checks pull requests and pushes to `main`. To prepare an internal build, run **Build signed internal Android bundle** on `main` and enter the next version code available in Play Console. The `android-signing` environment provides `ANDROID_KEYSTORE_BASE64` (upload keystore), the three existing `ANDROID_UPLOAD_*` password/alias secrets, and the variables `MOBILE_API_ORIGIN`, `CLIENT_WEB_TIER`, and `ANDROID_UPLOAD_CERT_SHA256` (64 uppercase hexadecimal characters from the Play upload certificate).
+**Flutter CI** checks pull requests and pushes to `main`. To release to internal testers, open **Actions → Deploy Dev → Run workflow**, select `main`, and click **Run workflow**. This tests, signs and publishes the Android bundle to the real internal testing track. The build assigns a version code and passes the signed artifact and checksum directly to the publish job. The run summary records the source, version and AAB checksum. If publishing fails, **Re-run failed jobs** retries the previously built bytes. A new full build gets a fresh version code.
 
-Download the signed artifact to inspect it. Its source commit, version code, build run ID, and AAB SHA-256 appear in the build summary. To distribute those same bytes, run **Publish reviewed bundle to Play internal testing** on `main` with the build run ID and reviewed SHA-256. The `play-internal` environment supplies `PLAY_SERVICE_ACCOUNT_JSON` for a publisher authorized for this app. Restrict both GitHub environments to the `main` branch. Signed artifacts expire after 14 days.
+The `android-signing` environment supplies `ANDROID_KEYSTORE_BASE64`, the three `ANDROID_UPLOAD_*` password and alias secrets, and the variables `MOBILE_API_ORIGIN`, `CLIENT_WEB_TIER` and `ANDROID_UPLOAD_CERT_SHA256` (uppercase hexadecimal fingerprint from the Play upload certificate). The `play-internal` environment supplies `PLAY_SERVICE_ACCOUNT_JSON` for a publisher authorized for this app. Restrict both environments to `main`. Signed artifacts expire after 14 days.
 
 ## Project layout
 
