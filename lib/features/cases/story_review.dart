@@ -24,7 +24,9 @@ class _StoryReviewState extends State<StoryReview> {
   Timer? deadline, poll;
   int generation = 0;
   bool ready = false,
-      failed = false,
+      documentError = false,
+      intakeError = false,
+      questionError = false,
       timedOut = false,
       editing = false,
       saving = false;
@@ -34,6 +36,7 @@ class _StoryReviewState extends State<StoryReview> {
   String get path => '/client/cases/${Uri.encodeComponent(widget.caseId)}';
   String t(String en, String ko) => widget.korean ? ko : en;
   bool current(int run) => mounted && run == generation;
+  bool get failed => documentError || intakeError || questionError;
   bool get complete =>
       ready && documents != null && events != null && questions != null;
 
@@ -55,7 +58,7 @@ class _StoryReviewState extends State<StoryReview> {
     poll?.cancel();
     deadline?.cancel();
     final run = ++generation;
-    ready = failed = timedOut = false;
+    ready = documentError = intakeError = questionError = timedOut = false;
     documents = events = questions = null;
     summary = error = null;
     lines = [];
@@ -90,7 +93,7 @@ class _StoryReviewState extends State<StoryReview> {
       final record = await widget.repo.get(widget.caseId);
       if (current(run)) setState(() => documents = record.documentCount);
     } catch (_) {
-      if (current(run)) setState(() => failed = true);
+      if (current(run)) setState(() => documentError = true);
     }
   }
 
@@ -103,7 +106,7 @@ class _StoryReviewState extends State<StoryReview> {
         return;
       }
       if (data['status'] != 'READY' && data['status'] != 'STALE') {
-        setState(() => failed = true);
+        setState(() => intakeError = true);
         return;
       }
       setState(() {
@@ -124,7 +127,15 @@ class _StoryReviewState extends State<StoryReview> {
       );
       if (current(run)) setState(() => questions = questionSet['total'] as int);
     } catch (_) {
-      if (current(run)) setState(() => failed = true);
+      if (current(run)) {
+        setState(() {
+          if (ready) {
+            questionError = true;
+          } else {
+            intakeError = true;
+          }
+        });
+      }
     }
   }
 
@@ -159,29 +170,61 @@ class _StoryReviewState extends State<StoryReview> {
 
   @override
   Widget build(BuildContext context) {
-    final canOpen = complete || failed || timedOut;
-    Widget row(String label, bool done, [int? count]) => ListTile(
-      leading: Icon(done ? Icons.check_circle_outline : Icons.schedule),
-      title: Text(label),
-      trailing: count == null ? null : Text('$count'),
-    );
+    final progress = failed
+        ? t('Some case details could not be loaded.', '일부 사건 정보를 불러오지 못했습니다.')
+        : timedOut && !complete
+        ? t('The review is taking longer than usual.', '검토가 평소보다 오래 걸리고 있습니다.')
+        : complete
+        ? t('You can review the summary below.', '아래에서 사건 요약을 확인하세요.')
+        : t('We are preparing your case summary.', '사건 요약을 준비하고 있습니다.');
+    Widget row(String label, bool done, bool unavailable, [int? count]) =>
+        ListTile(
+          leading: Icon(
+            done
+                ? Icons.check_circle_outline
+                : unavailable
+                ? Icons.info_outline
+                : Icons.schedule,
+          ),
+          title: Text(label),
+          trailing: count == null ? null : Text('$count'),
+        );
     return Scaffold(
       appBar: AppBar(title: Text(t('Your case', '내 사건'))),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.all(16),
+        child: FilledButton(
+          key: const Key('story-open'),
+          onPressed: saving ? null : widget.onOpen,
+          child: Text(t('Open your case', '내 사건 열기')),
+        ),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Text(t('Building your case', '사건 준비 중'), style: display(32)),
-            row(t('Reading your story', '이야기 읽기'), ready),
-            row(t('Building the timeline', '타임라인 작성'), events != null, events),
+            Text(t('Your story is saved', '이야기가 저장되었습니다'), style: display(32)),
+            const SizedBox(height: 8),
+            Semantics(liveRegion: true, child: Text(progress)),
+            if (failed)
+              TextButton(
+                onPressed: saving ? null : () => setState(begin),
+                child: Text(t('Check again', '다시 확인')),
+              ),
+            row(t('Story review', '이야기 검토'), ready, intakeError),
+            row(t('Timeline', '타임라인'), events != null, intakeError, events),
             row(
-              t('Matching your documents', '문서 확인'),
+              documents == 0
+                  ? t('No documents attached', '첨부한 문서가 없습니다')
+                  : t('Attached documents', '첨부 문서'),
               documents != null,
-              documents,
+              documentError,
+              documents == 0 ? null : documents,
             ),
             row(
-              t('Preparing follow-up questions', '추가 질문 준비'),
+              t('Follow-up questions', '추가 질문'),
               questions != null,
+              intakeError || questionError,
               questions,
             ),
             if (facts.isNotEmpty)
@@ -223,19 +266,6 @@ class _StoryReviewState extends State<StoryReview> {
                   child: Text(t('Correct the story', '이야기 수정')),
                 ),
             ],
-            if ((failed || timedOut) && !complete)
-              Text(
-                t(
-                  'Your case is saved. You can open it now.',
-                  '사건이 저장되었습니다. 지금 열 수 있습니다.',
-                ),
-              ),
-            if (canOpen)
-              FilledButton(
-                key: const Key('story-open'),
-                onPressed: saving ? null : widget.onOpen,
-                child: Text(t('Open your case', '내 사건 열기')),
-              ),
           ],
         ),
       ),

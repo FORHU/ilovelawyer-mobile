@@ -98,7 +98,16 @@ void main() {
         find.byKey(const Key('story-correction')),
         'Payment was on Friday',
       );
-      await tester.ensureVisible(find.text('Send correction'));
+      await tester.scrollUntilVisible(
+        find.text('Send correction'),
+        90,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.tap(find.text('Send correction'));
       await tester.pumpAndSettle();
       expect(find.text('Corrected summary'), findsOneWidget);
@@ -112,6 +121,37 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('pending intake updates to ready without reopening the case', (
+    tester,
+  ) async {
+    var reads = 0;
+    final repo = CaseRepository((method, path, {body}) async {
+      if (path.endsWith('/intake')) {
+        if (++reads == 1) return {'status': 'RUNNING'};
+        return {'status': 'READY', 'timeline': [], 'summary': 'Reviewed story'};
+      }
+      if (path.endsWith('/facts')) return {'facts': []};
+      if (path.endsWith('/questions')) return {'total': 0};
+      return {'id': 'c1', 'title': 'My case', 'documents': []};
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StoryReview(
+          repo: repo,
+          caseId: 'c1',
+          korean: false,
+          onOpen: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Open your case'), findsOneWidget);
+    expect(find.text('No documents attached'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Reviewed story'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
   for (final status in ['RUNNING', 'FAILED']) {
     testWidgets('$status intake allows opening the already created case', (
       tester,
@@ -133,8 +173,15 @@ void main() {
       );
       await tester.pump();
       if (status == 'RUNNING') {
-        expect(find.text('Open your case'), findsNothing);
+        expect(find.text('Open your case'), findsOneWidget);
+        expect(find.text('Your story is saved'), findsOneWidget);
         await tester.pump(const Duration(seconds: 45));
+        expect(
+          find.text('The review is taking longer than usual.'),
+          findsOneWidget,
+        );
+      } else {
+        expect(find.text('Check again'), findsOneWidget);
       }
       expect(find.text('Open your case'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
