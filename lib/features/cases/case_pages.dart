@@ -1,0 +1,1451 @@
+import 'dart:math' as math;
+
+import '../documents/original_preview.dart';
+import 'case_interview.dart';
+import '../../design_system/theme.dart';
+import 'client_shell.dart';
+import '../lawyers/consultation_request.dart';
+import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import '../documents/case_documents.dart';
+import 'case_repository.dart';
+
+/// A case's date as the design writes it: "5 Dec 2026", or "2026년 12월 5일" in Korean.
+String caseDate(BuildContext context, DateTime at) {
+  final locale = Localizations.localeOf(context).languageCode;
+  return (locale == 'ko' ? DateFormat.yMMMd(locale) : DateFormat('d MMM y'))
+      .format(at.toLocal());
+}
+
+class CaseLoad<T> extends StatefulWidget {
+  const CaseLoad({super.key, required this.load, required this.render});
+  final Future<T> Function() load;
+  final Widget Function(T) render;
+  @override
+  State<CaseLoad<T>> createState() => _CaseLoadState<T>();
+}
+
+class _CaseLoadState<T> extends State<CaseLoad<T>> {
+  late Future<T> result = widget.load();
+  @override
+  Widget build(BuildContext context) => FutureBuilder<T>(
+    future: result,
+    builder: (context, s) {
+      if (s.connectionState != ConnectionState.done) {
+        return const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: CircularProgressIndicator(),
+          ),
+        );
+      }
+      if (s.hasError) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(AppLocalizations.of(context)!.loadFailed),
+              TextButton(
+                onPressed: () => setState(() => result = widget.load()),
+                child: Text(AppLocalizations.of(context)!.retry),
+              ),
+            ],
+          ),
+        );
+      }
+      return widget.render(s.requireData);
+    },
+  );
+}
+
+/// One case on the list: a folder with its area, title and last update.
+/// The Active tab with no cases yet: a folder that draws itself inside a pulsing gold ring.
+/// Holds still when the phone asks for reduced motion.
+class _EmptyCases extends StatefulWidget {
+  const _EmptyCases(this.message);
+  final String message;
+  @override
+  State<_EmptyCases> createState() => _EmptyCasesState();
+}
+
+class _EmptyCasesState extends State<_EmptyCases>
+    with TickerProviderStateMixin {
+  late final draw = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1700),
+  );
+  late final halo = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2600),
+  );
+  late final drift = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 4200),
+  );
+  bool still = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    still = MediaQuery.disableAnimationsOf(context);
+    if (still) {
+      draw.value = 1;
+      halo.stop();
+      drift.stop();
+    } else if (!draw.isAnimating && draw.value == 0) {
+      draw.forward();
+      halo.repeat();
+      drift.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    draw.dispose();
+    halo.dispose();
+    drift.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 64, 32, 0),
+      child: Column(
+        children: [
+          AnimatedBuilder(
+            animation: Listenable.merge([draw, halo, drift]),
+            builder: (context, _) {
+              final pulse = Curves.easeOut.transform(halo.value);
+              final lift = still
+                  ? 0.0
+                  : -8 * (0.5 - 0.5 * math.cos(drift.value * 2 * math.pi));
+              return Transform.translate(
+                offset: Offset(0, lift),
+                child: SizedBox.square(
+                  dimension: 104,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      if (!still)
+                        Transform.scale(
+                          scale: 0.85 + 0.85 * pulse,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: b.accent.withValues(
+                                  alpha: 0.6 * (1 - pulse),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: b.accent.withValues(alpha: 0.08),
+                        ),
+                      ),
+                      CustomPaint(
+                        size: const Size.square(46),
+                        painter: _FolderPainter(b.accent, draw.value),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 18),
+          Text(
+            widget.message,
+            textAlign: TextAlign.center,
+            style: display(21).copyWith(color: b.text, height: 1.3),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The design's folder outline (24-unit box), stroked up to [t]: body first, then the lid line.
+class _FolderPainter extends CustomPainter {
+  _FolderPainter(this.color, this.t);
+  final Color color;
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final body = Path()
+      ..moveTo(3, 7)
+      ..arcToPoint(const Offset(5, 5), radius: const Radius.circular(2))
+      ..lineTo(9, 5)
+      ..lineTo(11, 7)
+      ..lineTo(19, 7)
+      ..arcToPoint(const Offset(21, 9), radius: const Radius.circular(2))
+      ..lineTo(21, 18)
+      ..arcToPoint(const Offset(19, 20), radius: const Radius.circular(2))
+      ..lineTo(5, 20)
+      ..arcToPoint(const Offset(3, 18), radius: const Radius.circular(2))
+      ..close();
+    final lid = Path()
+      ..moveTo(3, 10.5)
+      ..lineTo(21, 10.5);
+    // Body draws over the first ~80% of the animation, the lid over the rest.
+    final bodyT = Curves.easeInOutCubic.transform((t / 0.8).clamp(0.0, 1.0));
+    final lidT = Curves.easeInOutCubic.transform(
+      ((t - 0.65) / 0.35).clamp(0.0, 1.0),
+    );
+    for (final (path, part) in [(body, bodyT), (lid, lidT)]) {
+      if (part <= 0) continue;
+      for (final m in path.computeMetrics()) {
+        canvas.drawPath(m.extractPath(0, m.length * part), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FolderPainter old) => old.t != t || old.color != color;
+}
+
+class _CaseFolder extends StatelessWidget {
+  const _CaseFolder(this.item, {this.archived = false});
+  final ClientCase item;
+  final bool archived;
+
+  static String _plural(int n, String one, String many) =>
+      '$n ${n == 1 ? one : many}';
+
+  /// "Next: …" for the case card, in the app's language.
+  static String _next(BuildContext context, CaseProgress p) {
+    final evidence = p.nextEvidence;
+    if (evidence != null) {
+      return label(context, 'Next: add $evidence', '다음: $evidence 추가');
+    }
+    return switch (p.nextStep) {
+      'story' => label(
+        context,
+        'Next: tell us what happened',
+        '다음: 무슨 일이 있었는지 알려 주세요',
+      ),
+      'area' => label(
+        context,
+        'Next: choose the type of issue',
+        '다음: 문제 유형을 선택하세요',
+      ),
+      'place' => label(
+        context,
+        'Next: say where it happened',
+        '다음: 어디에서 일어났는지 알려 주세요',
+      ),
+      'proof' => label(
+        context,
+        'Next: add your first document',
+        '다음: 첫 서류를 추가하세요',
+      ),
+      'questions' => label(
+        context,
+        'Next: answer the follow-up questions',
+        '다음: 추가 질문에 답하세요',
+      ),
+      _ => label(context, 'All preparation steps done', '모든 준비 단계 완료'),
+    };
+  }
+
+  static String _counts(BuildContext context, CaseProgress p) => [
+    label(context, _plural(p.events, 'event', 'events'), '사건 기록 ${p.events}개'),
+    label(
+      context,
+      _plural(p.documents, 'document', 'documents'),
+      '서류 ${p.documents}개',
+    ),
+    if (p.questionsLeft > 0)
+      label(
+        context,
+        '${_plural(p.questionsLeft, 'question', 'questions')} to answer',
+        '답할 질문 ${p.questionsLeft}개',
+      ),
+  ].join(' · ');
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    final progress = item.progress;
+    final updated = item.updatedAt == null
+        ? null
+        : caseDate(context, item.updatedAt!);
+    final status = [
+      archived
+          ? label(context, 'Archived case', '보관된 사건')
+          : label(context, 'Active case', '진행 중인 사건'),
+      if (updated != null) label(context, 'Updated $updated', '수정 $updated'),
+      // An older API sends no progress: keep the counts it does send on this line.
+      if (progress == null && item.documentCount != null)
+        '${item.documentCount} ${label(context, 'documents', '서류')}',
+      if (progress == null && item.credits != null)
+        '${item.credits} ${label(context, 'credits', '크레딧')}',
+    ].join(' · ');
+    final arrow = Icon(Icons.arrow_forward, size: 18, color: b.accent);
+    return Semantics(
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => context.push('/cases/${Uri.encodeComponent(item.id)}'),
+        child: FolderCover(
+          item.title,
+          contextLabel: [
+            ...item.areas,
+            if (item.location.isNotEmpty) item.location,
+          ].join(' · '),
+          detail: status,
+          status: archived ? b.muted : b.success,
+          trailing: progress == null ? arrow : null,
+          footer: progress == null
+              ? null
+              : Row(
+                  children: [
+                    ProgressRing(
+                      value: progress.total == 0
+                          ? 0
+                          : progress.done / progress.total,
+                      size: 36,
+                      stroke: 3.5,
+                      track: b.onRaised.withValues(alpha: .14),
+                      semanticLabel: label(
+                        context,
+                        '${progress.done} of ${progress.total} preparation steps done',
+                        '준비 단계 ${progress.total}개 중 ${progress.done}개 완료',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _next(context, progress),
+                            style: TextStyle(
+                              color: b.onRaised,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _counts(context, progress),
+                            style: TextStyle(
+                              color: b.onRaisedMuted,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    arrow,
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Active / Archived: a cream pill that slides along a dark track.
+class _StatusToggle extends StatelessWidget {
+  const _StatusToggle({required this.archived, required this.onChanged});
+  final bool archived;
+  final ValueChanged<bool> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    final still = MediaQuery.disableAnimationsOf(context);
+    Widget tab(bool value, String text) {
+      final selected = value == archived;
+      return Expanded(
+        child: Semantics(
+          selected: selected,
+          button: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => onChanged(value),
+            child: SizedBox(
+              height: 44,
+              child: Center(
+                child: AnimatedDefaultTextStyle(
+                  duration: still
+                      ? Duration.zero
+                      : const Duration(milliseconds: 300),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? b.onInverse : b.muted,
+                  ),
+                  child: Text(text),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: b.panel,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: b.line),
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: AnimatedAlign(
+              duration: still
+                  ? Duration.zero
+                  : const Duration(milliseconds: 450),
+              curve: const Cubic(.65, 0, .35, 1),
+              alignment: archived
+                  ? AlignmentDirectional.centerEnd.resolve(
+                      Directionality.of(context),
+                    )
+                  : AlignmentDirectional.centerStart.resolve(
+                      Directionality.of(context),
+                    ),
+              child: FractionallySizedBox(
+                widthFactor: .5,
+                heightFactor: 1,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: b.inverse,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              tab(false, label(context, 'Active', '진행 중')),
+              tab(true, label(context, 'Archived', '보관함')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class MyCases extends StatefulWidget {
+  const MyCases({
+    super.key,
+    required this.repo,
+    required this.signOut,
+    required this.tenant,
+    required this.openClient,
+  });
+  final String tenant;
+  final Future<bool> Function(Uri) openClient;
+  final CaseRepository repo;
+  final Future<void> Function() signOut;
+  @override
+  State<MyCases> createState() => _MyCasesState();
+}
+
+class _MyCasesState extends State<MyCases> {
+  late final Future<int?> pricing = widget.repo.caseCredits();
+  int revision = 0;
+  bool archived = false, newest = true;
+  String query = '';
+  void refresh() => setState(() => revision++);
+  @override
+  void initState() {
+    super.initState();
+    widget.repo.addListener(refresh);
+  }
+
+  @override
+  void dispose() {
+    widget.repo.removeListener(refresh);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
+    final b = Brand.of(context);
+    return Scaffold(
+      appBar: ClientHeader(
+        actions: [
+          IconButton(
+            tooltip: strings.refreshCases,
+            icon: const Icon(Icons.refresh),
+            onPressed: refresh,
+          ),
+          IconButton(
+            tooltip: strings.signOut,
+            icon: const Icon(Icons.logout),
+            onPressed: widget.signOut,
+          ),
+        ],
+      ),
+      bottomNavigationBar: ClientTabs(
+        tenant: widget.tenant,
+        settings: false,
+        openClient: widget.openClient,
+      ),
+      body: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      label(context, 'Your cases', '내 사건'),
+                      style: display(40).copyWith(color: b.text),
+                    ),
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: () => context.push('/cases/new'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    textStyle: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(strings.newCase),
+                ),
+              ],
+            ),
+            FutureBuilder<int?>(
+              future: pricing,
+              builder: (context, snapshot) {
+                final credits = snapshot.data;
+                if (credits == null) return const SizedBox(height: 6);
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    label(
+                      context,
+                      'Each case is free and includes $credits chat credits.',
+                      '사건은 무료이며 채팅 크레딧 $credits개가 포함됩니다.',
+                    ),
+                    style: TextStyle(fontSize: 13, color: b.muted),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 18),
+            TextField(
+              decoration: InputDecoration(
+                hintText: label(context, 'Search your cases', '사건 검색'),
+                prefixIcon: Icon(Icons.search, color: b.muted),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide(color: b.line),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide(color: b.line),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide(color: b.accent, width: 1.6),
+                ),
+              ),
+              onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
+            ),
+            const SizedBox(height: 12),
+            _StatusToggle(
+              archived: archived,
+              onChanged: (v) => setState(() => archived = v),
+            ),
+            const SizedBox(height: 4),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                onPressed: () => setState(() => newest = !newest),
+                icon: const Icon(Icons.swap_vert, size: 16),
+                label: Text(
+                  newest
+                      ? label(context, 'Updated · Newest', '수정일 · 최신순')
+                      : label(context, 'Updated · Oldest', '수정일 · 오래된순'),
+                ),
+              ),
+            ),
+            CaseLoad<List<ClientCase>>(
+              key: ValueKey((revision, archived)),
+              load: () => widget.repo.list(archived: archived),
+              render: (cases) {
+                final matches = cases
+                    .where(
+                      (c) => [
+                        c.title,
+                        c.notes,
+                        ...c.areas,
+                      ].any((value) => value.toLowerCase().contains(query)),
+                    )
+                    .toList();
+                matches.sort((a, b) {
+                  final order = (b.updatedAt?.millisecondsSinceEpoch ?? 0)
+                      .compareTo(a.updatedAt?.millisecondsSinceEpoch ?? 0);
+                  return newest ? order : -order;
+                });
+                if (matches.isEmpty) {
+                  if (query.isEmpty && !archived) {
+                    return _EmptyCases(strings.emptyCases);
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(32, 40, 32, 0),
+                    child: Column(
+                      children: [
+                        Icon(Icons.folder_outlined, size: 44, color: b.accent),
+                        const SizedBox(height: 10),
+                        Text(
+                          query.isNotEmpty
+                              ? label(context, 'No matching cases', '검색 결과 없음')
+                              : label(
+                                  context,
+                                  'No archived cases',
+                                  '보관된 사건이 없습니다',
+                                ),
+                          textAlign: TextAlign.center,
+                          style: display(19).copyWith(color: b.text),
+                        ),
+                        if (query.isEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            label(
+                              context,
+                              'Cases you archive move here. You can still open them.',
+                              '보관한 사건은 여기로 옮겨집니다. 계속 열어볼 수 있습니다.',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.5,
+                              color: b.muted,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 10),
+                    for (final c in matches)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: _CaseFolder(c, archived: archived),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class CaseDetails extends StatelessWidget {
+  const CaseDetails({
+    super.key,
+    required this.repo,
+    required this.docs,
+    required this.tenant,
+    required this.openClient,
+    required this.id,
+    this.overview = false,
+    this.showLawyer = false,
+    this.onReviewConsent,
+  });
+  final CaseRepository repo;
+  final DocumentsRepository docs;
+
+  /// Opens the AI consent screen, for the chat's mic when transcription needs consent.
+  final Future<void> Function(BuildContext)? onReviewConsent;
+  final String tenant;
+  final Future<bool> Function(Uri) openClient;
+  final String id;
+  final bool overview, showLawyer;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: CaseLoad<ClientCase>(
+        load: () => repo.get(id),
+        render: (c) {
+          final ko = korean(context);
+          final b = Brand.of(context);
+          final path = '/cases/${Uri.encodeComponent(id)}';
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 12, 0),
+                child: Row(
+                  children: [
+                    OutlinedButton.icon(
+                      key: const Key('case-back'),
+                      onPressed: () => context.go('/cases'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 44),
+                        padding: const EdgeInsets.fromLTRB(10, 0, 14, 0),
+                        side: BorderSide(color: b.line),
+                      ),
+                      icon: const Icon(Icons.chevron_left, size: 20),
+                      label: Text(ko ? '사건' : 'Cases'),
+                    ),
+                    const Spacer(),
+                    PopupMenuButton<String>(
+                      tooltip: ko ? '사건 메뉴' : 'Case options',
+                      icon: const Icon(Icons.more_horiz),
+                      color: b.panel,
+                      onSelected: (action) {
+                        if (action == 'lawyer') {
+                          context.go('$path?tab=lawyer');
+                        } else {
+                          context.push('$path/$action');
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'questions',
+                          child: Text(ko ? '추가 질문' : 'Follow-up questions'),
+                        ),
+                        PopupMenuItem(
+                          value: 'evidence',
+                          child: Text(ko ? '증거 추가' : 'Add proof'),
+                        ),
+                        PopupMenuItem(
+                          value: 'lawyer',
+                          child: Text(ko ? '상담 요청' : 'Consultation request'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: FolderCover(
+                  c.title,
+                  contextLabel: [
+                    ...c.areas,
+                    if (c.location.isNotEmpty) c.location,
+                  ].join(' · '),
+                  status: c.updatedAt == null ? null : b.success,
+                  detail: c.updatedAt == null
+                      ? null
+                      : (ko ? '진행 중인 사건 · 수정 ' : 'Active case · Updated ') +
+                            caseDate(context, c.updatedAt!),
+                ),
+              ),
+              if (tenant != 'PH')
+                CaseLoadOptional(
+                  request: () => repo.request('GET', '/client$path/questions'),
+                  render: (data) {
+                    final total = data['total'] as int? ?? 0;
+                    final done =
+                        (data['answered'] as int? ?? 0) +
+                        (data['skipped'] as int? ?? 0);
+                    final count = total - done;
+                    if (count <= 0 || data['status'] == 'DONE') {
+                      return const SizedBox.shrink();
+                    }
+                    return _NextStep(
+                      done: done,
+                      total: total,
+                      title: ko
+                          ? '사건을 완성하려면 질문 $count개가 남았습니다.'
+                          : '$count questions left to finish your case.',
+                      onTap: () => context.push('$path/questions'),
+                    );
+                  },
+                ),
+              const SizedBox(height: 8),
+              _CaseTabs(
+                items: [
+                  (ko ? '인터뷰' : 'Interview', !overview && !showLawyer, path),
+                  (ko ? '개요' : 'Overview', overview, '$path?tab=overview'),
+                  (
+                    AppLocalizations.of(context)!.documents,
+                    false,
+                    '$path/documents',
+                  ),
+                  if (showLawyer)
+                    (ko ? '변호사' : 'Lawyer', true, '$path?tab=lawyer'),
+                ],
+              ),
+              Expanded(
+                child: showLawyer
+                    ? CaseLoad<Json>(
+                        load: () async =>
+                            await repo.request(
+                                  'GET',
+                                  '/client/lawyer-requests?caseId=${Uri.encodeQueryComponent(id)}&limit=5',
+                                )
+                                as Json,
+                        render: (page) => _LawyerRequests(
+                          requests: (page['data'] as List)
+                              .whereType<Map>()
+                              .toList(),
+                          repo: repo,
+                          tenant: tenant,
+                          caseId: id,
+                        ),
+                      )
+                    : !overview
+                    ? CaseInterview(
+                        id: id,
+                        tenant: tenant,
+                        repo: repo,
+                        onReviewConsent: onReviewConsent,
+                        place: tenant == 'UK' ? c.ukJurisdiction : c.location,
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.fromLTRB(22, 26, 22, 32),
+                        children: [
+                          if (c.notes.isNotEmpty) ...[
+                            Eyebrow(AppLocalizations.of(context)!.yourNotes),
+                            const SizedBox(height: 10),
+                            ClientNote(c.notes),
+                            const SizedBox(height: 30),
+                          ],
+                          CaseLoad<CaseOverview>(
+                            load: () => repo.overview(id),
+                            render: (o) => _CaseChronology(
+                              overview: o,
+                              docs: docs,
+                              caseId: id,
+                              documentPath: '$path/documents',
+                            ),
+                          ),
+                          const SizedBox(height: 26),
+                          _CaseActions(
+                            path: path,
+                            caseId: id,
+                            lawyers: tenant != 'PH',
+                          ),
+                        ],
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
+/// Ivory card that points to the next thing to do on a case.
+class _NextStep extends StatelessWidget {
+  const _NextStep({
+    required this.done,
+    required this.total,
+    required this.title,
+    required this.onTap,
+  });
+  final int done, total;
+  final String title;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    final ko = korean(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      child: Material(
+        color: b.inverse,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+            child: Row(
+              children: [
+                ProgressRing(
+                  value: total == 0 ? 0 : done / total,
+                  size: 54,
+                  label: '$done/$total',
+                  semanticLabel: ko
+                      ? '질문 $total개 중 $done개 완료'
+                      : '$done of $total questions done',
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xff9a7420)
+                      : brass,
+                  track: b.onInverse.withValues(alpha: .15),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        ko ? '다음 단계' : 'Next step',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.2,
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xff7a5a12)
+                              : brassSoft,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        title,
+                        style: display(17).copyWith(color: b.onInverse),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.arrow_forward, size: 18, color: b.onInverse),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Text tabs with a brass underline under the current one.
+class _CaseTabs extends StatelessWidget {
+  const _CaseTabs({required this.items});
+  final List<(String, bool, String)> items;
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: b.line)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final item in items)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 22),
+                child: Semantics(
+                  selected: item.$2,
+                  child: InkWell(
+                    onTap: () => context.go(item.$3),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 46),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            color: item.$2 ? b.accent : Colors.transparent,
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        item.$1,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: item.$2
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: item.$2 ? b.text : b.muted,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shortcut tiles at the end of a case overview.
+class _CaseActions extends StatelessWidget {
+  const _CaseActions({
+    required this.path,
+    required this.caseId,
+    required this.lawyers,
+  });
+  final String path, caseId;
+  final bool lawyers;
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    final ko = korean(context);
+    Widget tile(IconData icon, String title, String note, VoidCallback onTap) =>
+        Material(
+          color: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: b.line),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 104),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Icon(icon, size: 22, color: b.accent),
+                  const SizedBox(height: 18),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(note, style: TextStyle(fontSize: 12.5, color: b.faint)),
+                ],
+              ),
+            ),
+          ),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: tile(
+                Icons.chat_bubble_outline,
+                ko ? '추가 질문' : 'Follow-up questions',
+                ko ? '질문에 답하기' : 'Answer a few questions',
+                () => context.push('$path/questions'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: tile(
+                Icons.upload_outlined,
+                ko ? '증거 추가' : 'Add proof',
+                ko ? '사진, 파일, 이메일' : 'Photos, files, emails',
+                () => context.push('$path/evidence'),
+              ),
+            ),
+          ],
+        ),
+        if (lawyers) ...[
+          const SizedBox(height: 10),
+          Material(
+            color: b.raised,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              minTileHeight: 64,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+              leading: Icon(Icons.balance_outlined, color: brass),
+              title: Text(
+                ko ? '상담 요청' : 'Consultation requests',
+                style: TextStyle(
+                  color: b.onRaised,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+              ),
+              subtitle: Text(
+                ko ? '변호사에게 사건 검토를 요청하세요' : 'Ask a lawyer to review this case',
+                style: TextStyle(color: b.onRaisedMuted, fontSize: 12.5),
+              ),
+              trailing: const Icon(Icons.arrow_forward, size: 18, color: brass),
+              onTap: () => context.go('$path?tab=lawyer'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _LawyerRequests extends StatelessWidget {
+  const _LawyerRequests({
+    required this.requests,
+    required this.repo,
+    required this.tenant,
+    required this.caseId,
+  });
+  final List<Map> requests;
+  final CaseRepository repo;
+  final String tenant, caseId;
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+      children: [
+        Text(
+          label(context, 'Consultation request', '상담 요청'),
+          style: display(30).copyWith(color: b.text),
+        ),
+        const SizedBox(height: 16),
+        if (requests.isEmpty)
+          Text(
+            label(context, 'No consultation requests yet.', '아직 상담 요청이 없습니다.'),
+            style: TextStyle(color: b.muted),
+          ),
+        for (final r in requests)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: BrandPanel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.mail_outline),
+                    title: Text(
+                      r['lawyer'] is Map && r['lawyer']['name'] is String
+                          ? r['lawyer']['name']
+                          : label(context, 'Your lawyer', '담당 변호사'),
+                      style: display(18).copyWith(color: b.text),
+                    ),
+                    subtitle: Text(
+                      (r['status'] as String? ?? '').replaceAll('_', ' '),
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ConsultationRequestPage(
+                          request: repo.request,
+                          tenant: tenant,
+                          requestId: r['id'] as String,
+                        ),
+                      ),
+                    ),
+                    child: Text(label(context, 'Manage request', '상담 요청 관리')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (requests.isEmpty && tenant != 'PH') ...[
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: () => context.push(
+              '/lawyers?caseId=${Uri.encodeQueryComponent(caseId)}',
+            ),
+            child: Text(label(context, 'Find a lawyer', '변호사 찾기')),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _CaseChronology extends StatelessWidget {
+  const _CaseChronology({
+    required this.overview,
+    required this.docs,
+    required this.caseId,
+    required this.documentPath,
+  });
+  final CaseOverview overview;
+  final DocumentsRepository docs;
+  final String caseId, documentPath;
+
+  Future<void> open(BuildContext context, EvidenceEvent event) async {
+    final strings = AppLocalizations.of(context)!;
+    try {
+      await showCaseOriginal(
+        context,
+        docs,
+        caseId,
+        event.documentId!,
+        event.documentName ?? 'document',
+      );
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(strings.openFailed)));
+      }
+    }
+  }
+
+  Widget source(BuildContext context, EvidenceEvent event) {
+    final strings = AppLocalizations.of(context)!;
+    return TextButton.icon(
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.zero,
+        alignment: AlignmentDirectional.centerStart,
+      ),
+      icon: const Icon(Icons.north_east, size: 16),
+      label: Text(event.documentName ?? strings.openOriginal),
+      onPressed: () => open(context, event),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
+    final b = Brand.of(context);
+    final locale = Localizations.localeOf(context).languageCode;
+    final sources = {
+      for (final e in overview.timeline)
+        if (e.documentId != null) e.documentId!: e,
+    };
+    final events = overview.timeline;
+    final timeline = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (overview.summary?.isNotEmpty == true) ...[
+          Eyebrow(strings.aiSummary),
+          const SizedBox(height: 10),
+          SelectableText(
+            overview.summary!,
+            style: TextStyle(fontSize: 15, height: 1.55, color: b.text),
+          ),
+          const SizedBox(height: 30),
+        ],
+        Eyebrow(strings.eventTimeline),
+        const SizedBox(height: 16),
+        if (events.isEmpty)
+          Text(strings.emptyTimeline, style: TextStyle(color: b.muted)),
+        for (final (i, event) in events.indexed)
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 22,
+                  child: Stack(
+                    alignment: Alignment.topCenter,
+                    children: [
+                      if (events.length > 1)
+                        Positioned(
+                          top: i == 0 ? 10 : 0,
+                          bottom: i == events.length - 1 ? null : 0,
+                          height: i == events.length - 1 ? 10 : null,
+                          child: Container(width: 1, color: b.accent),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Container(
+                          width: 11,
+                          height: 11,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: i == events.length - 1 ? b.accent : b.canvas,
+                            border: Border.all(color: b.accent, width: 2),
+                            boxShadow: [
+                              BoxShadow(color: b.canvas, spreadRadius: 4),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 22),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (event.date != null)
+                          SizedBox(
+                            width: 70,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  DateFormat.d(locale).format(event.date!),
+                                  style: display(
+                                    30,
+                                  ).copyWith(color: b.text, height: 1),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  DateFormat.yMMM(locale).format(event.date!),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: b.faint,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                event.label,
+                                style: display(18).copyWith(color: b.text),
+                              ),
+                              if (event.documentId != null)
+                                source(context, event),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (sources.isEmpty) return timeline;
+    final documents = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Eyebrow(label(context, 'Linked originals', '연결된 원본')),
+        const SizedBox(height: 8),
+        for (final e in sources.values)
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => open(context, e),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  ExcludeSemantics(
+                    child: Transform.rotate(
+                      angle: -.07,
+                      child: Container(
+                        width: 40,
+                        height: 50,
+                        padding: const EdgeInsets.fromLTRB(7, 8, 7, 6),
+                        decoration: BoxDecoration(
+                          color: ivory,
+                          borderRadius: BorderRadius.circular(5),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x66000000),
+                              blurRadius: 18,
+                              offset: Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: const Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _PaperLine(.6, Color(0xff7a5a12), 3),
+                            _PaperLine(1, Color(0xffcfc7b6), 2),
+                            _PaperLine(1, Color(0xffcfc7b6), 2),
+                            _PaperLine(.7, Color(0xffcfc7b6), 2),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      e.documentName ?? strings.openOriginal,
+                      style: TextStyle(fontSize: 15, color: b.text),
+                    ),
+                  ),
+                  Icon(Icons.arrow_forward, size: 18, color: b.accent),
+                ],
+              ),
+            ),
+          ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: () => context.go(documentPath),
+            child: Text(label(context, 'View documents', '서류 보기')),
+          ),
+        ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, size) => size.maxWidth >= 680
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 3, child: timeline),
+                const SizedBox(width: 24),
+                Expanded(flex: 2, child: documents),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [timeline, const SizedBox(height: 14), documents],
+            ),
+    );
+  }
+}
+
+class _PaperLine extends StatelessWidget {
+  const _PaperLine(this.width, this.color, this.height);
+  final double width, height;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: FractionallySizedBox(
+      widthFactor: width,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    ),
+  );
+}
+
+class CaseLoadOptional extends StatefulWidget {
+  const CaseLoadOptional({
+    super.key,
+    required this.request,
+    required this.render,
+  });
+  final Future<dynamic> Function() request;
+  final Widget Function(Json) render;
+  @override
+  State<CaseLoadOptional> createState() => _CaseLoadOptionalState();
+}
+
+class _CaseLoadOptionalState extends State<CaseLoadOptional> {
+  late final Future<dynamic> future = widget.request();
+  @override
+  Widget build(BuildContext context) => FutureBuilder<dynamic>(
+    future: future,
+    builder: (_, snapshot) => snapshot.data is Json
+        ? widget.render(snapshot.data as Json)
+        : const SizedBox.shrink(),
+  );
+}

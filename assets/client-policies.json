@@ -1,0 +1,879 @@
+{
+  "KR-ko": {
+    "terms": {
+      "title": "이용약관",
+      "updated": "시행일: 2026년 10월 20일. 준거법: 대한민국.",
+      "sections": [
+        {
+          "title": "약관의 동의",
+          "blocks": [
+            "이 약관은 ilovelawyer 고객용 앱(\"플랫폼\")의 이용에 적용됩니다. 계정을 만들면 이 약관을 읽었으며 이에 동의한다는 뜻입니다.",
+            "회사는 이 약관을 변경할 수 있습니다. 중요한 변경이 있으면 시행 전에 알려 드리고 새 약관에 대한 동의를 요청합니다. 동의하지 않으면 계정을 해지할 수 있습니다."
+          ]
+        },
+        {
+          "title": "ilovelawyer의 서비스",
+          "blocks": [
+            "ilovelawyer는 법률 문제를 이해하도록 돕는 서비스입니다. AI는 이용자가 제공한 사실과 서류를 정리하고 일반적인 법률 정보를 제공하며, 이용자의 사건에 대한 법률 자문을 하지 않습니다. 이용자는 대한변호사협회에 등록된 변호사에게 검토를 요청할 수 있습니다.",
+            "AI의 답변은 법률 정보이며 법률 자문이 아니고, 틀리거나 불완전할 수 있습니다. 플랫폼을 이용한다고 해서 변호사와 의뢰인의 관계가 생기지 않습니다. 그 관계는 변호사가 이용자의 요청을 수락하고 도움의 조건에 이용자와 합의한 때에만 시작됩니다.",
+            "기한, 재판 기일 또는 신변의 위험이 있다면 여기서 답을 기다리지 말고 변호사나 관계 기관에 바로 연락하세요."
+          ]
+        },
+        {
+          "title": "계정",
+          "blocks": [
+            "사건을 만들려면 계정이 필요합니다. 계정은 만 18세 이상만 만들 수 있습니다.",
+            [
+              "정확한 정보를 제공하고 최신 상태로 유지하세요.",
+              "비밀번호는 본인만 알고 있어야 합니다. 계정에서 일어나는 일은 이용자의 책임입니다.",
+              "다른 사람이 계정을 사용했다고 생각되면 즉시 알려 주세요.",
+              "계정은 1인 1계정입니다. 계정을 공유하거나 양도할 수 없습니다."
+            ]
+          ]
+        },
+        {
+          "title": "사건, 결제 및 크레딧",
+          "blocks": [
+            "사건은 무료로 만들 수 있으며, 새 사건마다 무료 채팅 크레딧 50개가 제공됩니다. AI에게 하는 질문 하나에 크레딧 하나가 사용됩니다. 한국에서는 의뢰인용 유료 크레딧을 판매하지 않습니다. 채팅 크레딧을 모두 사용한 후에도 서류 첨부와 변호사 요청은 무료입니다.",
+            "이전에 구매한 크레딧은 구매한 사건에 속합니다. 해당 구매에는 환불 정책, 제9조 및 소비자 관련 법령에 따른 이용자의 권리가 계속 적용됩니다."
+          ]
+        },
+        {
+          "title": "AI 처리",
+          "blocks": [
+            "이용자가 요청한 서비스를 제공하기 위해 플랫폼의 AI는 이용자가 하는 질문과 사건에 추가한 서류를 읽습니다.",
+            "계정 설정에서 AI 처리를 끌 수 있습니다. 꺼져 있는 동안 AI는 질문에 답하거나 새 서류를 읽을 수 없습니다. AI 처리를 꺼도 이미 받은 답변은 삭제되지 않습니다.",
+            "중요한 답변은 의존하기 전에 확인하고, 결과가 중요할 때에는 변호사에게 문의하세요."
+          ]
+        },
+        {
+          "title": "변호사 요청",
+          "blocks": [
+            "사건에 대해 변호사를 요청하는 것은 무료입니다. 선택한 변호사 한 명만 상담 분야를 검토합니다. 동의한 이름은 이해충돌 확인에 사용되며, 변호사가 요청을 승인한 뒤에만 동의한 사건 자료와 서류를 볼 수 있습니다. 변호사가 요청을 수락할지, 얼마나 빨리 수락할지는 보장할 수 없습니다.",
+            "플랫폼의 변호사는 ilovelawyer의 직원이 아닌 독립된 전문가입니다. 보수가 있다면 그 금액과 도움의 범위는 이용자와 변호사가 합의합니다. 변호사가 요청을 수락하면 그 사건에서 이용자가 공유한 사건 정보와 서류를 볼 수 있습니다."
+          ]
+        },
+        {
+          "title": "서류와 개인정보",
+          "blocks": [
+            "이용자가 올린 모든 자료의 소유권은 이용자에게 있습니다. 이용자는 위에서 설명한 AI 처리를 포함하여 플랫폼을 운영하는 목적으로만 회사가 자료를 저장하고 처리하도록 허락합니다.",
+            "공유할 권리가 있는 서류만 올리세요. 사건과 그 서류의 삭제를 요청할 수 있습니다. 삭제를 요청하면 30일의 유예 기간이 지난 후 삭제되며, 그 전에는 삭제를 취소할 수 있습니다.",
+            "삭제한 후에도 다음 정보는 남을 수 있습니다. 법령에 따라 보관해야 하는 기록(예: 「전자상거래 등에서의 소비자보호에 관한 법률」에 따른 계약·청약철회 및 대금결제 기록은 5년), 정해진 백업 주기가 끝날 때까지 백업에 남은 사본, 그리고 요청을 수락한 변호사가 이미 받은 사건 정보와 서류입니다. 변호사는 법령과 직무상 의무에 따라 그 사본을 보관할 수 있으며, 회사가 삭제할 수 없습니다.",
+            "개인정보처리방침에서 회사가 수집하는 정보, 보관 기간, 이용자의 권리를 설명합니다."
+          ]
+        },
+        {
+          "title": "허용되는 이용",
+          "blocks": [
+            "이용자는 플랫폼을 다음과 같이 사용하지 않는 데 동의합니다.",
+            [
+              "허위이거나 오해를 일으키는 서류를 만들거나, 법원, 기관 또는 다른 사람을 속이는 행위.",
+              "상대방이나 다른 사람을 괴롭히거나 위협하거나 그 사생활 정보를 노출하는 행위.",
+              "플랫폼이나 그 AI를 복제, 스크래핑 또는 역설계하는 행위.",
+              "법을 위반하거나 다른 사람의 위반을 돕는 행위."
+            ]
+          ]
+        },
+        {
+          "title": "이용 정지 및 계정 해지",
+          "blocks": [
+            "이용자는 계정 설정에서 계정 해지를 요청할 수 있습니다. 진행 중인 변호사 요청이 있으면 먼저 취소하거나 종료해야 합니다. 해지를 요청하면 30일의 유예 기간이 시작되며, 그 기간 안에 다시 로그인하면 해지가 취소됩니다. 회사는 이 약관을 위반한 계정을 정지하거나 해지할 수 있으며, 가능한 경우 먼저 그 이유를 알려 드립니다.",
+            "유예 기간이 지나면 해지가 확정되고, 제7조에 따라 남는 정보를 제외하고 사건과 서류를 삭제합니다.",
+            "해지가 확정되면 유료로 구매한 미사용 크레딧은 환불 정책에 따라 실제 결제한 금액을 기준으로 계산해 결제한 수단으로 자동 환불합니다. 사건에 무료로 포함된 크레딧은 환불되지 않습니다. 유예 기간 중 해지를 취소하면 크레딧은 그대로 남습니다. 구매 후 7일 이내의 청약철회는 해지와 관계없이 환불 정책에 따라 처리됩니다.",
+            "회사가 약관 위반을 이유로 계정을 해지하는 경우에도 유료로 구매한 미사용 크레딧은 같은 기준으로 환불합니다. 다만 부정 결제나 결제 분쟁과 관련된 금액은 따로 확인합니다."
+          ]
+        },
+        {
+          "title": "준거법",
+          "blocks": [
+            "이 약관은 대한민국 법률에 따라 규율됩니다. 이 약관 또는 플랫폼 이용과 관련하여 발생하는 분쟁은 법령상 다른 법원에 제기할 권리가 있는 경우를 제외하고 대한민국의 관할 법원에서 해결합니다.",
+            "회사는 「개인정보 보호법」에 따라 이용자의 개인정보를 처리합니다. 이용자의 계정, 사건 및 서류는 대한민국 밖에 있는 서버(싱가포르, 영국)와 개인정보처리방침에 적힌 AI 서비스 제공자를 통해 저장·처리될 수 있습니다. 국외로 이전되는 정보, 이전받는 자와 국가, 이전 목적과 보유 기간, 이전을 거부하는 방법은 개인정보처리방침에서 설명합니다."
+          ]
+        }
+      ]
+    },
+    "privacy": {
+      "title": "개인정보처리방침",
+      "description": "한국 의뢰인을 위한 개인정보 처리 임시 안내입니다.",
+      "updated": "임시 안내 · 최종 방침 준비 중 · 시행일 미정",
+      "version": "preparing",
+      "sections": [
+        {
+          "title": "적용 범위",
+          "blocks": [
+            "한국 ilovelawyer에서 계정을 만들고, 사건을 정리하고, 변호사에게 상담을 요청하거나 고객지원에 문의하는 의뢰인을 위한 안내입니다. 운영 법인과 개인정보 담당 부서의 공식 연락처는 아직 확정되지 않았습니다."
+          ]
+        },
+        {
+          "title": "처리하는 정보와 이용 목적",
+          "blocks": [
+            "계정 개설, 인증과 보안에는 이름, 이메일 주소, 비밀번호 인증 정보 또는 로그인 제공자의 식별자, 로그인 기록, 언어와 동의 기록을 사용합니다. 서비스 보호와 장애 대응에는 접근 시각, IP 주소, 브라우저 정보와 오류 진단 정보를 사용합니다.",
+            "사건을 정리할 때 입력한 경위와 메모, 당사자의 이름과 역할, 일정, 질문과 답변, 첨부 파일 및 추출된 텍스트를 처리합니다. 음성 기능은 녹음, 변환된 텍스트 및 답변 음성을 처리할 수 있습니다.",
+            "선택한 이메일 가져오기 기능은 메일과 첨부물을 처리합니다. AI 메일 추천에는 발신자, 제목과 미리보기가 쓰일 수 있습니다. 지원 문의에는 메시지와 첨부물이, 유료 플랫폼 기능이 제공될 때에는 결제 및 환불 처리에 거래 식별자, 금액과 상태가 쓰입니다.",
+            "서비스 제공에 필요한 처리, 별도로 동의하는 기능, 법령에 따라 보존하는 기록은 구분됩니다. 각 목적에 적용되는 법적 근거와 보존 의무는 최종 방침에서 안내할 예정입니다."
+          ]
+        },
+        {
+          "title": "민감정보와 AI 이용 선택",
+          "blocks": [
+            "사건 자료에 건강, 성생활, 범죄경력 등 민감정보가 포함될 수 있습니다. 주민등록번호와 불필요한 제3자 정보는 입력하지 말고, 문서를 올리기 전에 가려 주세요.",
+            "의뢰인 AI 기능을 이용하려면 민감정보 처리에 별도로 동의해야 합니다. 동의하지 않거나 나중에 철회하면 해당 기능을 이용할 수 없습니다. 이와 별개로 계정 설정에서 AI 처리를 끌 수 있으며, 이 경우에도 해당 AI 기능을 이용할 수 없습니다."
+          ]
+        },
+        {
+          "title": "선택한 변호사에게 제공되는 정보",
+          "blocks": [
+            "새 상담 요청에서는 변호사 한 명을 선택합니다. 처음에는 상담 분야와 일반적인 상담 요청만 전달됩니다. 변호사가 이해충돌 확인을 시작하면 의뢰인과 사건 당사자의 이름을 볼 수 있습니다. 변호사가 이해충돌이 없음을 확인하고 요청을 승인하면 사건 자료, 첨부 서류와 기존 상담 대화를 볼 수 있으며, 변호사용 사건 사본이 생성됩니다.",
+            "정보 제공에 동의하지 않으면 요청은 전송되지 않습니다. 승인 전에는 요청을 철회할 수 있습니다. 승인 후 상담을 종료해도 변호사의 업무 공간에 이미 전달된 사본은 남습니다. 사본의 보유기간은 아직 확인되지 않았습니다. 기존 요청 및 별도 초대에는 해당 요청에서 안내한 내용이 적용됩니다."
+          ]
+        },
+        {
+          "title": "서비스 제공업체와 국외 이전",
+          "blocks": [
+            "한국 서비스의 운영 환경과 백업에는 AWS를, 파일 저장에는 Amazon S3를 사용할 계획입니다. 한국용 AI 모델 제공자로는 OpenAI를 선정했습니다. 사용하는 기능에 따라 질문, 관련 대화나 사건 정보, 문서 발췌문이 모델 처리에 쓰일 수 있습니다.",
+            "선택 기능에는 로그인, 메일 가져오기·발송, 보안 확인, 법령 검색, 문서·음성 처리 또는 결제 서비스가 관여할 수 있습니다. 실제 수취인, 처리·백업 국가, 이전 항목·시기·방법·목적, 수취인의 보유기간 및 적용되는 동의·거부 절차는 아직 확정되지 않았습니다."
+          ]
+        },
+        {
+          "title": "보유기간과 삭제",
+          "blocks": [
+            "계정과 사건 기록은 이용자가 요청한 기능을 제공하는 데 사용됩니다. 처리 목적이 끝난 기록은 적용되는 보존 의무를 확인한 뒤 파기 대상이 됩니다. 운영 서비스에서 사건을 삭제하는 시점과 복구 가능한 백업 사본의 소멸 시점은 다를 수 있습니다.",
+            "제품 방침으로 정한 사건 삭제 취소 기간은 30일입니다. 한국 운영 환경에서의 제공 여부는 아직 확인되지 않았습니다. 민감한 내용을 제거한 API 애플리케이션 로그에는 14일 상한을 정했으며, 운영 서버의 수집기와 기존 사본에 적용됐는지는 확인 중입니다.",
+            "이 기간들은 백업이나 이전 S3 객체 버전의 만료기간 또는 OpenAI 측 보유기간을 뜻하지 않습니다. 지원·거래·보안 기록의 보유기간도 별도로 확인 중입니다."
+          ]
+        },
+        {
+          "title": "쿠키, 브라우저 저장소와 안전조치",
+          "blocks": [
+            "Google 로그인 버튼이나 Gmail 연결 버튼이 표시되는 화면에서는 해당 기능을 제공하기 위해 Google의 로그인 스크립트를 불러옵니다. 이 버튼이 없는 페이지에서는 해당 스크립트를 불러오지 않습니다.",
+            "로그인과 인증에는 쿠키를 사용합니다. 언어 선택 쿠키는 최대 1년 동안 저장되며 화면 테마 등 일부 설정은 브라우저 저장소에 보관됩니다. 브라우저에서 쿠키를 삭제하거나 차단하면 로그인 상태 또는 언어 선택이 유지되지 않을 수 있습니다. 계정 인증과 사건별 접근 권한으로 자료에 대한 접근을 제한합니다."
+          ]
+        },
+        {
+          "title": "이용자의 권리와 고충 처리",
+          "blocks": [
+            "이용자 또는 적법한 대리인은 열람, 정정·삭제, 처리정지 또는 동의 철회를 요청할 수 있습니다. 계정 설정에서 제공되는 동의 항목을 변경할 수 있습니다. 요청 처리에는 본인 또는 대리권 확인이 필요할 수 있습니다. 법에 따라 제한될 때에는 그 이유를 안내합니다. 공식 개인정보 담당 연락처는 확정되는 대로 안내합니다.",
+            "개인정보보호위원회는 개인정보 보호를 담당합니다. 피해 상담과 신고는 개인정보침해신고센터에서, 분쟁 조정은 개인정보분쟁조정위원회에서 안내받을 수 있습니다."
+          ]
+        },
+        {
+          "title": "최종 방침과 변경 안내",
+          "blocks": [
+            "이 안내는 한국 의뢰인을 위한 임시 안내이며 시행일은 정해지지 않았습니다. 최종 방침에는 시행일과 변경 사항을 표시하고, 추가 동의가 필요한 경우 별도로 안내할 예정입니다."
+          ]
+        }
+      ]
+    },
+    "refunds": {
+      "title": "환불 정책",
+      "updated": "시행일: 2026년 11월 23일.",
+      "description": "ilovelawyer에서 구매한 AI 크레딧의 청약철회와 환불 기준입니다.",
+      "sections": [
+        {
+          "title": "1. 적용 범위",
+          "blocks": [
+            "사건 만들기와 변호사 요청은 무료입니다. 한국에서는 유료 AI 크레딧을 판매하지 않습니다. 이 정책은 과거에 구매한 크레딧에 적용됩니다.",
+            "변호사의 보수는 이용자와 변호사가 따로 맺는 위임 계약에 따르며, 이 정책의 대상이 아닙니다."
+          ]
+        },
+        {
+          "title": "2. 청약철회 (7일)",
+          "blocks": [
+            "AI 크레딧을 구매한 날부터 7일 이내에는 사용하지 않은 크레딧에 대해 이유를 밝히지 않고 청약철회를 요청할 수 있습니다(「전자상거래 등에서의 소비자보호에 관한 법률」 제17조 제1항)."
+          ]
+        },
+        {
+          "title": "3. 청약철회가 제한되는 경우",
+          "blocks": [
+            "이미 사용한 크레딧과 같은 법 제17조 제2항이 정한 경우에는 청약철회가 제한될 수 있습니다. 제한되는 경우에는 결제 전에 그 사실을 분명하게 표시합니다.",
+            "크레딧의 일부만 사용했다면 사용하지 않은 크레딧에 해당하는 금액을 환불합니다."
+          ]
+        },
+        {
+          "title": "4. 서비스가 표시와 다른 경우",
+          "blocks": [
+            "AI 크레딧이 표시·광고된 내용이나 계약 내용과 다르게 제공된 경우, 제공받은 날부터 3개월 이내 또는 그 사실을 안 날이나 알 수 있었던 날부터 30일 이내에 청약철회를 요청할 수 있습니다(같은 법 제17조 제3항)."
+          ]
+        },
+        {
+          "title": "5. 요청 방법",
+          "blocks": [
+            "ilovelawyer@forhu.ai로 계정 이메일과 결제 내역을 보내 주세요."
+          ]
+        },
+        {
+          "title": "6. 환불 시기와 방법",
+          "blocks": [
+            "청약철회가 접수되면 3영업일 이내에 결제한 수단으로 환불합니다(같은 법 제18조). 카드 결제는 카드사 사정에 따라 취소가 반영되기까지 시간이 더 걸릴 수 있습니다."
+          ]
+        },
+        {
+          "title": "7. 계정을 해지할 때",
+          "blocks": [
+            "계정 해지를 요청하면 30일의 유예 기간이 지난 뒤 해지가 확정됩니다. 해지가 확정되면 유료로 구매한 미사용 AI 크레딧을 따로 요청하지 않아도 자동으로 환불합니다. 유예 기간 중 다시 로그인해 해지를 취소하면 크레딧은 환불되지 않고 그대로 남습니다.",
+            [
+              "환불 금액은 실제 결제한 금액을 기준으로, 구매한 크레딧 중 사용하지 않은 비율만큼 계산합니다. 할인을 받아 구매했다면 할인된 결제 금액이 기준입니다. 예를 들어 크레딧 100개를 90,000원에 구매해 30개를 사용했다면 63,000원(90,000원 × 70/100)을 환불합니다.",
+              "사건에 무료로 포함된 크레딧은 환불되지 않습니다.",
+              "환불은 결제한 수단으로 진행합니다. 환불이 처리되지 않으면 ilovelawyer@forhu.ai로 연락해 주세요. 본인 확인 후 다른 방법으로 환불해 드립니다."
+            ],
+            "회사가 약관 위반을 이유로 계정을 해지하는 경우에도 같은 기준으로 환불합니다. 부정 결제나 결제 분쟁과 관련된 금액은 따로 확인합니다.",
+            "구매 후 7일 이내의 청약철회(제2조)는 계정 해지와 관계없이 이 정책에 따라 처리됩니다."
+          ]
+        },
+        {
+          "title": "8. 문의와 분쟁 해결",
+          "blocks": [
+            "환불 처리에 불만이 있으면 ilovelawyer@forhu.ai로 알려 주세요. 한국소비자원(국번 없이 1372) 또는 전자거래분쟁조정위원회에 상담이나 분쟁조정을 신청할 수도 있습니다.",
+            "변호사의 서비스에 대한 불만은 해당 변호사 또는 대한변호사협회에 제기할 수 있습니다."
+          ]
+        },
+        {
+          "title": "9. 사업자 정보",
+          "blocks": [
+            "ilovelawyer는 FORHU Inc.(미국 델라웨어주 법인, File No. 10371682)가 운영합니다. 대표: Jungkwan Shin · 주소: 30 Wall Street, 8th Floor, New York, NY 10005, USA · 고객 문의: ilovelawyer@forhu.ai"
+          ]
+        }
+      ]
+    }
+  },
+  "KR-en": {
+    "terms": {
+      "title": "Terms of Service",
+      "updated": "Effective Date: October 20, 2026. Governing law: Republic of Korea.",
+      "sections": [
+        {
+          "title": "Acceptance of Terms",
+          "blocks": [
+            "These Terms apply to your use of the ilovelawyer client app (\"the Platform\"). By creating an account you confirm that you have read them and agree to be bound by them.",
+            "We may update these Terms. When a change is significant we will tell you before it takes effect and ask you to agree to the new version. If you don't agree, you can close your account."
+          ]
+        },
+        {
+          "title": "What ilovelawyer Is",
+          "blocks": [
+            "ilovelawyer helps you understand a legal problem. Its AI organises the facts and documents you give it and gives general legal information, not legal advice about your case. You can ask a registered solicitor to take a look.",
+            "The AI's answers are legal information, not legal advice, and they can be wrong or incomplete. Using the Platform does not create a lawyer-client relationship. That relationship starts only when a lawyer accepts your request and agrees the terms of their help with you.",
+            "If you face a deadline, a hearing, or a risk to your safety, contact a lawyer or the proper authorities directly. Don't wait for an answer here."
+          ]
+        },
+        {
+          "title": "Your Account",
+          "blocks": [
+            "You need an account to open cases. You must be at least 18 years old to create one.",
+            [
+              "Give accurate details and keep them up to date.",
+              "Keep your password to yourself. You are responsible for what happens under your account.",
+              "Tell us straight away if you think someone else has used it.",
+              "One account per person. Accounts can't be shared or transferred."
+            ]
+          ]
+        },
+        {
+          "title": "Cases, Payment and Credits",
+          "blocks": [
+            "Creating a case is free. Each new case includes 50 free chat credits. Each question you ask the AI uses one credit. Paid client credit packs are unavailable in Korea. Attaching documents and requesting a lawyer are free, including when you have used all your chat credits.",
+            "Previously purchased credits remain tied to the case they were bought for. The Refunds Policy, Section 09 and your rights under consumer law continue to apply to those purchases."
+          ]
+        },
+        {
+          "title": "AI Processing",
+          "blocks": [
+            "To answer you, the Platform's AI reads the questions you ask and the documents you add to a case. AI processing is on by default. By agreeing to these Terms you consent to it.",
+            "You can switch AI processing off in your account settings. While it is off, the AI can't answer questions or read new documents. Switching it off doesn't delete answers you already received.",
+            "Check important answers before you rely on them, and ask a lawyer when the outcome matters."
+          ]
+        },
+        {
+          "title": "Requesting a Lawyer",
+          "blocks": [
+            "Requesting a lawyer is free. Only the lawyer you choose receives your consultation area. The lawyer may see the names you provide for a conflict check with your agreement. The lawyer receives the agreed case materials only after approving the request.",
+            "Lawyers are independent professionals. You agree the scope and fees directly with your lawyer."
+          ]
+        },
+        {
+          "title": "Your Documents and Privacy",
+          "blocks": [
+            "You keep ownership of everything you upload. You give us permission to store and process it only to run the Platform for you, including the AI processing described above.",
+            "Only upload documents you have the right to share. You can ask us to delete a case and its documents. A deletion takes effect after a 30-day grace period, and you can cancel it before then.",
+            "After a deletion, some information may remain: records the law requires us to keep (for example, contract, cancellation and payment records, kept for 5 years under the Act on the Consumer Protection in Electronic Commerce), copies in our backups until their regular cycle ends, and the case details and documents a lawyer who accepted your request has already received. That lawyer may keep their copy as the law and their professional duties require, and we can't delete it.",
+            "Our Privacy Policy explains what we collect, how long we keep it, and your rights."
+          ]
+        },
+        {
+          "title": "Acceptable Use",
+          "blocks": [
+            "You agree not to use the Platform to:",
+            [
+              "Create fake or misleading documents, or deceive a court, an authority, or another person.",
+              "Harass, threaten, or expose the private information of the other party or anyone else.",
+              "Copy, scrape, or reverse engineer the Platform or its AI.",
+              "Break the law or help someone else do so."
+            ]
+          ]
+        },
+        {
+          "title": "Suspension and Closing Your Account",
+          "blocks": [
+            "You can ask to close your account from your account settings. Any open lawyer request must be withdrawn or ended first. Closing starts a 30-day grace period, and signing in again during it cancels the closure. We may suspend or close an account that breaks these Terms. Where we can, we will tell you why first.",
+            "When the grace period ends, the closure is final and we delete the account's cases and documents, except for what Section 07 says may remain.",
+            "When the closure is final, we automatically refund your unused paid credits to your original payment method, based on the amount you actually paid, as the Refunds Policy explains. Credits included free with a case aren't refunded. If you cancel the closure during the grace period, your credits stay. A cancellation within 7 days of purchase is handled under the Refunds Policy whether or not you close your account.",
+            "If we close an account because it broke these Terms, we still refund its unused paid credits on the same basis. Amounts linked to fraudulent payments or payment disputes are reviewed separately."
+          ]
+        },
+        {
+          "title": "Governing Law",
+          "blocks": [
+            "These Terms are governed by the laws of the Republic of Korea. Any dispute arising from them or from your use of the Platform will be brought before the competent courts of the Republic of Korea, unless the law gives you the right to bring it elsewhere.",
+            "We process your personal information in line with the Personal Information Protection Act. Your account, cases and documents may be stored and processed outside Korea, on servers in Singapore and the United Kingdom and by the AI service providers named in the Privacy Policy. The Privacy Policy explains what is transferred, to whom and to which countries, why and for how long, and how to refuse the transfer."
+          ]
+        }
+      ]
+    },
+    "privacy": {
+      "title": "Privacy Policy",
+      "description": "Interim privacy information for clients of the Korean service.",
+      "updated": "Interim information · Final notice in preparation · No effective date",
+      "version": "preparing",
+      "sections": [
+        {
+          "title": "Who this information is for",
+          "blocks": [
+            "This information is for clients who open an account, organise a case, request a lawyer consultation or contact support on the Korean service. The operator’s registered details and official privacy contact have yet to be confirmed."
+          ]
+        },
+        {
+          "title": "Information we use and why",
+          "blocks": [
+            "For accounts, authentication and security, we use your name, email address, password credentials or sign-in provider identifier, login records, language and consent records. Access times, IP addresses, browser information and error diagnostics help protect the service and investigate incidents.",
+            "Preparing a case involves the account of events and notes you enter, parties’ names and roles, dates, questions and answers, attachments and extracted text. Voice features may process recordings, transcripts and spoken replies.",
+            "Optional email import processes the messages and attachments you select. AI email suggestions may use senders, subjects and previews. Support uses messages and attachments. Where paid platform features are offered, transaction identifiers, amounts and status support payments and refunds.",
+            "Providing a service you request, using a feature you separately consent to and keeping records required by law are distinct purposes. The final notice will identify the applicable grounds and recordkeeping duties for each."
+          ]
+        },
+        {
+          "title": "Sensitive information and AI choices",
+          "blocks": [
+            "Case materials may contain sensitive information such as health information, sexual-life information or criminal records. Leave out resident registration numbers and unnecessary information about others, and redact these details before uploading documents.",
+            "Client AI features require your separate consent to process sensitive information. If you do not give that consent, or later withdraw it, the affected features are unavailable. You can also turn off AI processing in account settings, which disables those AI features."
+          ]
+        },
+        {
+          "title": "What your chosen lawyer sees",
+          "blocks": [
+            "For a new consultation, you choose one lawyer. At first they receive only the consultation area and a general request. When they start a conflict check, they can see your name and the names of the parties. Once they confirm there is no conflict and approve the request, they can see the case materials, attachments and previous consultation conversation. A working copy is created for the lawyer.",
+            "If you decline sharing, the request is not sent. You can withdraw before approval. Ending the consultation after approval leaves the copy already shared in the lawyer’s workspace. Its retention period has yet to be confirmed. Older requests and separate invitations follow the disclosures shown for those requests."
+          ]
+        },
+        {
+          "title": "Service providers and overseas transfers",
+          "blocks": [
+            "AWS is planned for Korean production infrastructure and backups, with Amazon S3 for files. OpenAI is the selected AI model provider. Depending on the feature you use, model processing may use your question, relevant conversation or case information, or document excerpts.",
+            "Optional features may involve sign-in, email import or delivery, security checks, legal-source search, document or voice processing, or payments. The recipients, processing and backup countries, data transferred, timing, method, purposes, recipient retention and applicable consent or refusal procedures have yet to be confirmed."
+          ]
+        },
+        {
+          "title": "Retention and deletion",
+          "blocks": [
+            "Account and case records support the features you request. When the purpose ends, records are due for destruction after applicable preservation duties have been checked. Deleting a case from the live service and expiring recoverable backups may happen at different times.",
+            "The product specifies a 30-day period to undo a case deletion request. Availability in Korean production has yet to be verified. The chosen maximum for redacted API application logs is 14 days. Its application to hosted collectors and older copies remains unverified.",
+            "These periods do not establish when backups or earlier S3 object versions expire, or how long OpenAI retains records. Retention for support, transaction and security records also remains to be confirmed separately."
+          ]
+        },
+        {
+          "title": "Cookies, browser storage and safeguards",
+          "blocks": [
+            "Pages showing the Google sign-in or Gmail connect button load Google’s sign-in script to provide that feature. Pages without either button do not load that script.",
+            "Cookies support sign-in and authentication. The language preference cookie lasts up to one year. Some settings, such as the display theme, use browser storage. If you delete or block cookies, the service may lose your session or language choice. Account authentication and case-specific permissions restrict access to materials."
+          ]
+        },
+        {
+          "title": "Your rights and complaints",
+          "blocks": [
+            "You or an authorised representative may request access, correction, deletion, restriction of processing or withdrawal of consent. You can change supported consent choices in account settings. A request may require verification of identity or authority. If a legal restriction applies, we will explain why. The official privacy contact will be provided once confirmed.",
+            "Korea’s Personal Information Protection Commission oversees privacy protection. The Personal Information Infringement Report Center handles reports and advice. The Personal Information Dispute Mediation Committee handles mediation requests."
+          ]
+        },
+        {
+          "title": "Final notice and changes",
+          "blocks": [
+            "This interim information for Korean clients has no effective date. The final notice will identify its effective date and changes. Any change requiring additional consent will be presented separately."
+          ]
+        }
+      ]
+    },
+    "refunds": {
+      "title": "Refunds Policy",
+      "updated": "Effective date: 23 November 2026.",
+      "description": "How cancellation and refunds work for AI credits bought on ilovelawyer Korea.",
+      "sections": [
+        {
+          "title": "1. What this covers",
+          "blocks": [
+            "Creating a case and requesting a lawyer are free. Paid AI credit packs are closed in Korea. This policy covers past purchases.",
+            "A lawyer's fee falls under your own agreement with that lawyer and is not covered by this policy."
+          ]
+        },
+        {
+          "title": "2. Your right to cancel (7 days)",
+          "blocks": [
+            "Within 7 days of buying AI credits, you can cancel the credits you haven't used, without giving a reason (Act on the Consumer Protection in Electronic Commerce, Article 17(1))."
+          ]
+        },
+        {
+          "title": "3. When cancellation is limited",
+          "blocks": [
+            "Credits you have already used, and the other cases set out in Article 17(2) of the same Act, may not be cancellable. Where that applies, we say so clearly before you pay.",
+            "If you have used only some of your credits, we refund the amount for the credits you haven't used."
+          ]
+        },
+        {
+          "title": "4. If the credits weren't as described",
+          "blocks": [
+            "If the AI credits differ from what was shown, advertised or agreed, you can cancel within 3 months of receiving them, or within 30 days of when you found out or could have found out (Article 17(3) of the same Act)."
+          ]
+        },
+        {
+          "title": "5. How to ask",
+          "blocks": [
+            "Email ilovelawyer@forhu.ai with the email on your account and your payment details."
+          ]
+        },
+        {
+          "title": "6. When and how you're refunded",
+          "blocks": [
+            "Once we accept your cancellation, we refund you to your original payment method within 3 business days (Article 18 of the same Act). Card refunds can take longer to appear, depending on your card company."
+          ]
+        },
+        {
+          "title": "7. When you close your account",
+          "blocks": [
+            "When you ask to close your account, the closure becomes final after a 30-day grace period. Once it is final, we refund your unused paid AI credits automatically: you don't need to ask. If you sign in again during the grace period and cancel the closure, your credits stay and aren't refunded.",
+            [
+              "The refund is based on the amount you actually paid, for the share of the credits you bought that you haven't used. If you bought them at a discount, the discounted amount is what counts. For example, if you paid ₩90,000 for 100 credits and used 30, we refund ₩63,000 (₩90,000 × 70/100).",
+              "Credits included free with a case aren't refunded.",
+              "We refund you to your original payment method. If the refund can't be made, contact ilovelawyer@forhu.ai. Once we have confirmed who you are, we refund you another way."
+            ],
+            "If we close an account because it broke our Terms, we refund on the same basis. Amounts linked to fraudulent payments or payment disputes are reviewed separately.",
+            "A cancellation within 7 days of purchase (section 2) is handled under this policy whether or not you close your account."
+          ]
+        },
+        {
+          "title": "8. Questions and disputes",
+          "blocks": [
+            "If you're unhappy with how we handled a refund, tell us at ilovelawyer@forhu.ai. You can also ask the Korea Consumer Agency (call 1372 in Korea) or the E-Commerce Mediation Committee for advice or mediation.",
+            "Complaints about a lawyer's service go to that lawyer or to the Korean Bar Association."
+          ]
+        },
+        {
+          "title": "9. Who we are",
+          "blocks": [
+            "ilovelawyer is operated by FORHU Inc., a Delaware corporation (File No. 10371682). Representative: Jungkwan Shin. Address: 30 Wall Street, 8th Floor, New York, NY 10005, USA. Contact: ilovelawyer@forhu.ai."
+          ]
+        }
+      ]
+    }
+  },
+  "UK-en": {
+    "terms": {
+      "title": "Terms of Service",
+      "updated": "Effective Date: October 20, 2026. Governing law: England and Wales.",
+      "sections": [
+        {
+          "title": "Acceptance of Terms",
+          "blocks": [
+            "These Terms apply to your use of the ilovelawyer client app (\"the Platform\"). By creating an account you confirm that you have read them and agree to be bound by them.",
+            "We may update these Terms. When a change is significant we will tell you before it takes effect and ask you to agree to the new version. If you don't agree, you can close your account."
+          ]
+        },
+        {
+          "title": "What ilovelawyer Is",
+          "blocks": [
+            "ilovelawyer helps you understand a legal problem. Its AI organises the facts and documents you give it and gives general legal information, not legal advice about your case. You can ask a registered solicitor to take a look.",
+            "The AI's answers are legal information, not legal advice, and they can be wrong or incomplete. Using the Platform does not create a lawyer-client relationship. That relationship starts only when a lawyer accepts your request and agrees the terms of their help with you.",
+            "If you face a deadline, a hearing, or a risk to your safety, contact a lawyer or the proper authorities directly. Don't wait for an answer here."
+          ]
+        },
+        {
+          "title": "Your Account",
+          "blocks": [
+            "You need an account to open cases. You must be at least 18 years old to create one.",
+            [
+              "Give accurate details and keep them up to date.",
+              "Keep your password to yourself. You are responsible for what happens under your account.",
+              "Tell us straight away if you think someone else has used it.",
+              "One account per person. Accounts can't be shared or transferred."
+            ]
+          ]
+        },
+        {
+          "title": "Cases, Payment and Credits",
+          "blocks": [
+            "Creating a case is free, and each new case includes a number of chat credits, shown before you create it. Each question you ask the AI uses one credit. You can buy more credits for a case at any time, at the price shown before you pay. Prices may change, but never for a payment you have already made.",
+            "Credits belong to the case they were bought for and can't be moved to another case or exchanged for cash. Attaching documents and requesting a lawyer don't use credits.",
+            "Refunds follow the refund policy shown at checkout and any rights you have under consumer law."
+          ]
+        },
+        {
+          "title": "AI Processing",
+          "blocks": [
+            "To answer you, the Platform's AI reads the questions you ask and the documents you add to a case. AI processing is on by default. By agreeing to these Terms you consent to it.",
+            "You can switch AI processing off in your account settings. While it is off, the AI can't answer questions or read new documents. Switching it off doesn't delete answers you already received.",
+            "Check important answers before you rely on them, and ask a lawyer when the outcome matters."
+          ]
+        },
+        {
+          "title": "Requesting a Lawyer",
+          "blocks": [
+            "Requesting a lawyer for a case is free. Verified lawyers review requests and decide whether to accept them. We can't promise that a lawyer will accept yours, or how quickly.",
+            "Lawyers on the Platform are independent professionals, not ilovelawyer employees. You agree their fees and the scope of their help with them. You pay them directly. ilovelawyer takes no part of their fee. When a lawyer accepts, they can see the case details and documents you have shared in that case."
+          ]
+        },
+        {
+          "title": "Your Documents and Privacy",
+          "blocks": [
+            "You keep ownership of everything you upload. You give us permission to store and process it only to run the Platform for you, including the AI processing described above.",
+            "Only upload documents you have the right to share. You can delete a case and its documents at any time. Our Privacy Notice explains what we collect, how long we keep it, and your rights."
+          ]
+        },
+        {
+          "title": "Acceptable Use",
+          "blocks": [
+            "You agree not to use the Platform to:",
+            [
+              "Create fake or misleading documents, or deceive a court, an authority, or another person.",
+              "Harass, threaten, or expose the private information of the other party or anyone else.",
+              "Copy, scrape, or reverse engineer the Platform or its AI.",
+              "Break the law or help someone else do so."
+            ]
+          ]
+        },
+        {
+          "title": "Suspension and Closing Your Account",
+          "blocks": [
+            "You can close your account at any time from your account settings. We may suspend or close an account that breaks these Terms. Where we can, we will tell you why first.",
+            "When an account closes, we delete its cases and documents after the grace period described in the Privacy Notice, except for records the law requires us to keep. Credits that haven't been used don't carry over."
+          ]
+        },
+        {
+          "title": "Governing Law",
+          "blocks": [
+            "These Terms are governed by the laws of England and Wales. Any dispute arising from them or from your use of the Platform will be decided by the courts of England and Wales, unless the law where you live gives you the right to bring it there.",
+            "We process your personal information in line with the UK GDPR and the Data Protection Act 2018. Nothing in these Terms affects your statutory rights as a consumer."
+          ]
+        }
+      ]
+    },
+    "privacy": {
+      "version": "uk-client-interim-2026-12-01",
+      "title": "Privacy Policy",
+      "description": "How ilovelawyer handles your information, including what you tell the AI.",
+      "updated": "Interim notice - Updated 1 December 2026",
+      "sections": [
+        {
+          "title": "Who we are",
+          "blocks": [
+            "ilovelawyer is operated by FORHU Inc., a Delaware corporation (File No. 10371682). Representative: Jungkwan Shin. 30 Wall Street, 8th Floor, New York, NY 10005, USA. Contact: ilovelawyer@forhu.ai.",
+            "This interim notice explains how information is used when you use the UK client service. You can use the contact above for questions about this notice or your case data."
+          ]
+        },
+        {
+          "title": "Your account and case",
+          "blocks": [
+            "We use your sign-in and contact details to run your account. We store the case notes, messages and files you choose to add so you can organise your case. These can contain sensitive information about you and other people. Please share only what your case needs.",
+            "If you connect Gmail, the service uses the permission you grant to help you select messages to add to a case. If you sign in or connect Gmail using Google, those screens load Google's sign-in service."
+          ]
+        },
+        {
+          "title": "Requesting a solicitor",
+          "blocks": [
+            "When you ask a particular solicitor for help, that solicitor can review a summary and the names needed for a conflict check. If they approve the case, they can receive the case materials you agreed to share. The solicitor may keep their own professional file. You pay your solicitor directly. If you paid for a service previously, the associated transaction and refund records may still be held."
+          ]
+        },
+        {
+          "title": "AI and service providers",
+          "blocks": [
+            "When you choose AI assistance, the service uses the questions, relevant case details or document extracts needed for the feature. It uses OpenAI by default. The UK model policy also supports DeepSeek, a provider in China, if separately enabled for UK clients. The default does not establish which provider handled a particular request. AI suggestions can be wrong; you choose what to rely on.",
+            "Service providers help host accounts and files, process documents, and deliver sign-in and payment features. Processing can take place outside the UK. You can contact support for information about recipients and safeguards for your data."
+          ]
+        },
+        {
+          "title": "Why we use and keep information",
+          "blocks": [
+            "We use information to provide the account, case workspace and features you request, to help resolve support issues, to protect accounts and to meet legal obligations. Where a feature asks for consent, you can decline or change your choice. We use technical records to investigate errors and misuse.",
+            "Case files, security records, backups and transaction records serve different purposes and have different retention periods. Removing access to a file does not mean every backup or a solicitor's own copy is immediately erased. Contact us about retention for a specific record."
+          ]
+        },
+        {
+          "title": "Your rights and complaints",
+          "blocks": [
+            "Under the UK GDPR you can ask to access, correct, erase, restrict or transfer your personal data, and object to its use, where those rights apply. You can withdraw consent for future processing. Email ilovelawyer@forhu.ai with your request. You can also complain to the Information Commissioner's Office at ico.org.uk/make-a-complaint."
+          ]
+        }
+      ]
+    },
+    "refunds": {
+      "title": "Refunds Policy",
+      "updated": "Last updated: [date]",
+      "description": "When and how ilovelawyer refunds chat credit top-ups.",
+      "sections": [
+        {
+          "title": "1. Who this covers",
+          "blocks": [
+            "Creating a case and requesting a solicitor are free. This policy covers AI credit purchases. You pay your solicitor directly for their services."
+          ]
+        },
+        {
+          "title": "2. Your right to cancel (14 days)",
+          "blocks": [
+            "If you are a consumer, you can cancel your purchase within 14 days of buying it, without giving a reason. To cancel, email ilovelawyer@forhu.ai with your name and the email on your account."
+          ]
+        },
+        {
+          "title": "3. If you have already started using the service",
+          "blocks": [
+            "You can ask us to start the service straight away. If you then cancel within the 14 days, we may keep a fair amount for what you have already used, and we will refund the rest. [DECISION: define the amount. Typical option: refund the top-up minus the value of AI credits already used.]"
+          ]
+        },
+        {
+          "title": "4. AI credit top-ups",
+          "blocks": [
+            "Unused credits can be refunded within 14 days of purchase. Credits that have been used cannot be refunded. [DECISION: whether credits expire and when.]"
+          ]
+        },
+        {
+          "title": "5. Paying your solicitor",
+          "blocks": [
+            "You pay your solicitor directly. Contact your solicitor about a refund of legal fees. If you need help with an earlier payment collected by ilovelawyer, contact our support team."
+          ]
+        },
+        {
+          "title": "6. If something went wrong",
+          "blocks": [
+            "If the service was faulty, or was not as described, tell us at ilovelawyer@forhu.ai within [30] days and we will review it and, where fair, refund you."
+          ]
+        },
+        {
+          "title": "7. How refunds are paid",
+          "blocks": [
+            "Refunds go back to the original payment method within [14] days of us agreeing the refund."
+          ]
+        },
+        {
+          "title": "8. Complaints",
+          "blocks": [
+            "If you are unhappy with how we handled your refund, contact ilovelawyer@forhu.ai. You can also use [ADR scheme, if any]. Complaints about a solicitor's service go to the solicitor first, and then to the Legal Ombudsman."
+          ]
+        }
+      ]
+    }
+  },
+  "PH-en": {
+    "terms": {
+      "title": "Terms of Service",
+      "updated": "Effective Date: October 20, 2026. Governing law: Republic of the Philippines.",
+      "sections": [
+        {
+          "title": "Acceptance of Terms",
+          "blocks": [
+            "These Terms apply to your use of the ilovelawyer client app (\"the Platform\"). By creating an account you confirm that you have read them and agree to be bound by them.",
+            "We may update these Terms. When a change is significant we will tell you before it takes effect and ask you to agree to the new version. If you don't agree, you can close your account."
+          ]
+        },
+        {
+          "title": "What ilovelawyer Is",
+          "blocks": [
+            "ilovelawyer helps you understand a legal problem. Its AI organises the facts and documents you give it and gives general legal information, not legal advice about your case. You can ask a registered solicitor to take a look.",
+            "The AI's answers are legal information, not legal advice, and they can be wrong or incomplete. Using the Platform does not create a lawyer-client relationship. That relationship starts only when a lawyer accepts your request and agrees the terms of their help with you.",
+            "If you face a deadline, a hearing, or a risk to your safety, contact a lawyer or the proper authorities directly. Don't wait for an answer here."
+          ]
+        },
+        {
+          "title": "Your Account",
+          "blocks": [
+            "You need an account to open cases. You must be at least 18 years old to create one.",
+            [
+              "Give accurate details and keep them up to date.",
+              "Keep your password to yourself. You are responsible for what happens under your account.",
+              "Tell us straight away if you think someone else has used it.",
+              "One account per person. Accounts can't be shared or transferred."
+            ]
+          ]
+        },
+        {
+          "title": "Cases, Payment and Credits",
+          "blocks": [
+            "Creating a case is free, and each new case includes a number of chat credits, shown before you create it. Each question you ask the AI uses one credit. You can buy more credits for a case at any time, at the price shown before you pay. Prices may change, but never for a payment you have already made.",
+            "Credits belong to the case they were bought for and can't be moved to another case or exchanged for cash. Attaching documents and requesting a lawyer don't use credits.",
+            "Refunds follow the refund policy shown at checkout and any rights you have under consumer law."
+          ]
+        },
+        {
+          "title": "AI Processing",
+          "blocks": [
+            "To answer you, the Platform's AI reads the questions you ask and the documents you add to a case. AI processing is on by default. By agreeing to these Terms you consent to it.",
+            "You can switch AI processing off in your account settings. While it is off, the AI can't answer questions or read new documents. Switching it off doesn't delete answers you already received.",
+            "Check important answers before you rely on them, and ask a lawyer when the outcome matters."
+          ]
+        },
+        {
+          "title": "Requesting a Lawyer",
+          "blocks": [
+            "Requesting a lawyer for a case is free. Verified lawyers review requests and decide whether to accept them. We can't promise that a lawyer will accept yours, or how quickly.",
+            "Lawyers on the Platform are independent professionals, not ilovelawyer employees. You agree their fees and the scope of their help with them. You pay them directly. ilovelawyer takes no part of their fee. When a lawyer accepts, they can see the case details and documents you have shared in that case."
+          ]
+        },
+        {
+          "title": "Your Documents and Privacy",
+          "blocks": [
+            "You keep ownership of everything you upload. You give us permission to store and process it only to run the Platform for you, including the AI processing described above.",
+            "Only upload documents you have the right to share. You can delete a case and its documents at any time. Our Privacy Notice explains what we collect, how long we keep it, and your rights."
+          ]
+        },
+        {
+          "title": "Acceptable Use",
+          "blocks": [
+            "You agree not to use the Platform to:",
+            [
+              "Create fake or misleading documents, or deceive a court, an authority, or another person.",
+              "Harass, threaten, or expose the private information of the other party or anyone else.",
+              "Copy, scrape, or reverse engineer the Platform or its AI.",
+              "Break the law or help someone else do so."
+            ]
+          ]
+        },
+        {
+          "title": "Suspension and Closing Your Account",
+          "blocks": [
+            "You can close your account at any time from your account settings. We may suspend or close an account that breaks these Terms. Where we can, we will tell you why first.",
+            "When an account closes, we delete its cases and documents after the grace period described in the Privacy Notice, except for records the law requires us to keep. Credits that haven't been used don't carry over."
+          ]
+        },
+        {
+          "title": "Governing Law",
+          "blocks": [
+            "These Terms are governed by the laws of the Republic of the Philippines. Any dispute arising from them or from your use of the Platform will be brought before the proper courts of the Philippines.",
+            "We process your personal information in line with the Data Privacy Act of 2012 (Republic Act No. 10173) and its implementing rules."
+          ]
+        }
+      ]
+    },
+    "privacy": {
+      "version": "ph-client-interim-2026-12-02-model-notice",
+      "title": "Privacy information for Philippine clients",
+      "description": "How the Philippine client workspace handles your account, documents and privacy requests.",
+      "updated": "Interim notice - Updated 2 December 2026",
+      "sections": [
+        {
+          "title": "Using the Philippine workspace",
+          "blocks": [
+            "This interim notice covers the Philippine client site. You can create an account, organise a case, upload documents and contact support. Lawyer requests and the intake chat are closed on this site."
+          ]
+        },
+        {
+          "title": "What you share",
+          "blocks": [
+            "We use the name, email and sign-in details you provide to open and secure your account. Your case can contain notes, attachments and information about other people. Include only what you need for your case. If you connect Gmail, the service uses the permissions you grant to help you select messages to import.",
+            "We use this information to run your workspace, provide the features you request, respond to support messages and keep accounts secure."
+          ]
+        },
+        {
+          "title": "Cookies and browser storage",
+          "blocks": [
+            "The Philippine site loads Google's sign-in script on the sign-in and sign-up screens and where you can connect Gmail. Opening those screens contacts Google even if you use email to sign in. The home, privacy, refunds and case list pages do not load that script. Cookies used by Google on its own services can vary with your browser settings and Google session.",
+            "Your browser also stores display preferences such as the theme. An unfinished case can leave draft text and attached files in this browser so you can return to it. Clearing site data can remove those local drafts."
+          ],
+          "table": {
+            "headings": [
+              "Site cookie",
+              "When and why it is used"
+            ],
+            "rows": [
+              [
+                "refreshToken",
+                "Set when you sign in. It lets the service renew your session. Page scripts cannot read it."
+              ],
+              [
+                "hasSession",
+                "Set with refreshToken. It tells the app that it can try to restore your session. Both cookies can persist across browser sessions when the service remembers your sign-in. Signing out clears them."
+              ]
+            ]
+          }
+        },
+        {
+          "title": "How documents are processed",
+          "blocks": [
+            "When your AI processing choices allow it, uploaded documents can be processed to extract text from scans, categorise files and organise case information. This is separate from the client intake chat. Cloud services can store the file, extract text from scans and use AI to organise its contents. OpenAI is the default AI provider. Before DeepSeek can be enabled for Philippine clients, we publish an advance notice in the signed-in workspace. If DeepSeek is enabled and used, relevant case or document text may be sent to DeepSeek in China, subject to your AI processing choices. You can review your AI choices in Settings.",
+            "Service providers may process information outside the Philippines. You can ask support about recipients, storage and safeguards for your records."
+          ]
+        },
+        {
+          "title": "Keeping your information",
+          "blocks": [
+            "Account details and saved files support your case workspace. Service and security records help us investigate technical problems and misuse. Backups and any records needed to meet legal obligations can remain after information disappears from the workspace. Contact support to ask about access, deletion or retention for a particular record."
+          ]
+        },
+        {
+          "title": "Your rights and how to reach us",
+          "blocks": [
+            "Under the Philippine Data Privacy Act of 2012 (RA 10173), you can ask about our use of your data, request access or correction, object to processing, or request blocking or erasure where applicable. Send privacy questions through general support at ilovelawyer@forhu.ai. You can also contact the National Privacy Commission (NPC) about a complaint at privacy.gov.ph."
+          ]
+        }
+      ]
+    },
+    "refunds": {
+      "title": "Refunds Policy",
+      "updated": "Last updated: [date]",
+      "description": "When and how ilovelawyer refunds chat credit top-ups.",
+      "sections": [
+        {
+          "title": "1. Who this covers",
+          "blocks": [
+            "Creating a case and requesting a solicitor are free. This policy covers AI credit purchases. You pay your solicitor directly for their services."
+          ]
+        },
+        {
+          "title": "2. Your right to cancel (14 days)",
+          "blocks": [
+            "If you are a consumer, you can cancel your purchase within 14 days of buying it, without giving a reason. To cancel, email ilovelawyer@forhu.ai with your name and the email on your account."
+          ]
+        },
+        {
+          "title": "3. If you have already started using the service",
+          "blocks": [
+            "You can ask us to start the service straight away. If you then cancel within the 14 days, we may keep a fair amount for what you have already used, and we will refund the rest. [DECISION: define the amount. Typical option: refund the top-up minus the value of AI credits already used.]"
+          ]
+        },
+        {
+          "title": "4. AI credit top-ups",
+          "blocks": [
+            "Unused credits can be refunded within 14 days of purchase. Credits that have been used cannot be refunded. [DECISION: whether credits expire and when.]"
+          ]
+        },
+        {
+          "title": "5. Paying your solicitor",
+          "blocks": [
+            "You pay your solicitor directly. Contact your solicitor about a refund of legal fees. If you need help with an earlier payment collected by ilovelawyer, contact our support team."
+          ]
+        },
+        {
+          "title": "6. If something went wrong",
+          "blocks": [
+            "If the service was faulty, or was not as described, tell us at ilovelawyer@forhu.ai within [30] days and we will review it and, where fair, refund you."
+          ]
+        },
+        {
+          "title": "7. How refunds are paid",
+          "blocks": [
+            "Refunds go back to the original payment method within [14] days of us agreeing the refund."
+          ]
+        },
+        {
+          "title": "8. Complaints",
+          "blocks": [
+            "If you are unhappy with how we handled your refund, contact ilovelawyer@forhu.ai. You can also use [ADR scheme, if any]. Complaints about a solicitor's service go to the solicitor first, and then to the Legal Ombudsman."
+          ]
+        }
+      ]
+    }
+  }
+}

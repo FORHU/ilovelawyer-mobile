@@ -1,0 +1,841 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import '../../design_system/theme.dart';
+import 'case_repository.dart';
+import 'client_shell.dart';
+import '../../core/network/api_client.dart';
+import 'after_answer.dart';
+import 'listening_bar.dart';
+import 'voice_intake.dart';
+
+class CaseInterview extends StatefulWidget {
+  const CaseInterview({
+    super.key,
+    required this.id,
+    required this.repo,
+    required this.tenant,
+    this.createRecorder = createMicrophoneRecorder,
+    this.onReviewConsent,
+    this.place,
+  });
+  final String id, tenant;
+
+  /// Where the case is, as far as the AI's "where is this?" question goes: the part of the UK on a
+  /// UK case, the town or province elsewhere. Empty or null while not known.
+  final String? place;
+  final CaseRepository repo;
+  final VoiceRecorder Function() createRecorder;
+
+  /// Opens the AI consent screen when transcription is refused for want of it.
+  final Future<void> Function(BuildContext)? onReviewConsent;
+  @override
+  State<CaseInterview> createState() => _CaseInterviewState();
+}
+
+enum _Mic { idle, listening, transcribing }
+
+class _CaseInterviewState extends State<CaseInterview>
+    with WidgetsBindingObserver {
+  final text = TextEditingController();
+  _Mic mic = _Mic.idle;
+  late bool placeKnown = widget.place?.trim().isNotEmpty == true;
+  VoiceRecorder? recorder;
+  Timer? clock;
+  int seconds = 0;
+  List<dynamic> messages = [];
+  bool loading = true, waiting = false, sending = false, failed = false;
+  Timer? poll;
+  String get path => '/client/cases/${Uri.encodeComponent(widget.id)}/messages';
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.tenant != 'PH') load();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Leaving the app mid-recording drops it rather than sending half a thought.
+    if (state == AppLifecycleState.paused && mic == _Mic.listening) {
+      unawaited(dropRecording());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    poll?.cancel();
+    clock?.cancel();
+    final r = recorder;
+    if (r != null) unawaited(r.dispose());
+    text.dispose();
+    super.dispose();
+  }
+
+  void notice(String message, {SnackBarAction? action}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message), action: action));
+  }
+
+  Future<void> load() async {
+    poll?.cancel();
+    try {
+      final result = await widget.repo.request('GET', path) as Json;
+      if (!mounted) return;
+      setState(() {
+        messages = result['messages'] as List;
+        waiting = result['replying'] == true;
+        loading = false;
+        failed = false;
+      });
+      if (waiting) poll = Timer(const Duration(seconds: 4), load);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          failed = true;
+          loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> send([String? typed]) async {
+    final value = (typed ?? text.text).trim();
+    if (value.isEmpty || sending || waiting) return;
+    setState(() => sending = true);
+    try {
+      await widget.repo.request('POST', path, body: {'text': value});
+      if (!mounted) return;
+      if (typed == null) text.clear();
+      await load();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              label(
+                context,
+                'Message could not be confirmed. Check the conversation before retrying.',
+                '전송 여부를 확인할 수 없습니다. 다시 보내기 전에 대화를 확인하세요.',
+              ),
+            ),
+          ),
+        );
+      }
+      await load();
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  /// The mic: records in the message box (up to 3 minutes). Stop sends what was said.
+  Future<void> record() async {
+    if (mic != _Mic.idle || sending || waiting) return;
+    final r = widget.createRecorder();
+    try {
+      if (!await r.hasPermission()) {
+        unawaited(r.dispose());
+        if (!mounted) return;
+        notice(
+          label(
+            context,
+            'Allow microphone access in your device settings, or type your answer.',
+            '기기 설정에서 마이크 사용을 허용하거나 직접 입력해 주세요.',
+          ),
+        );
+        return;
+      }
+      await r.start();
+    } catch (_) {
+      unawaited(r.dispose());
+      if (!mounted) return;
+      notice(
+        label(
+          context,
+          'Could not start the microphone. Try again or type your answer.',
+          '마이크를 켤 수 없습니다. 다시 시도하거나 직접 입력해 주세요.',
+        ),
+      );
+      return;
+    }
+    if (!mounted) {
+      unawaited(r.dispose());
+      return;
+    }
+    setState(() {
+      recorder = r;
+      seconds = 0;
+      mic = _Mic.listening;
+    });
+    clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      seconds++;
+      if (seconds >= 180) unawaited(stopAndSend());
+    });
+  }
+
+  Future<void> dropRecording() async {
+    clock?.cancel();
+    final r = recorder;
+    recorder = null;
+    if (mounted) setState(() => mic = _Mic.idle);
+    if (r != null) {
+      try {
+        await r.stop();
+      } catch (_) {}
+      await r.dispose();
+    }
+  }
+
+  /// Stops recording, turns it into words and sends them as the answer.
+  Future<void> stopAndSend() async {
+    final r = recorder;
+    if (mic != _Mic.listening || r == null) return;
+    clock?.cancel();
+    setState(() => mic = _Mic.transcribing);
+    String spoken;
+    try {
+      final clip = await r.stop();
+      if (clip.isEmpty) {
+        throw const _NoWords();
+      }
+      spoken = await dictate(
+        widget.repo.request,
+        clip,
+        seconds: seconds,
+        alive: () => mounted,
+      );
+      if (spoken.isEmpty) throw const _NoWords();
+    } catch (e) {
+      if (!mounted) return;
+      if (e is _NoWords) {
+        notice(
+          label(
+            context,
+            'No words were recognized. Try again or type your answer.',
+            '말소리를 인식하지 못했습니다. 다시 시도하거나 직접 입력해 주세요.',
+          ),
+        );
+      } else if (e is ApiException && e.code == 'CONSENT_REQUIRED') {
+        final review = widget.onReviewConsent;
+        notice(
+          label(
+            context,
+            'Voice answers need your consent to transcription.',
+            '음성으로 답하려면 음성 변환에 동의해야 합니다.',
+          ),
+          action: review == null
+              ? null
+              : SnackBarAction(
+                  label: label(context, 'Review', '확인'),
+                  onPressed: () => review(context),
+                ),
+        );
+      } else {
+        notice(
+          label(
+            context,
+            'Transcription is unavailable. Try again or type your answer.',
+            '지금은 음성을 글로 바꿀 수 없습니다. 다시 시도하거나 직접 입력해 주세요.',
+          ),
+        );
+      }
+      return;
+    } finally {
+      recorder = null;
+      unawaited(r.dispose());
+      if (mounted) setState(() => mic = _Mic.idle);
+    }
+    await send(spoken);
+  }
+
+  /// A message whose answer never came: removes it (its credit was given back when it failed) and
+  /// sends its words again. A voice message has no words to resend, so it is only removed.
+  Future<void> retry(Map message) async {
+    if (sending || waiting) return;
+    setState(() => sending = true);
+    try {
+      await widget.repo.request(
+        'DELETE',
+        '$path/${Uri.encodeComponent(message['id'] as String)}',
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => sending = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              label(
+                context,
+                'Couldn\'t retry. Check your connection and try again.',
+                '다시 시도하지 못했습니다. 연결을 확인하고 다시 시도하세요.',
+              ),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => sending = false);
+    final words = (message['text'] as String? ?? '').trim();
+    if (message['audioUrl'] == null && words.isNotEmpty) {
+      await send(words);
+    } else {
+      await load();
+    }
+  }
+
+  Widget comingSoon(BuildContext context) {
+    final b = Brand.of(context);
+    final path = '/cases/${Uri.encodeComponent(widget.id)}';
+    Widget tile(IconData icon, String title, String note, String target) =>
+        Expanded(
+          child: Material(
+            color: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: b.line),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => context.go(target),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 96),
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(icon, size: 22, color: b.accent),
+                    const SizedBox(height: 16),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      note,
+                      style: TextStyle(fontSize: 12.5, color: b.faint),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+      children: [
+        SizedBox(
+          height: 200,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: ExcludeSemantics(
+                  child: CustomPaint(painter: _HaloPainter(b.accent)),
+                ),
+              ),
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: b.panel,
+                  border: Border.all(color: b.accent.withValues(alpha: .6)),
+                ),
+                child: Icon(Icons.schedule, color: b.accent, size: 26),
+              ),
+            ],
+          ),
+        ),
+        Text(
+          'The AI chat is coming soon',
+          textAlign: TextAlign.center,
+          style: display(28).copyWith(color: b.text),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          "We're preparing an AI that knows the law in the Philippines. Until then, keep your case's details and documents here, and they'll be ready when it opens.",
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 14.5, height: 1.55, color: b.muted),
+        ),
+        const SizedBox(height: 24),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            tile(
+              Icons.edit_outlined,
+              'Write what happened',
+              'Dates and people',
+              '$path?tab=overview',
+            ),
+            const SizedBox(width: 10),
+            tile(
+              Icons.upload_outlined,
+              'Add documents',
+              'Receipts, messages',
+              '$path/documents',
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Lawyers in the Philippines are coming soon.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12.5, color: b.faint),
+        ),
+      ],
+    );
+  }
+
+  Widget bubble(BuildContext context, Map message) {
+    final b = Brand.of(context);
+    final mine = message['role'] == 'user';
+    final body = Container(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * (mine ? .78 : .74),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+      decoration: BoxDecoration(
+        color: mine ? b.inverse : b.panel,
+        border: mine ? null : Border.all(color: b.line),
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(18),
+          topRight: const Radius.circular(18),
+          bottomLeft: Radius.circular(mine ? 18 : 6),
+          bottomRight: Radius.circular(mine ? 6 : 18),
+        ),
+      ),
+      child: SelectableText(
+        message['text'] as String? ?? '',
+        style: TextStyle(
+          fontSize: 15,
+          height: 1.45,
+          color: mine ? b.onInverse : b.text,
+        ),
+      ),
+    );
+    final failed = mine && message['replyStatus'] == 'FAILED';
+    final voice = message['audioUrl'] != null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: mine
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: mine
+                ? MainAxisAlignment.end
+                : MainAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (!mine) ...[const _Monogram(), const SizedBox(width: 10)],
+              Flexible(child: body),
+            ],
+          ),
+          if (failed)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Semantics(
+                liveRegion: true,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.error_outline, size: 16, color: b.danger),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        label(context, 'No answer came back.', '답변을 받지 못했습니다.'),
+                        style: TextStyle(fontSize: 12.5, color: b.muted),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: sending || waiting
+                          ? null
+                          : () => retry(message),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(44, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      child: Text(
+                        voice
+                            ? label(context, 'Remove', '삭제')
+                            : label(context, 'Try again', '다시 시도'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Ways to start, as on the web chat (use-consultation.ts PROMPTS): above the message box while
+  /// the chat is empty, in a row that scrolls sideways. A tap sends the prompt as it is.
+  Widget starters(BuildContext context) {
+    final b = Brand.of(context);
+    return Semantics(
+      container: true,
+      label: label(context, 'Ways to start', '시작하는 방법'),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final (en, ko) in const [
+                ('Tell you what happened', '어떤 일이 있었는지 설명할게요'),
+                ('Add a date or event', '날짜나 사건 추가'),
+                ('Add someone involved', '관련된 사람 추가'),
+                ('I have a question for a lawyer', '변호사에게 물어볼 게 있어요'),
+              ])
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: ActionChip(
+                    label: Text(label(context, en, ko)),
+                    labelStyle: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: b.text,
+                    ),
+                    backgroundColor: b.panel,
+                    side: BorderSide(color: b.line),
+                    shape: const StadiumBorder(),
+                    onPressed: sending
+                        ? null
+                        : () => send(label(context, en, ko)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Saves a picked place on the case, then sends it as the answer. False when the save failed.
+  Future<bool> pickPlace(String place) async {
+    try {
+      await widget.repo.request(
+        'PATCH',
+        '/client/cases/${Uri.encodeComponent(widget.id)}',
+        body: placeFields(widget.tenant, place),
+      );
+    } catch (_) {
+      return false;
+    }
+    if (!mounted) return true;
+    setState(() => placeKnown = true);
+    await send(place);
+    return true;
+  }
+
+  /// Under the AI's latest answer: the place picker when it asked where the case is, else the
+  /// lawyer offer (on sites whose lawyers take requests), then its suggested replies.
+  List<Widget> suggestions(BuildContext context) {
+    final last = messages.whereType<Map>().lastOrNull;
+    if (last == null || last['role'] != 'ai') return const [];
+    final options = ((last['suggestions'] as List?) ?? const [])
+        .whereType<String>()
+        .where((o) => o.trim().isNotEmpty)
+        .toList();
+    final places = placeKnown ? null : placeQuestion(widget.tenant, options);
+    if (places != null) {
+      // The picker covers this question; its plain chips would only send the words, unsaved.
+      return [
+        PlacePicker(tenant: widget.tenant, options: places, onPick: pickPlace),
+      ];
+    }
+    final offer = widget.tenant == 'UK' || widget.tenant == 'KR'
+        ? LawyerOffer(
+            key: ValueKey(last['id']),
+            caseId: widget.id,
+            tenant: widget.tenant,
+            request: widget.repo.request,
+          )
+        : null;
+    if (options.isEmpty) return [?offer];
+    final b = Brand.of(context);
+    return [
+      ?offer,
+      Padding(
+        padding: const EdgeInsets.only(left: 38, bottom: 14),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final option in options)
+              ActionChip(
+                label: Text(option),
+                side: BorderSide(color: b.accent.withValues(alpha: .55)),
+                onPressed: () => send(option),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.tenant == 'PH') return comingSoon(context);
+    if (loading) return const Center(child: CircularProgressIndicator());
+    if (failed) {
+      return Center(
+        child: TextButton(
+          onPressed: load,
+          child: Text(label(context, 'Retry conversation', '대화 다시 불러오기')),
+        ),
+      );
+    }
+    final b = Brand.of(context);
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
+            children: [
+              bubble(context, {
+                'role': 'ai',
+                'text': label(
+                  context,
+                  'What happened? Tell me in your own words, and I’ll keep the dates and documents together.',
+                  '무슨 일이 있었나요? 편하게 말씀해 주시면 날짜와 서류를 함께 정리해 드릴게요.',
+                ),
+              }),
+              for (final message in messages.whereType<Map>())
+                bubble(context, message),
+              if (!waiting && !sending) ...suggestions(context),
+              if (waiting)
+                Semantics(
+                  liveRegion: true,
+                  label: label(context, 'ilovelawyer is writing', '답변 작성 중'),
+                  child: const Padding(
+                    padding: EdgeInsets.only(left: 38, top: 2),
+                    child: _TypingDots(),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (messages.isEmpty && !waiting && mic == _Mic.idle)
+                  starters(context),
+                if (mic != _Mic.idle && recorder != null)
+                  ListeningBar(
+                    levels: recorder!.inputLevels,
+                    transcribing: mic == _Mic.transcribing,
+                    onStop: stopAndSend,
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 5, 4),
+                    decoration: BoxDecoration(
+                      color: b.panel,
+                      borderRadius: BorderRadius.circular(30),
+                      border: Border.all(color: b.line),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: text,
+                            enabled: !sending && !waiting,
+                            minLines: 1,
+                            maxLines: 4,
+                            style: TextStyle(fontSize: 15, color: b.text),
+                            decoration: InputDecoration(
+                              hintText: label(
+                                context,
+                                'Write a message',
+                                '메시지 입력',
+                              ),
+                              filled: false,
+                              isDense: true,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              disabledBorder: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 12,
+                              ),
+                            ),
+                          ),
+                        ),
+                        IconButton.outlined(
+                          key: const Key('chat-mic'),
+                          onPressed: sending || waiting ? null : record,
+                          tooltip: label(
+                            context,
+                            'Record your answer',
+                            '음성으로 답하기',
+                          ),
+                          style: IconButton.styleFrom(
+                            foregroundColor: b.text,
+                            side: BorderSide(color: b.line),
+                            minimumSize: const Size(44, 44),
+                          ),
+                          icon: const Icon(Icons.mic_none, size: 19),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton.filled(
+                          onPressed: sending || waiting ? null : send,
+                          tooltip: label(context, 'Send', '전송'),
+                          style: IconButton.styleFrom(
+                            backgroundColor: b.accent,
+                            foregroundColor: b.onAccent,
+                            minimumSize: const Size(44, 44),
+                          ),
+                          icon: const Icon(Icons.arrow_upward, size: 20),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                Text(
+                  label(
+                    context,
+                    'AI guidance, not legal advice. Check dates before you rely on them.',
+                    'AI 안내는 법률 자문이 아닙니다. 날짜는 확인 후 사용하세요.',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11.5, color: b.faint),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The assistant's "iL" avatar next to its messages.
+class _Monogram extends StatelessWidget {
+  const _Monogram();
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return ExcludeSemantics(
+      child: Container(
+        width: 28,
+        height: 28,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: b.accent.withValues(alpha: .7)),
+        ),
+        child: Text('iL', style: display(11).copyWith(color: b.accent)),
+      ),
+    );
+  }
+}
+
+/// Three bouncing dots while the assistant writes.
+class _TypingDots extends StatefulWidget {
+  const _TypingDots();
+  @override
+  State<_TypingDots> createState() => _TypingDotsState();
+}
+
+class _TypingDotsState extends State<_TypingDots>
+    with SingleTickerProviderStateMixin {
+  late final controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  );
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      controller.stop();
+    } else if (!controller.isAnimating) {
+      controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return ExcludeSemantics(
+      child: AnimatedBuilder(
+        animation: controller,
+        builder: (_, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < 3; i++) ...[
+              if (i > 0) const SizedBox(width: 5),
+              Transform.translate(
+                offset: Offset(
+                  0,
+                  -5 *
+                      math.max(
+                        0,
+                        math.sin((controller.value - i * .125) * math.pi * 2),
+                      ),
+                ),
+                child: Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: b.accent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Concentric brass circles behind the "coming soon" mark.
+class _HaloPainter extends CustomPainter {
+  const _HaloPainter(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    for (final (r, a) in const [(44.0, .55), (76.0, .34), (108.0, .2)]) {
+      canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..color = color.withValues(alpha: a),
+      );
+    }
+    canvas.drawCircle(c + const Offset(92, 0), 3.5, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_HaloPainter old) => old.color != color;
+}
+
+/// A recording with nothing to send: silence, or no words recognised.
+class _NoWords implements Exception {
+  const _NoWords();
+}

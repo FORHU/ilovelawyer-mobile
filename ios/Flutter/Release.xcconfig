@@ -1,0 +1,4 @@
+#include "Generated.xcconfig"
+
+// Override with the iOS Google OAuth client ID prefix in the signing configuration.
+MOBILE_GOOGLE_IOS_CLIENT_SUFFIX = unconfigured

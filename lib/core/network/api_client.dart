@@ -1,0 +1,167 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+class ApiException implements Exception {
+  const ApiException(this.statusCode, this.message, {this.code});
+  final int statusCode;
+  final String message;
+  final String? code;
+  @override
+  String toString() => message;
+}
+
+/// Replayable audio bytes allow the existing session refresh to retry a pre-handler 401.
+class DictationUpload {
+  const DictationUpload(this.wav);
+  final Uint8List wav;
+}
+
+class ApiClient {
+  ApiClient({required this.origin, required http.Client transport})
+    : _transport = transport;
+  factory ApiClient.production() => ApiClient(
+    origin: const String.fromEnvironment('MOBILE_API_ORIGIN'),
+    transport: http.Client(),
+  );
+  final String origin;
+  final http.Client _transport;
+  static const tenants = {'KR', 'UK', 'PH'};
+
+  Future<dynamic> send(
+    String method,
+    String path, {
+    required String tenant,
+    String? accessToken,
+    Object? body,
+  }) async {
+    if (!tenants.contains(tenant)) {
+      throw const ApiException(400, 'Choose a supported market.');
+    }
+    final base = Uri.tryParse(origin);
+    if (base == null ||
+        !base.hasAuthority ||
+        base.host.isEmpty ||
+        base.userInfo.isNotEmpty ||
+        base.hasQuery ||
+        base.hasFragment ||
+        (base.path.isNotEmpty && base.path != '/') ||
+        (base.scheme != 'https' &&
+            !(kDebugMode &&
+                base.scheme == 'http' &&
+                const {
+                  'localhost',
+                  '127.0.0.1',
+                  '10.0.2.2',
+                  '::1',
+                }.contains(base.host)))) {
+      throw const ApiException(
+        0,
+        'The mobile API address is not configured for this build.',
+      );
+    }
+    final relative = Uri.tryParse(path);
+    if (relative == null ||
+        !path.startsWith('/') ||
+        path.startsWith('//') ||
+        relative.hasAuthority ||
+        relative.hasScheme ||
+        relative.hasFragment ||
+        path.contains('\\') ||
+        relative.pathSegments.any(
+          (s) => s == '..' || s == '.' || s.contains('/') || s.contains('\\'),
+        )) {
+      throw const ApiException(400, 'Invalid API path.');
+    }
+    final uri = base.resolve('/api$path');
+    final http.BaseRequest request;
+    if (body is DictationUpload) {
+      request = http.MultipartRequest(method, uri)
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'audio',
+            body.wav,
+            filename: 'dictation.wav',
+            contentType: http.MediaType('audio', 'wav'),
+          ),
+        );
+    } else {
+      final jsonRequest = http.Request(method, uri);
+      if (body != null) {
+        jsonRequest.headers['Content-Type'] = 'application/json; charset=utf-8';
+        jsonRequest.body = jsonEncode(body);
+      }
+      request = jsonRequest;
+    }
+    request.followRedirects = false;
+    request.headers.addAll({
+      'Accept': 'application/json',
+      'X-Client-App': 'user',
+      'X-Client-Tenant': tenant,
+      if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+    });
+    late http.Response response;
+    try {
+      response = await _transport
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 30));
+    } on Exception {
+      throw const ApiException(
+        0,
+        'The service could not be reached. Check your connection and try again.',
+      );
+    }
+    dynamic data;
+    if (response.bodyBytes.isNotEmpty) {
+      try {
+        data = jsonDecode(utf8.decode(response.bodyBytes));
+      } on FormatException {
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          throw const ApiException(
+            502,
+            'The service sent an unreadable response.',
+          );
+        }
+      }
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final serviceCode = data is Map && data['code'] is String
+          ? data['code'] as String
+          : null;
+      final code =
+          serviceCode ??
+          (path == '/auth/native/login' &&
+                  response.statusCode == 403 &&
+                  data is Map &&
+                  data['message'] == 'Email not verified'
+              ? 'EMAIL_NOT_VERIFIED'
+              : null);
+      final message = switch (response.statusCode) {
+        400 || 422 => 'Check the information and try again.',
+        401 => 'Sign-in details are incorrect or the session has expired.',
+        403 =>
+          path == '/auth/native/login' &&
+                  data is Map &&
+                  data['message'] == 'Email not verified'
+              ? 'Verify your email to sign in.'
+              : 'This account does not have access to this action.',
+        428 => 'Update your password to sign in.',
+        404 => 'The requested item or service is unavailable.',
+        409 =>
+          code == 'WRONG_SITE'
+              ? 'This account belongs to a different market.'
+              : 'This action conflicts with the current state.',
+        413 => 'This file exceeds the allowed size.',
+        429 => 'Too many attempts. Try again later.',
+        _ => 'The service could not complete the request. Please try again.',
+      };
+      throw ApiException(response.statusCode, message, code: code);
+    }
+    return data;
+  }
+
+  void close() => _transport.close();
+}
