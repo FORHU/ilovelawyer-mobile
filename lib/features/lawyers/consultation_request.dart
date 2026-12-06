@@ -124,6 +124,9 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
       cases = (await widget.request('GET', '/client/cases') as List)
           .cast<Json>();
       if (!cases.any((c) => c['id'] == selected)) {
+        if (widget.caseId != null) {
+          throw StateError('Selected case unavailable');
+        }
         selected = cases.firstOrNull?['id'];
       }
       if (selected != null) {
@@ -374,7 +377,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
                       ),
                     ),
                 ],
-                onChanged: busy
+                onChanged: busy || widget.caseId != null
                     ? null
                     : (v) {
                         selected = v;

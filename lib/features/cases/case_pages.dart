@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import '../documents/original_preview.dart';
 import 'case_interview.dart';
+import 'story_attachments.dart';
 import '../../design_system/theme.dart';
 import 'client_shell.dart';
 import '../lawyers/consultation_request.dart';
@@ -745,6 +746,7 @@ class CaseDetails extends StatelessWidget {
     required this.id,
     this.overview = false,
     this.showLawyer = false,
+    this.attachments,
     this.onReviewConsent,
   });
   final CaseRepository repo;
@@ -756,6 +758,7 @@ class CaseDetails extends StatelessWidget {
   final Future<bool> Function(Uri) openClient;
   final String id;
   final bool overview, showLawyer;
+  final StoryAttachments? attachments;
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
@@ -893,6 +896,11 @@ class CaseDetails extends StatelessWidget {
                     : ListView(
                         padding: const EdgeInsets.fromLTRB(22, 26, 22, 32),
                         children: [
+                          if (attachments case final items?)
+                            StoryAttachmentStatus(
+                              attachments: items,
+                              korean: ko,
+                            ),
                           if (c.notes.isNotEmpty) ...[
                             Eyebrow(AppLocalizations.of(context)!.yourNotes),
                             const SizedBox(height: 10),
@@ -1146,7 +1154,7 @@ class _CaseActions extends StatelessWidget {
               contentPadding: const EdgeInsets.symmetric(horizontal: 18),
               leading: Icon(Icons.balance_outlined, color: brass),
               title: Text(
-                ko ? '상담 요청' : 'Consultation requests',
+                ko ? '변호사 상담 요청' : 'Request a lawyer',
                 style: TextStyle(
                   color: b.onRaised,
                   fontWeight: FontWeight.w600,

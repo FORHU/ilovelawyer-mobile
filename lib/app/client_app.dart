@@ -15,6 +15,7 @@ import '../features/cases/client_shell.dart';
 import '../features/cases/case_repository.dart';
 import '../features/cases/create_case.dart';
 import '../features/cases/story_review.dart';
+import '../features/cases/story_attachments.dart';
 import '../features/documents/case_documents.dart';
 import '../features/landing/landing.dart';
 import '../features/session/session_controller.dart';
@@ -37,6 +38,7 @@ class _ClientAppState extends State<ClientApp> {
   IntakeDraft draft = const IntakeDraft();
   String? previousAccount, draftMarket;
   bool resumeReview = false;
+  final storyAttachments = <String, StoryAttachments>{};
   String? queuedCase;
   List<XFile> queuedFiles = const [];
 
@@ -95,6 +97,10 @@ class _ClientAppState extends State<ClientApp> {
   }
 
   void clearIntake() {
+    for (final uploads in storyAttachments.values) {
+      uploads.dispose();
+    }
+    storyAttachments.clear();
     draft = const IntakeDraft();
     resumeReview = false;
     draftMarket = null;
@@ -416,8 +422,19 @@ class _ClientAppState extends State<ClientApp> {
                     reviewVoiceConsent(context, session),
                 confirmConsent: (ctx) => confirmStoryConsent(ctx, session),
                 onStoryCreated: (id, files) {
-                  queuedCase = id;
-                  queuedFiles = List.unmodifiable(files);
+                  if (files.isNotEmpty) {
+                    storyAttachments
+                        .putIfAbsent(
+                          id,
+                          () => StoryAttachments(
+                            id,
+                            documents,
+                            files,
+                            cases.refresh,
+                          ),
+                        )
+                        .start();
+                  }
                   draft = const IntakeDraft();
                   resumeReview = false;
                   router.replace('/cases/${Uri.encodeComponent(id)}/story');
@@ -442,6 +459,7 @@ class _ClientAppState extends State<ClientApp> {
                 id: s.pathParameters['id']!,
                 overview: s.uri.queryParameters['tab'] == 'overview',
                 showLawyer: s.uri.queryParameters['tab'] == 'lawyer',
+                attachments: storyAttachments[s.pathParameters['id']],
               ),
               routes: [
                 GoRoute(
@@ -455,9 +473,15 @@ class _ClientAppState extends State<ClientApp> {
                       korean:
                           session.tenantCode == 'KR' &&
                           Localizations.localeOf(ctx).languageCode == 'ko',
+                      attachments: storyAttachments[id],
                       onOpen: () => router.go(
-                        '/cases/${Uri.encodeComponent(id)}${queuedCase == id && queuedFiles.isNotEmpty ? '/documents' : '?tab=overview'}',
+                        '/cases/${Uri.encodeComponent(id)}?tab=overview',
                       ),
+                      onRequestLawyer: session.tenantCode == 'PH'
+                          ? null
+                          : () => router.push(
+                              '/lawyers?caseId=${Uri.encodeQueryComponent(id)}',
+                            ),
                     );
                   },
                 ),
@@ -502,6 +526,7 @@ class _ClientAppState extends State<ClientApp> {
 
   @override
   void dispose() {
+    clearIntake();
     session.removeListener(checkAccount);
     router.dispose();
     cases.dispose();

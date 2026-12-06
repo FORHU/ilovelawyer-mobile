@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
+import 'story_attachments.dart';
 
 class StoryReview extends StatefulWidget {
   const StoryReview({
@@ -10,11 +11,15 @@ class StoryReview extends StatefulWidget {
     required this.caseId,
     required this.korean,
     required this.onOpen,
+    this.onRequestLawyer,
+    this.attachments,
   });
   final CaseRepository repo;
   final String caseId;
   final bool korean;
   final VoidCallback onOpen;
+  final VoidCallback? onRequestLawyer;
+  final StoryAttachments? attachments;
   @override
   State<StoryReview> createState() => _StoryReviewState();
 }
@@ -193,10 +198,22 @@ class _StoryReviewState extends State<StoryReview> {
       appBar: AppBar(title: Text(t('Your case', '내 사건'))),
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.all(16),
-        child: FilledButton(
-          key: const Key('story-open'),
-          onPressed: saving ? null : widget.onOpen,
-          child: Text(t('Open your case', '내 사건 열기')),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FilledButton(
+              key: const Key('story-open'),
+              onPressed: saving ? null : widget.onOpen,
+              child: Text(t('Open your case', '내 사건 열기')),
+            ),
+            if (widget.onRequestLawyer != null)
+              OutlinedButton(
+                key: const Key('story-request-lawyer'),
+                onPressed: saving ? null : widget.onRequestLawyer,
+                child: Text(t('Request a lawyer', '변호사 상담 요청')),
+              ),
+          ],
         ),
       ),
       body: SafeArea(
@@ -213,14 +230,20 @@ class _StoryReviewState extends State<StoryReview> {
               ),
             row(t('Story review', '이야기 검토'), ready, intakeError),
             row(t('Timeline', '타임라인'), events != null, intakeError, events),
-            row(
-              documents == 0
-                  ? t('No documents attached', '첨부한 문서가 없습니다')
-                  : t('Attached documents', '첨부 문서'),
-              documents != null,
-              documentError,
-              documents == 0 ? null : documents,
-            ),
+            if (widget.attachments case final attachments?)
+              StoryAttachmentStatus(
+                attachments: attachments,
+                korean: widget.korean,
+              )
+            else
+              row(
+                documents == 0
+                    ? t('No documents attached', '첨부한 문서가 없습니다')
+                    : t('Attached documents', '첨부 문서'),
+                documents != null,
+                documentError,
+                documents == 0 ? null : documents,
+              ),
             row(
               t('Follow-up questions', '추가 질문'),
               questions != null,

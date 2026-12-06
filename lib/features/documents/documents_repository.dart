@@ -227,6 +227,27 @@ class DocumentsRepository {
     throw const DocumentActionException(DocumentProblem.openFailed);
   }
 
+  Future<void> saveStoryFile(
+    String caseId,
+    PendingEvidence item,
+    UploadControl control,
+  ) async {
+    await upload(
+      caseId,
+      item,
+      control,
+      evidenceDraft: true,
+      progress: (_, _) {},
+      confirming: () {},
+    );
+    control.ensureActive();
+    await request(
+      'POST',
+      '${_case(caseId)}/evidence/drafts/${Uri.encodeComponent(item._uploadedKey!)}/confirm',
+      body: {},
+    );
+  }
+
   Future<void> upload(
     String caseId,
     PendingEvidence item,

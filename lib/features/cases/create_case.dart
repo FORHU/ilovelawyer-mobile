@@ -672,21 +672,16 @@ class _CreateCaseState extends State<CreateCase> {
         choice(name, fee == code, () => setState(() => fee = code)),
     ],
   ];
-  List<Widget> filesStep() => [
-    heading(
-      t('Add your documents', '문서 추가'),
-      t(
-        kr
-            ? 'You can attach supporting documents or leave this step empty.'
-            : 'Contracts, messages, notices, receipts. The AI reads them to answer your questions. Optional.',
-        '증빙 서류를 첨부하거나 이 단계를 비워 둘 수 있습니다.',
-      ),
-    ),
+  List<Widget> filePicker() => [
     OutlinedButton.icon(
-      onPressed: picking ? null : pick,
+      onPressed: busy || picking ? null : pick,
       style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
       icon: Icon(Icons.upload_file_outlined, color: Brand.of(context).accent),
-      label: Text(t('Choose files', '파일 선택')),
+      label: Text(
+        story
+            ? t('Attach files (optional)', '파일 첨부 (선택)')
+            : t('Choose files', '파일 선택'),
+      ),
     ),
     Text(
       t('They upload once your case is created.', '사건이 생성되면 업로드됩니다.'),
@@ -700,9 +695,22 @@ class _CreateCaseState extends State<CreateCase> {
         trailing: IconButton(
           tooltip: t('Remove', '삭제'),
           icon: const Icon(Icons.close),
-          onPressed: () => setState(() => files.removeAt(i)),
+          onPressed: busy ? null : () => setState(() => files.removeAt(i)),
         ),
       ),
+  ];
+
+  List<Widget> filesStep() => [
+    heading(
+      t('Add your documents', '문서 추가'),
+      t(
+        kr
+            ? 'You can attach supporting documents or leave this step empty.'
+            : 'Contracts, messages, notices, receipts. The AI reads them to answer your questions. Optional.',
+        '증빙 서류를 첨부하거나 이 단계를 비워 둘 수 있습니다.',
+      ),
+    ),
+    ...filePicker(),
     const Divider(height: 30),
     label(t('Case summary', '사건 요약')),
     FolderCover(
@@ -793,10 +801,12 @@ class _CreateCaseState extends State<CreateCase> {
                 labelText: t('Tell your story', '이야기 입력'),
               ),
             ),
+            ...filePicker(),
+            const SizedBox(height: 12),
             if (error != null) Text(error!, style: TextStyle(color: b.danger)),
             FilledButton(
               key: const Key('story-send'),
-              onPressed: busy ? null : sendStory,
+              onPressed: busy || picking ? null : sendStory,
               child: Text(t('Review and send', '확인 후 보내기')),
             ),
             const SizedBox(height: 18),

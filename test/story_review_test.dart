@@ -1,3 +1,4 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilovelawyer_mobile/features/cases/case_repository.dart';
@@ -12,6 +13,7 @@ void main() {
       const text = 'The deposit was never returned.';
       var allow = false;
       final created = <String>[];
+      final attachments = <String>[];
       final requests = <Object?>[];
       await tester.pumpWidget(
         MaterialApp(
@@ -21,7 +23,11 @@ void main() {
             openClient: (_) async => true,
             confirmConsent: (_) async => allow,
             onCreated: (_, _) => fail('form callback'),
-            onStoryCreated: (id, files) => created.add(id),
+            pickFiles: () async => [XFile('sample.txt')],
+            onStoryCreated: (id, files) {
+              created.add(id);
+              attachments.addAll(files.map((file) => file.name));
+            },
             repo: CaseRepository((method, path, {body}) async {
               expect(path, '/client/cases/story');
               expect(method, 'POST');
@@ -33,6 +39,11 @@ void main() {
           ),
         ),
       );
+      final picker = find.text('Attach files (optional)');
+      await tester.ensureVisible(picker);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      expect(find.text('sample.txt'), findsOneWidget);
       final send = find.byKey(const Key('story-send'));
       await tester.ensureVisible(send);
       await tester.tap(send);
@@ -46,6 +57,7 @@ void main() {
         {'text': text},
       ]);
       expect(created, ['saved']);
+      expect(attachments, ['sample.txt']);
     },
   );
   testWidgets(
@@ -78,7 +90,7 @@ void main() {
             fail(path);
         }
       });
-      var opened = false;
+      var opened = false, choseLawyer = false;
       await tester.pumpWidget(
         MaterialApp(
           home: StoryReview(
@@ -86,11 +98,14 @@ void main() {
             caseId: 'c1',
             korean: false,
             onOpen: () => opened = true,
+            onRequestLawyer: () => choseLawyer = true,
           ),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Original summary'), findsOneWidget);
+      await tester.tap(find.text('Request a lawyer'));
+      expect(choseLawyer, isTrue);
       await tester.ensureVisible(find.text('Correct the story'));
       await tester.tap(find.text('Correct the story'));
       await tester.pump();
