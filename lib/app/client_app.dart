@@ -421,19 +421,14 @@ class _ClientAppState extends State<ClientApp> {
                 onReviewConsent: (context) =>
                     reviewVoiceConsent(context, session),
                 confirmConsent: (ctx) => confirmStoryConsent(ctx, session),
+                confirmRecording: (ctx) =>
+                    confirmStoryConsent(ctx, session, recording: true),
                 onStoryCreated: (id, files) {
                   if (files.isNotEmpty) {
-                    storyAttachments
-                        .putIfAbsent(
-                          id,
-                          () => StoryAttachments(
-                            id,
-                            documents,
-                            files,
-                            cases.refresh,
-                          ),
-                        )
-                        .start();
+                    storyAttachments.putIfAbsent(
+                      id,
+                      () => StoryAttachments(id, documents, files),
+                    );
                   }
                   draft = const IntakeDraft();
                   resumeReview = false;
@@ -473,7 +468,12 @@ class _ClientAppState extends State<ClientApp> {
                       korean:
                           session.tenantCode == 'KR' &&
                           Localizations.localeOf(ctx).languageCode == 'ko',
-                      attachments: storyAttachments[id],
+                      onQuestions: () => router.push(
+                        '/cases/${Uri.encodeComponent(id)}/questions',
+                      ),
+                      onEvidence: () => router.push(
+                        '/cases/${Uri.encodeComponent(id)}/evidence',
+                      ),
                       onOpen: () => router.go(
                         '/cases/${Uri.encodeComponent(id)}?tab=overview',
                       ),
@@ -488,6 +488,8 @@ class _ClientAppState extends State<ClientApp> {
                 GoRoute(
                   path: 'questions',
                   builder: (_, s) => CaseQuestions(
+                    confirmRecording: (ctx) =>
+                        confirmStoryConsent(ctx, session, recording: true),
                     onReviewConsent: (context) =>
                         reviewVoiceConsent(context, session),
                     caseId: s.pathParameters['id']!,
@@ -499,6 +501,9 @@ class _ClientAppState extends State<ClientApp> {
                 GoRoute(
                   path: 'evidence',
                   builder: (_, s) => CaseProof(
+                    earlyFiles: storyAttachments[s.pathParameters['id']],
+                    confirmRecording: (ctx) =>
+                        confirmStoryConsent(ctx, session, recording: true),
                     onProofChanged: cases.refresh,
                     documents: documents,
                     caseId: s.pathParameters['id']!,

@@ -227,7 +227,7 @@ class DocumentsRepository {
     throw const DocumentActionException(DocumentProblem.openFailed);
   }
 
-  Future<void> saveStoryFile(
+  Future<void> stageStoryFile(
     String caseId,
     PendingEvidence item,
     UploadControl control,
@@ -239,12 +239,6 @@ class DocumentsRepository {
       evidenceDraft: true,
       progress: (_, _) {},
       confirming: () {},
-    );
-    control.ensureActive();
-    await request(
-      'POST',
-      '${_case(caseId)}/evidence/drafts/${Uri.encodeComponent(item._uploadedKey!)}/confirm',
-      body: {},
     );
   }
 

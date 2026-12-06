@@ -17,8 +17,9 @@ Future<void> reviewVoiceConsent(
 
 Future<bool> confirmStoryConsent(
   BuildContext context,
-  SessionController session,
-) async {
+  SessionController session, {
+  bool recording = false,
+}) async {
   return await showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
@@ -27,6 +28,7 @@ Future<bool> confirmStoryConsent(
           session: session,
           source: 'case_step',
           sendingStory: true,
+          recording: recording,
         ),
       ) ??
       false;
@@ -37,8 +39,9 @@ class _ConsentSheet extends StatefulWidget {
     required this.session,
     required this.source,
     this.sendingStory = false,
+    this.recording = false,
   });
-  final bool sendingStory;
+  final bool sendingStory, recording;
   final String source;
   final SessionController session;
   @override
@@ -388,7 +391,11 @@ class _ConsentSheetState extends State<_ConsentSheet> {
                                       notice?['version']))
                       ? () => Navigator.pop(context, true)
                       : null,
-                  child: Text(t('Send my story', '이야기 보내기')),
+                  child: Text(
+                    widget.recording
+                        ? t('Continue to microphone', '마이크로 계속')
+                        : t('Send my story', '이야기 보내기'),
+                  ),
                 ),
               ),
             ),

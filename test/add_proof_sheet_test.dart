@@ -1,10 +1,70 @@
+import 'dart:typed_data';
+import 'package:file_selector/file_selector.dart';
+import 'package:ilovelawyer_mobile/features/documents/proof_memo.dart';
+import 'package:ilovelawyer_mobile/features/cases/voice_recorder.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilovelawyer_mobile/features/documents/add_proof_sheet.dart';
 import 'package:ilovelawyer_mobile/features/documents/documents_repository.dart';
 
+class _MemoRecorder implements VoiceRecorder {
+  bool recording = false;
+  @override
+  Stream<double> get inputLevels => const Stream.empty();
+  @override
+  Future<bool> hasPermission() async => true;
+  @override
+  Future<void> start() async {
+    recording = true;
+  }
+
+  @override
+  Future<Uint8List> stop() async {
+    recording = false;
+    return Uint8List.fromList([82, 73, 70, 70]);
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
 void main() {
+  testWidgets(
+    'voice evidence is returned as an original only after placing it',
+    (tester) async {
+      final recorder = _MemoRecorder();
+      XFile? chosen;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                chosen = await showDialog<XFile>(
+                  context: context,
+                  builder: (_) => ProofMemo(createRecorder: () => recorder),
+                );
+              },
+              child: const Text('Open memo'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open memo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start recording'));
+      await tester.pumpAndSettle();
+      expect(recorder.recording, isTrue);
+      await tester.tap(find.text('Stop recording'));
+      await tester.pumpAndSettle();
+      expect(chosen, isNull);
+      await tester.tap(find.text('Place in evidence space'));
+      await tester.pumpAndSettle();
+      expect(chosen!.name, endsWith('.wav'));
+      expect(chosen!.mimeType, 'audio/wav');
+      expect(await chosen!.readAsBytes(), [82, 73, 70, 70]);
+    },
+  );
   testWidgets(
     'interrupted camera offers a retake only to its original account, case and proof prompt',
     (tester) async {

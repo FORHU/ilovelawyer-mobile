@@ -27,9 +27,10 @@ class CreateCase extends StatefulWidget {
     this.createVoiceRecorder = createMicrophoneRecorder,
     this.onReviewConsent,
     this.confirmConsent,
+    this.confirmRecording,
     this.onStoryCreated,
   });
-  final Future<bool> Function(BuildContext)? confirmConsent;
+  final Future<bool> Function(BuildContext)? confirmConsent, confirmRecording;
   final void Function(String, List<XFile>)? onStoryCreated;
   final VoiceRecorder Function() createVoiceRecorder;
   final Future<void> Function(BuildContext)? onReviewConsent;
@@ -274,6 +275,10 @@ class _CreateCaseState extends State<CreateCase> {
   }
 
   Future<void> recordStory() async {
+    if (widget.confirmRecording != null &&
+        (await widget.confirmRecording!(context) != true || !mounted)) {
+      return;
+    }
     final transcript = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -684,7 +689,12 @@ class _CreateCaseState extends State<CreateCase> {
       ),
     ),
     Text(
-      t('They upload once your case is created.', '사건이 생성되면 업로드됩니다.'),
+      story
+          ? t(
+              'Review these in your evidence space before adding them to your case.',
+              '사건에 추가하기 전에 증거 공간에서 확인하세요.',
+            )
+          : t('They upload once your case is created.', '사건이 생성되면 업로드됩니다.'),
       style: Theme.of(context).textTheme.bodySmall,
     ),
     for (final (i, file) in files.indexed)

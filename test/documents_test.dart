@@ -29,7 +29,7 @@ Future<void> upload(
 );
 void main() {
   test(
-    'story file retries a lost save response against the same draft',
+    'story file retries a lost staging response without confirming it',
     () async {
       var grants = 0, puts = 0, saves = 0;
       final repo = DocumentsRepository(
@@ -49,9 +49,6 @@ void main() {
                 'uploadUrl': 'https://storage.example.com/proof',
               };
             case '/client/cases/story-case/evidence/drafts/the-draft/uploaded':
-              return {'id': 'the-draft'};
-            case '/client/cases/story-case/evidence/drafts/the-draft/confirm':
-              expect(body, isEmpty);
               if (++saves == 1) throw StateError('response lost');
               return {'id': 'original'};
             default:
@@ -61,10 +58,10 @@ void main() {
       );
       final file = PendingEvidence(sample(), null), control = UploadControl();
       await expectLater(
-        repo.saveStoryFile('story-case', file, control),
+        repo.stageStoryFile('story-case', file, control),
         throwsStateError,
       );
-      await repo.saveStoryFile('story-case', file, control);
+      await repo.stageStoryFile('story-case', file, control);
       expect([grants, puts, saves], [1, 1, 2]);
     },
   );

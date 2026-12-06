@@ -47,7 +47,22 @@ void main() {
           'summary': 'Saved story',
           'timeline': [],
         },
-        '/api/client/cases/new-case/questions' => {'total': 0},
+        '/api/client/cases/new-case/questions' => {
+          'total': 1,
+          'status': 'ACTIVE',
+          'current': {'id': 'q', 'question': 'What happened next?'},
+        },
+        '/api/client/cases/new-case/questions/skip' => {
+          'total': 1,
+          'status': 'DONE',
+          'skipped': 1,
+        },
+        '/api/client/cases/new-case/evidence/drafts' => [
+          {'id': 'pending', 'name': 'screenshot.png'},
+        ],
+        '/api/client/cases/new-case/evidence-suggestions' => {
+          'suggestions': [],
+        },
         '/api/client/cases/new-case/overview' => {
           'summary': 'Current overview',
           'timeline': [],
@@ -87,6 +102,30 @@ void main() {
     await tester.pumpWidget(ClientApp(session: session));
     await tester.pumpAndSettle();
     final router = GoRouter.of(tester.element(find.text('Your cases')));
+    router.go('/cases/new-case/story');
+    await tester.pumpAndSettle();
+    expect(find.text('What we understood'), findsOneWidget);
+    await tester.tap(find.text('Start questions'));
+    await tester.pumpAndSettle();
+    expect(find.text('What happened next?'), findsOneWidget);
+    await tester.tap(find.text('I don’t know, skip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add your proof'));
+    await tester.pumpAndSettle();
+    expect(find.text('screenshot.png'), findsOneWidget);
+    expect(find.text('Add the original email'), findsOneWidget);
+    await tester.tap(find.text('Skip for now, open my case'));
+    await tester.pumpAndSettle();
+    expect(
+      router.routerDelegate.currentConfiguration.uri.toString(),
+      '/cases/new-case?tab=overview',
+    );
+    expect(
+      requests.where(
+        (call) => call.contains('/confirm') || call.contains('/evidence/done'),
+      ),
+      isEmpty,
+    );
     router.go('/cases/new-case/story');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('story-open')));

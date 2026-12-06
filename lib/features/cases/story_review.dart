@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
-import 'story_attachments.dart';
 
 class StoryReview extends StatefulWidget {
   const StoryReview({
@@ -12,14 +11,14 @@ class StoryReview extends StatefulWidget {
     required this.korean,
     required this.onOpen,
     this.onRequestLawyer,
-    this.attachments,
+    this.onQuestions,
+    this.onEvidence,
   });
   final CaseRepository repo;
   final String caseId;
   final bool korean;
   final VoidCallback onOpen;
-  final VoidCallback? onRequestLawyer;
-  final StoryAttachments? attachments;
+  final VoidCallback? onRequestLawyer, onQuestions, onEvidence;
   @override
   State<StoryReview> createState() => _StoryReviewState();
 }
@@ -202,7 +201,17 @@ class _StoryReviewState extends State<StoryReview> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            FilledButton(
+            if (widget.onQuestions != null && ready && !editing)
+              FilledButton(
+                onPressed: saving ? null : widget.onQuestions,
+                child: Text(t('Start questions', '질문 시작')),
+              ),
+            if (widget.onEvidence != null)
+              OutlinedButton(
+                onPressed: saving ? null : widget.onEvidence,
+                child: Text(t('Add your proof', '증거 추가하기')),
+              ),
+            TextButton(
               key: const Key('story-open'),
               onPressed: saving ? null : widget.onOpen,
               child: Text(t('Open your case', '내 사건 열기')),
@@ -227,33 +236,6 @@ class _StoryReviewState extends State<StoryReview> {
               TextButton(
                 onPressed: saving ? null : () => setState(begin),
                 child: Text(t('Check again', '다시 확인')),
-              ),
-            row(t('Story review', '이야기 검토'), ready, intakeError),
-            row(t('Timeline', '타임라인'), events != null, intakeError, events),
-            if (widget.attachments case final attachments?)
-              StoryAttachmentStatus(
-                attachments: attachments,
-                korean: widget.korean,
-              )
-            else
-              row(
-                documents == 0
-                    ? t('No documents attached', '첨부한 문서가 없습니다')
-                    : t('Attached documents', '첨부 문서'),
-                documents != null,
-                documentError,
-                documents == 0 ? null : documents,
-              ),
-            row(
-              t('Follow-up questions', '추가 질문'),
-              questions != null,
-              intakeError || questionError,
-              questions,
-            ),
-            if (facts.isNotEmpty)
-              Wrap(
-                spacing: 6,
-                children: [for (final fact in facts) Chip(label: Text(fact))],
               ),
             if (ready) ...[
               const SizedBox(height: 12),
@@ -289,6 +271,28 @@ class _StoryReviewState extends State<StoryReview> {
                   child: Text(t('Correct the story', '이야기 수정')),
                 ),
             ],
+            row(t('Story review', '이야기 검토'), ready, intakeError),
+            row(t('Timeline', '타임라인'), events != null, intakeError, events),
+
+            row(
+              documents == 0
+                  ? t('No documents attached', '첨부한 문서가 없습니다')
+                  : t('Attached documents', '첨부 문서'),
+              documents != null,
+              documentError,
+              documents == 0 ? null : documents,
+            ),
+            row(
+              t('Follow-up questions', '추가 질문'),
+              questions != null,
+              intakeError || questionError,
+              questions,
+            ),
+            if (facts.isNotEmpty)
+              Wrap(
+                spacing: 6,
+                children: [for (final fact in facts) Chip(label: Text(fact))],
+              ),
           ],
         ),
       ),

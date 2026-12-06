@@ -1,64 +1,39 @@
-import 'dart:async';
-
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import '../documents/documents_repository.dart';
 
-enum _Status { uploading, saved, failed }
-
-class _Attachment {
-  _Attachment(XFile file) : evidence = PendingEvidence(file, null);
-  final PendingEvidence evidence;
-  final control = UploadControl();
-  _Status status = _Status.uploading;
-}
-
-/// Owned by the signed-in app so navigating away from Building doesn't stop a transfer.
+/// Early picks stay on the device until the client places each in the evidence space.
 class StoryAttachments extends ChangeNotifier {
-  StoryAttachments(
-    this.caseId,
-    this.repository,
-    List<XFile> files,
-    this.onSaved,
-  ) : _items = files.map(_Attachment.new).toList();
+  StoryAttachments(this.caseId, this.repository, List<XFile> files)
+    : items = files.map((file) => PendingEvidence(file, null)).toList();
   final String caseId;
   final DocumentsRepository repository;
-  final VoidCallback onSaved;
-  final List<_Attachment> _items;
-  bool _started = false;
+  final List<PendingEvidence> items;
+  final _active = <PendingEvidence, UploadControl>{};
 
-  void start() {
-    if (_started) return;
-    _started = true;
-    for (final item in _items) {
-      unawaited(_save(item));
-    }
-  }
-
-  Future<void> _save(_Attachment item) async {
+  Future<void> stage(PendingEvidence item) async {
+    if (!items.contains(item) || _active.containsKey(item)) return;
+    final control = _active[item] = UploadControl();
     try {
-      await repository.saveStoryFile(caseId, item.evidence, item.control);
-      if (item.control.cancelled) return;
-      item.status = _Status.saved;
-      onSaved();
-    } catch (_) {
-      if (item.control.cancelled) return;
-      item.status = _Status.failed;
+      await repository.stageStoryFile(caseId, item, control);
+      if (control.cancelled) return;
+      items.remove(item);
+      notifyListeners();
+    } finally {
+      _active.remove(item);
     }
-    notifyListeners();
   }
 
-  void _retry(_Attachment item) {
-    if (item.status != _Status.failed || item.control.cancelled) return;
-    item.status = _Status.uploading;
+  void discard(PendingEvidence item) {
+    if (_active.containsKey(item)) return;
+    items.remove(item);
     notifyListeners();
-    unawaited(_save(item));
   }
 
   @override
   void dispose() {
-    for (final item in _items) {
-      item.control.cancel();
+    for (final control in _active.values) {
+      control.cancel();
     }
     super.dispose();
   }
@@ -69,35 +44,47 @@ class StoryAttachmentStatus extends StatelessWidget {
     super.key,
     required this.attachments,
     required this.korean,
+    this.onStage,
+    this.onOpen,
   });
   final StoryAttachments attachments;
   final bool korean;
+  final void Function(PendingEvidence)? onStage;
+  final VoidCallback? onOpen;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: attachments,
     builder: (_, _) => Column(
       children: [
-        for (final item in attachments._items)
+        for (final item in attachments.items)
           ListTile(
-            leading: Icon(switch (item.status) {
-              _Status.saved => Icons.check_circle_outline,
-              _Status.uploading => Icons.upload_file,
-              _Status.failed => Icons.error_outline,
-            }),
-            title: Text(item.evidence.file.name),
-            subtitle: Text(switch (item.status) {
-              _Status.saved => korean ? '내 사건에 저장됨' : 'Saved to your case',
-              _Status.uploading =>
-                korean ? '내 사건에 저장 중' : 'Saving to your case…',
-              _Status.failed =>
-                korean ? '파일을 저장하지 못했습니다.' : 'This file could not be saved.',
-            }),
-            trailing: item.status == _Status.failed
-                ? TextButton(
-                    onPressed: () => attachments._retry(item),
-                    child: Text(korean ? '다시 시도' : 'Retry'),
+            title: Text(item.file.name),
+            subtitle: Text(korean ? '기기에서 선택됨' : 'Selected on this device'),
+            onTap: onOpen,
+            trailing: onOpen != null
+                ? IconButton(
+                    icon: const Icon(Icons.folder_open),
+                    tooltip: korean ? '증거 공간 열기' : 'Open evidence space',
+                    onPressed: onOpen,
                   )
-                : null,
+                : Wrap(
+                    children: [
+                      TextButton(
+                        onPressed: onStage == null
+                            ? null
+                            : () => onStage!(item),
+                        child: Text(korean ? '증거 공간에 넣기' : 'Place in space'),
+                      ),
+                      IconButton(
+                        onPressed: onStage == null
+                            ? null
+                            : () => attachments.discard(item),
+                        icon: const Icon(Icons.close),
+                        tooltip: korean ? '제거' : 'Remove',
+                      ),
+                    ],
+                  ),
           ),
       ],
     ),

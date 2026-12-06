@@ -179,7 +179,7 @@ void main() {
       await t.tap(find.text('Save'));
       await t.pumpAndSettle();
       expect(find.text('bank receipt'), findsOneWidget);
-      await t.tap(find.text('Done · 2 added'));
+      await t.tap(find.text('Upload to my case'));
       await t.pumpAndSettle();
       expect(operations.sublist(operations.length - 2), [
         'POST /client/cases/case-1/evidence/drafts/proof-a/confirm',

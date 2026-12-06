@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'proof_date.dart';
+import '../cases/voice_intake.dart';
+import 'proof_memo.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
@@ -16,6 +18,9 @@ Future<bool> showAddProofSheet(
   required String caseId,
   required String tenant,
   String? suggestionId,
+  bool stagingOnly = false,
+  bool addOriginalEmail = false,
+  Future<bool> Function(BuildContext)? confirmRecording,
 }) async {
   var changed = false;
   await showModalBottomSheet<void>(
@@ -30,6 +35,9 @@ Future<bool> showAddProofSheet(
         caseId: caseId,
         tenant: tenant,
         suggestionId: suggestionId,
+        stagingOnly: stagingOnly,
+        addOriginalEmail: addOriginalEmail,
+        confirmRecording: confirmRecording,
         onSaved: () => changed = true,
       ),
     ),
@@ -45,11 +53,16 @@ class AddProofSheet extends StatefulWidget {
     required this.tenant,
     required this.onSaved,
     this.suggestionId,
+    this.stagingOnly = false,
+    this.addOriginalEmail = false,
+    this.confirmRecording,
   });
   final DocumentsRepository documents;
   final String caseId, tenant;
   final String? suggestionId;
   final VoidCallback onSaved;
+  final bool stagingOnly, addOriginalEmail;
+  final Future<bool> Function(BuildContext)? confirmRecording;
   @override
   State<AddProofSheet> createState() => _AddProofState();
 }
@@ -67,6 +80,7 @@ class _AddProofState extends State<AddProofSheet> {
   final edits = <String, String>{};
   final savedNotes = <String, String>{};
   List<Map<String, dynamic>> drafts = [];
+  final dictatedRevisions = <String, int>{};
   final dates = <String, ProofDate?>{};
   Timer? nextPoll;
   int pollsLeft = 8;
@@ -103,6 +117,7 @@ class _AddProofState extends State<AddProofSheet> {
         }
       }
       if (mounted) await refresh();
+      if (mounted && widget.addOriginalEmail) await addEmail();
     });
   }
 
@@ -201,9 +216,9 @@ class _AddProofState extends State<AddProofSheet> {
     }
   }
 
-  Future<void> pick(bool camera) async {
+  Future<void> pick([ImageSource? source]) async {
     final List<XFile> files;
-    if (camera) {
+    if (source == ImageSource.camera) {
       final marker = cameraMarker;
       final preferences = marker == null
           ? null
@@ -217,9 +232,16 @@ class _AddProofState extends State<AddProofSheet> {
       if (!mounted || marker != cameraMarker) return;
       setState(() => interruptedCamera = false);
       files = [?image];
+    } else if (source == ImageSource.gallery) {
+      final image = await ImagePicker().pickImage(source: ImageSource.gallery);
+      files = [?image];
     } else {
       files = await openFiles();
     }
+    await stageFiles(files);
+  }
+
+  Future<void> stageFiles(List<XFile> files) async {
     if (!mounted || files.isEmpty) return;
     pollsLeft = 8;
     for (final file in files) {
@@ -235,7 +257,55 @@ class _AddProofState extends State<AddProofSheet> {
     if (mounted) await refresh();
   }
 
-  Future<void> save(Map<String, dynamic> draft) async {
+  Future<void> addEmail() async {
+    if (widget.tenant == 'KR') {
+      final choose = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(t('Add a saved email', '저장한 이메일 추가')),
+          content: Text(
+            t(
+              'Choose a saved PDF or text copy of the email.',
+              'PDF 또는 텍스트로 저장한 이메일을 선택해 주세요.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(t('Cancel', '취소')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(t('Choose file', '파일 선택')),
+            ),
+          ],
+        ),
+      );
+      if (choose == true && mounted) {
+        final files = await openFiles(
+          acceptedTypeGroups: const [
+            XTypeGroup(
+              label: 'Email',
+              extensions: ['pdf', 'txt'],
+              mimeTypes: ['application/pdf', 'text/plain'],
+              uniformTypeIdentifiers: ['com.adobe.pdf', 'public.plain-text'],
+            ),
+          ],
+        );
+        await stageFiles(files);
+      }
+      return;
+    }
+    final staged = await pickProofEmail(
+      context,
+      widget.documents,
+      widget.caseId,
+      widget.suggestionId,
+    );
+    if (staged && mounted) await refresh();
+  }
+
+  Future<void> saveNote(Map<String, dynamic> draft) async {
     final id = draft['id'] as String;
     final path = '$base/${Uri.encodeComponent(id)}';
     final note = edits[id];
@@ -247,6 +317,20 @@ class _AddProofState extends State<AddProofSheet> {
       );
       savedNotes[id] = note;
     }
+  }
+
+  Future<void> closeSpace() async {
+    for (final draft in drafts) {
+      await saveNote(draft);
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> save(Map<String, dynamic> draft) async {
+    if (widget.stagingOnly) return closeSpace();
+    await saveNote(draft);
+    final id = draft['id'] as String;
+    final path = '$base/${Uri.encodeComponent(id)}';
     await widget.documents.request(
       'POST',
       '$path/confirm',
@@ -293,8 +377,17 @@ class _AddProofState extends State<AddProofSheet> {
             spacing: 8,
             children: [
               for (final option in [
-                (true, Icons.camera_alt_outlined, t('Camera', '카메라')),
-                (false, Icons.folder_open, t('Files', '파일')),
+                (
+                  ImageSource.camera,
+                  Icons.camera_alt_outlined,
+                  t('Camera', '카메라'),
+                ),
+                (
+                  ImageSource.gallery,
+                  Icons.photo_library_outlined,
+                  t('Gallery', '사진 보관함'),
+                ),
+                (null, Icons.folder_open, t('Files', '파일')),
               ])
                 OutlinedButton.icon(
                   onPressed: busy ? null : () => run(() => pick(option.$1)),
@@ -302,42 +395,24 @@ class _AddProofState extends State<AddProofSheet> {
                   label: Text(option.$3),
                 ),
               OutlinedButton.icon(
+                icon: const Icon(Icons.mic_none),
+                label: Text(t('Voice memo', '음성 메모')),
                 onPressed: busy
                     ? null
                     : () => run(() async {
-                        if (widget.tenant == 'KR') {
-                          final choose = await showDialog<bool>(
-                            context: context,
-                            builder: (c) => AlertDialog(
-                              title: Text(t('Add a saved email', '저장한 이메일 추가')),
-                              content: Text(
-                                t(
-                                  'Save the email as a PDF, then choose the file to add it to your case.',
-                                  '이메일을 PDF로 저장한 후 파일을 선택하여 사건에 추가하세요.',
-                                ),
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(c, false),
-                                  child: Text(t('Cancel', '취소')),
-                                ),
-                                FilledButton(
-                                  onPressed: () => Navigator.pop(c, true),
-                                  child: Text(t('Choose file', '파일 선택')),
-                                ),
-                              ],
-                            ),
-                          );
-                          if (choose == true && mounted) await pick(false);
-                          return;
-                        }
-                        final staged = await pickProofEmail(
-                          context,
-                          widget.documents,
-                          widget.caseId,
-                          widget.suggestionId,
+                        final clip = await showDialog<XFile>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => const ProofMemo(),
                         );
-                        if (staged && mounted) await refresh();
+                        if (clip != null && mounted) await stageFiles([clip]);
+                      }),
+              ),
+              OutlinedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => run(() async {
+                        await addEmail();
                       }),
                 icon: const Icon(Icons.email_outlined),
                 label: Text(t('Email', '이메일')),
@@ -384,6 +459,11 @@ class _AddProofState extends State<AddProofSheet> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     TextFormField(
+                      key: ValueKey((
+                        draft['id'],
+                        dictatedRevisions[draft['id']],
+                      )),
+                      maxLength: 500,
                       initialValue:
                           edits[draft['id']] ?? draft['note'] as String? ?? '',
                       enabled: !busy,
@@ -392,18 +472,77 @@ class _AddProofState extends State<AddProofSheet> {
                         labelText: t('Note (optional)', '메모 (선택 사항)'),
                       ),
                     ),
-                    ProofDateChoice(
-                      draft: draft,
-                      chosen: dates[draft['id']],
-                      onChanged: busy
-                          ? null
-                          : (choice) => setState(
-                              () => dates[draft['id'] as String] = choice,
-                            ),
-                    ),
+                    if (widget.tenant != 'PH' &&
+                        widget.confirmRecording != null)
+                      TextButton.icon(
+                        icon: const Icon(Icons.mic_none),
+                        label: Text(t('Dictate note', '메모 받아쓰기')),
+                        onPressed: busy
+                            ? null
+                            : () => run(() async {
+                                if (await widget.confirmRecording!(context) !=
+                                        true ||
+                                    !context.mounted) {
+                                  return;
+                                }
+                                final id = draft['id'] as String;
+                                final note = await showModalBottomSheet<String>(
+                                  context: context,
+                                  isScrollControlled: true,
+                                  useSafeArea: true,
+                                  isDismissible: false,
+                                  enableDrag: false,
+                                  builder: (_) => VoiceIntake(
+                                    korean:
+                                        Localizations.localeOf(
+                                          context,
+                                        ).languageCode ==
+                                        'ko',
+                                    initialText:
+                                        edits[id] ??
+                                        draft['note'] as String? ??
+                                        '',
+                                    maxLength: 500,
+                                    request: widget.documents.request,
+                                    createRecorder: createMicrophoneRecorder,
+                                    isNote: true,
+                                  ),
+                                );
+                                if (note != null && mounted) {
+                                  setState(() {
+                                    edits[id] = note;
+                                    dictatedRevisions[id] =
+                                        (dictatedRevisions[id] ?? 0) + 1;
+                                  });
+                                }
+                              }),
+                      ),
+                    if (RegExp(
+                      r'\.(png|jpe?g|heic|webp)$',
+                      caseSensitive: false,
+                    ).hasMatch(draft['name'] as String))
+                      TextButton.icon(
+                        onPressed: busy ? null : () => run(addEmail),
+                        icon: const Icon(Icons.email_outlined),
+                        label: Text(t('Add the original email', '원본 이메일 추가')),
+                      ),
+                    if (!widget.stagingOnly)
+                      ProofDateChoice(
+                        draft: draft,
+                        chosen: dates[draft['id']],
+                        onChanged: busy
+                            ? null
+                            : (choice) => setState(
+                                () => dates[draft['id'] as String] = choice,
+                              ),
+                      ),
                     TextButton(
                       onPressed: busy ? null : () => run(() => save(draft)),
-                      child: Text(t('Save to case', '사건에 저장')),
+                      child: Text(
+                        widget.stagingOnly
+                            ? t('Place in evidence space', '증거 공간에 넣기')
+                            : t('Save to case', '사건에 저장'),
+                      ),
                     ),
                   ],
                 ),
@@ -423,7 +562,11 @@ class _AddProofState extends State<AddProofSheet> {
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
-              onPressed: busy ? null : () => Navigator.pop(context),
+              onPressed: busy
+                  ? null
+                  : widget.stagingOnly
+                  ? () => run(closeSpace)
+                  : () => Navigator.pop(context),
               child: Text(t('Done', '완료')),
             ),
           ),

@@ -900,6 +900,7 @@ class CaseDetails extends StatelessWidget {
                             StoryAttachmentStatus(
                               attachments: items,
                               korean: ko,
+                              onOpen: () => context.push('$path/evidence'),
                             ),
                           if (c.notes.isNotEmpty) ...[
                             Eyebrow(AppLocalizations.of(context)!.yourNotes),
