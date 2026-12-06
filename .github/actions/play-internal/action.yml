@@ -1,0 +1,42 @@
+name: Publish the signed internal bundle
+description: Verify the bundle from this workflow run and upload it to Play internal testing.
+inputs:
+  artifact-id:
+    description: Immutable artifact ID from the signed build job
+    required: true
+  bundle-sha256:
+    description: Signed AAB checksum from the build job
+    required: true
+  publisher-json:
+    description: Authorized internal-track service account
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Download the bundle from this workflow run
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        path: reviewed
+        merge-multiple: true
+    - name: Verify signed bytes
+      shell: bash
+      env:
+        EXPECTED_HASH: ${{ inputs.bundle-sha256 }}
+      run: |
+        [[ "$EXPECTED_HASH" =~ ^[[:xdigit:]]{64}$ ]] || { echo 'Missing build checksum.'; exit 1; }
+        printf '%s  reviewed/app-release.aab\n' "$EXPECTED_HASH" | sha256sum --check
+    - name: Check publisher configuration
+      shell: bash
+      env:
+        PLAY_SERVICE_ACCOUNT_JSON: ${{ inputs.publisher-json }}
+      run: |
+        : "${PLAY_SERVICE_ACCOUNT_JSON:?Configure PLAY_SERVICE_ACCOUNT_JSON in the play-internal environment}"
+    - name: Upload to the internal track
+      uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1
+      with:
+        serviceAccountJsonPlainText: ${{ inputs.publisher-json }}
+        packageName: com.forhu.ilovelawyer
+        releaseFiles: reviewed/app-release.aab
+        track: internal
+        status: completed
