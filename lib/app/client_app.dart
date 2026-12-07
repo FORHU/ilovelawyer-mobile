@@ -465,6 +465,7 @@ class _ClientAppState extends State<ClientApp> {
                       key: ValueKey(id),
                       repo: cases,
                       caseId: id,
+                      ukRegion: session.tenantCode == 'UK',
                       korean:
                           session.tenantCode == 'KR' &&
                           Localizations.localeOf(ctx).languageCode == 'ko',

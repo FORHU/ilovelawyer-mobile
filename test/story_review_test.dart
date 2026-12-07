@@ -109,6 +109,7 @@ void main() {
             caseId: 'c1',
             korean: false,
             onOpen: () => opened = true,
+            ukRegion: true,
             onRequestLawyer: () => choseLawyer = true,
           ),
         ),
@@ -201,6 +202,7 @@ void main() {
             korean: false,
             onOpen: () {},
             onQuestions: () => closedQuestions.future,
+            ukRegion: true,
           ),
         ),
       );
@@ -242,7 +244,13 @@ void main() {
       }
       if (path.endsWith('/facts')) return {'facts': []};
       if (path.endsWith('/questions')) return {'total': 0};
-      return {'id': 'c1', 'title': 'My case', 'documents': []};
+      return {
+        'id': 'c1',
+        'title': 'My case',
+        'where': '수원시',
+        'ukJurisdiction': 'Scotland',
+        'documents': [],
+      };
     });
     await tester.pumpWidget(
       MaterialApp(
@@ -251,6 +259,7 @@ void main() {
           caseId: 'c1',
           korean: false,
           onOpen: () {},
+          ukRegion: false,
         ),
       ),
     );
@@ -260,6 +269,8 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     expect(find.text('Reviewed story'), findsOneWidget);
+    expect(find.text('Where: 수원시'), findsOneWidget);
+    expect(find.textContaining('Scotland'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
   for (final status in ['RUNNING', 'FAILED']) {
@@ -278,6 +289,7 @@ void main() {
             caseId: 'c1',
             korean: false,
             onOpen: () {},
+            ukRegion: false,
           ),
         ),
       );

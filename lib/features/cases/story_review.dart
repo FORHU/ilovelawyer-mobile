@@ -9,6 +9,7 @@ class StoryReview extends StatefulWidget {
     required this.repo,
     required this.caseId,
     required this.korean,
+    required this.ukRegion,
     required this.onOpen,
     this.onRequestLawyer,
     this.onQuestions,
@@ -17,6 +18,7 @@ class StoryReview extends StatefulWidget {
   final CaseRepository repo;
   final String caseId;
   final bool korean;
+  final bool ukRegion;
   final VoidCallback onOpen;
   final VoidCallback? onRequestLawyer, onEvidence;
   final Future<void> Function()? onQuestions;
@@ -171,15 +173,20 @@ class _StoryReviewState extends State<StoryReview> {
         .join(' · ');
     final town = fields['incidentTown'] as Map?;
     final saved = record;
-    final region = saved?.ukJurisdiction ?? town?['ukJurisdiction'] as String?;
+    final region = widget.ukRegion
+        ? (saved?.ukJurisdiction ?? (town?['ukJurisdiction'] as String?))
+        : null;
     final compatibleTown =
+        !widget.ukRegion ||
         saved?.ukJurisdiction == null ||
         saved?.ukJurisdiction == town?['ukJurisdiction'];
-    final place =
-        saved?.outsideUk == true || saved?.location.trim().isNotEmpty == true
+    final savedTown = saved?.location.trim() ?? '';
+    final place = widget.ukRegion && saved?.outsideUk == true
         ? saved!.placeLabel(korean: widget.korean)
         : [
-            if (compatibleTown && town?['text'] is String)
+            if (savedTown.isNotEmpty)
+              savedTown
+            else if (compatibleTown && town?['text'] is String)
               town!['text'] as String,
             ?region,
           ].join(', ');
