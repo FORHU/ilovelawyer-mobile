@@ -30,13 +30,7 @@ class ApiClient {
   final http.Client _transport;
   static const tenants = {'KR', 'UK', 'PH'};
 
-  Future<dynamic> send(
-    String method,
-    String path, {
-    required String tenant,
-    String? accessToken,
-    Object? body,
-  }) async {
+  Uri _uri(String path, String tenant) {
     if (!tenants.contains(tenant)) {
       throw const ApiException(400, 'Choose a supported market.');
     }
@@ -75,7 +69,49 @@ class ApiClient {
         )) {
       throw const ApiException(400, 'Invalid API path.');
     }
-    final uri = base.resolve('/api$path');
+    return base.resolve('/api$path');
+  }
+
+  Map<String, String> _headers(String tenant, String? token) => {
+    'X-Client-App': 'user',
+    'X-Client-Tenant': tenant,
+    if (token != null) 'Authorization': 'Bearer $token',
+  };
+
+  Future<http.StreamedResponse> sendStream(
+    String path, {
+    required String tenant,
+    required String accessToken,
+    required Future<void> abort,
+  }) async {
+    final request =
+        http.AbortableRequest('GET', _uri(path, tenant), abortTrigger: abort)
+          ..followRedirects = false
+          ..headers.addAll(_headers(tenant, accessToken));
+    final response = await _transport
+        .send(request)
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      await response.stream.listen(null).cancel();
+      throw ApiException(response.statusCode, switch (response.statusCode) {
+        403 || 404 => 'This file is unavailable.',
+        416 => 'The file could not be read. Refresh and try again.',
+        503 => 'File storage is temporarily unavailable. Try again.',
+        _ => 'Could not open this file. Try again.',
+      });
+    }
+    return response;
+  }
+
+  Future<dynamic> send(
+    String method,
+    String path, {
+    required String tenant,
+    String? accessToken,
+    Object? body,
+    String? idempotencyKey,
+  }) async {
+    final uri = _uri(path, tenant);
     final http.BaseRequest request;
     if (body is DictationUpload) {
       request = http.MultipartRequest(method, uri)
@@ -98,9 +134,8 @@ class ApiClient {
     request.followRedirects = false;
     request.headers.addAll({
       'Accept': 'application/json',
-      'X-Client-App': 'user',
-      'X-Client-Tenant': tenant,
-      if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+      ..._headers(tenant, accessToken),
+      'Idempotency-Key': ?idempotencyKey,
     });
     late http.Response response;
     try {

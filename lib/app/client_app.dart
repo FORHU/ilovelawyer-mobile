@@ -1,3 +1,4 @@
+import '../features/lawyers/evidence.dart';
 import '../features/cases/voice_consent.dart';
 import '../features/cases/case_followup.dart';
 import '../features/lawyers/lawyers.dart';
@@ -31,6 +32,7 @@ class ClientApp extends StatefulWidget {
 
 class _ClientAppState extends State<ClientApp> {
   late final SessionController session;
+  late final EvidenceRepository evidence;
   late final GoRouter router;
   late final CaseRepository cases;
   late final DocumentsRepository documents;
@@ -176,6 +178,7 @@ class _ClientAppState extends State<ClientApp> {
     session = widget.session ?? SessionController.production();
     nativePreferences.restore();
     session.addListener(checkAccount);
+    evidence = EvidenceRepository(session);
     cases = CaseRepository(session.request);
     documents = DocumentsRepository(
       request: session.request,
@@ -534,6 +537,7 @@ class _ClientAppState extends State<ClientApp> {
     clearIntake();
     session.removeListener(checkAccount);
     router.dispose();
+    evidence.dispose();
     cases.dispose();
     if (widget.session == null) session.dispose();
     super.dispose();
@@ -542,20 +546,23 @@ class _ClientAppState extends State<ClientApp> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([session, nativePreferences]),
-    builder: (_, _) => MaterialApp.router(
-      locale: session.signedIn
-          ? (session.tenantCode == 'KR'
-                ? nativePreferences.koreanLocale
-                : const Locale('en'))
-          : null,
-      title: 'iLoveLawyer',
-      debugShowCheckedModeBanner: false,
-      theme: brandTheme(),
-      themeMode: nativePreferences.mode,
-      darkTheme: brandTheme(brightness: Brightness.dark),
-      routerConfig: router,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
+    builder: (_, _) => EvidenceScope(
+      repository: evidence,
+      child: MaterialApp.router(
+        locale: session.signedIn
+            ? (session.tenantCode == 'KR'
+                  ? nativePreferences.koreanLocale
+                  : const Locale('en'))
+            : null,
+        title: 'iLoveLawyer',
+        debugShowCheckedModeBanner: false,
+        theme: brandTheme(),
+        themeMode: nativePreferences.mode,
+        darkTheme: brandTheme(brightness: Brightness.dark),
+        routerConfig: router,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+      ),
     ),
   );
 }
