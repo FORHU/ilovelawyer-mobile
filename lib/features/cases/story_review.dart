@@ -18,7 +18,8 @@ class StoryReview extends StatefulWidget {
   final String caseId;
   final bool korean;
   final VoidCallback onOpen;
-  final VoidCallback? onRequestLawyer, onQuestions, onEvidence;
+  final VoidCallback? onRequestLawyer, onEvidence;
+  final Future<void> Function()? onQuestions;
   @override
   State<StoryReview> createState() => _StoryReviewState();
 }
@@ -37,13 +38,21 @@ class _StoryReviewState extends State<StoryReview> {
   int? documents, events, questions;
   int answeredOrSkipped = 0;
   String? summary, error;
-  List<String> lines = [], facts = [];
+  List<String> lines = [];
+  Json intake = {}, questionState = {};
+  ClientCase? record;
+  bool awaitingStoryCorrection = false;
   String get path => '/client/cases/${Uri.encodeComponent(widget.caseId)}';
   String t(String en, String ko) => widget.korean ? ko : en;
   bool current(int run) => mounted && run == generation;
   bool get failed => documentError || intakeError || questionError;
   bool get complete =>
       ready && documents != null && events != null && questions != null;
+  // A stale narrative can still describe a fact that was just corrected in Questions.
+  bool get showNarrative =>
+      intake['status'] == 'READY' ||
+      (questions != null &&
+          (questionState['correctedDetails'] as Map? ?? const {}).isEmpty);
 
   @override
   void initState() {
@@ -68,36 +77,25 @@ class _StoryReviewState extends State<StoryReview> {
     answeredOrSkipped = 0;
     summary = error = null;
     lines = [];
-    facts = [];
+    intake = {};
+    questionState = {};
+    record = null;
     deadline = Timer(const Duration(seconds: 45), () {
       if (current(run)) setState(() => timedOut = true);
     });
-    unawaited(readFacts(run));
     unawaited(readDocuments(run));
     unawaited(readIntake(run));
   }
 
-  Future<void> readFacts(int run) async {
-    try {
-      final response = await widget.repo.request(
-        'POST',
-        '$path/story/facts',
-        body: {},
-      );
-      final values = [
-        for (final f in (response['facts'] as List).whereType<Map>())
-          if (f['value'] is String) '${f['label']}: ${f['value']}',
-      ];
-      if (current(run)) setState(() => facts = values);
-    } catch (_) {
-      /* Facts are optional while the intake runs. */
-    }
-  }
-
   Future<void> readDocuments(int run) async {
     try {
-      final record = await widget.repo.get(widget.caseId);
-      if (current(run)) setState(() => documents = record.documentCount);
+      final saved = await widget.repo.get(widget.caseId);
+      if (current(run)) {
+        setState(() {
+          record = saved;
+          documents = saved.documentCount;
+        });
+      }
     } catch (_) {
       if (current(run)) setState(() => documentError = true);
     }
@@ -111,12 +109,15 @@ class _StoryReviewState extends State<StoryReview> {
         poll = Timer(const Duration(seconds: 2), () => readIntake(run));
         return;
       }
-      if (data['status'] != 'READY' && data['status'] != 'STALE') {
+      if (data['status'] != 'READY' &&
+          (data['status'] != 'STALE' || awaitingStoryCorrection)) {
         setState(() => intakeError = true);
         return;
       }
       setState(() {
         ready = true;
+        awaitingStoryCorrection = false;
+        intake = data as Json;
         summary = data['summary'] as String?;
         lines = [
           for (final line
@@ -133,12 +134,14 @@ class _StoryReviewState extends State<StoryReview> {
       );
       if (current(run)) {
         setState(() {
+          questionState = questionSet as Json;
           questions = questionSet['total'] as int;
           answeredOrSkipped = questionSet['status'] == 'DONE'
               ? questions!
               : (questionSet['answered'] as int? ?? 0) +
                     (questionSet['skipped'] as int? ?? 0);
         });
+        widget.repo.refresh();
       }
     } catch (_) {
       if (current(run)) {
@@ -151,6 +154,86 @@ class _StoryReviewState extends State<StoryReview> {
         });
       }
     }
+  }
+
+  Future<void> openQuestions() async {
+    await widget.onQuestions!();
+    if (mounted) setState(begin);
+  }
+
+  List<String> reviewFacts() {
+    final fields = intake['formFields'] as Map? ?? const {};
+    String values(dynamic rows, String key) => (rows as List? ?? const [])
+        .whereType<Map>()
+        .map((row) => row[key])
+        .whereType<String>()
+        .where((text) => text.trim().isNotEmpty)
+        .join(' · ');
+    final town = fields['incidentTown'] as Map?;
+    final saved = record;
+    final region = saved?.ukJurisdiction ?? town?['ukJurisdiction'] as String?;
+    final compatibleTown =
+        saved?.ukJurisdiction == null ||
+        saved?.ukJurisdiction == town?['ukJurisdiction'];
+    final place =
+        saved?.outsideUk == true || saved?.location.trim().isNotEmpty == true
+        ? saved!.placeLabel(korean: widget.korean)
+        : [
+            if (compatibleTown && town?['text'] is String)
+              town!['text'] as String,
+            ?region,
+          ].join(', ');
+    final details = <String, String>{
+      'otherSide': values(fields['opponents'], 'name'),
+      'relationship': values(fields['relationship'], 'text'),
+      'terms': values(fields['roleAndTerms'], 'text'),
+      'reasonGiven': values(fields['reasonGiven'], 'text'),
+      'place': place.isNotEmpty ? place : fields['venue'] as String? ?? '',
+      'witnesses': values(fields['witnesses'], 'name'),
+      'goal': values(fields['clientGoals'], 'text'),
+    };
+    final answered = <String, List<String>>{};
+    for (final turn
+        in (questionState['history'] as List? ?? const []).whereType<Map>()) {
+      final value = turn['value'];
+      final id = turn['id'];
+      if (turn['skipped'] != true &&
+          id is String &&
+          value is String &&
+          value.trim().isNotEmpty) {
+        (answered[id.split('.').first] ??= []).add(value.trim());
+      }
+    }
+    for (final entry in answered.entries) {
+      details[entry.key] = entry.value.join(' · ');
+    }
+    final edits = questionState['correctedDetails'] as Map? ?? const {};
+    for (final entry in edits.entries) {
+      if (entry.key is String && entry.value is String) {
+        details[entry.key] = entry.value;
+      }
+    }
+    final labels = {
+      'otherSide': t('The other side', '상대방'),
+      'relationship': t('Relationship', '관계'),
+      'terms': t('Role and terms', '역할과 조건'),
+      'reasonGiven': t('Reason given', '상대방이 밝힌 이유'),
+      'status': t('Where things stand', '현재 상황'),
+      'place': t('Where', '장소'),
+      'witnesses': t('Witnesses', '목격자'),
+      'goal': t('What you want', '원하는 결과'),
+    };
+    return [
+      for (final entry in labels.entries)
+        if (details[entry.key]?.isNotEmpty == true)
+          '${entry.value}: ${details[entry.key]}',
+      if (showNarrative)
+        for (final fact
+            in (intake['facts'] as List? ?? const []).whereType<Map>())
+          if (fact['text'] is String &&
+              (fact['text'] as String).trim().isNotEmpty)
+            fact['text'] as String,
+    ];
   }
 
   Future<void> sendCorrection() async {
@@ -166,6 +249,7 @@ class _StoryReviewState extends State<StoryReview> {
       correction.clear();
       setState(() {
         editing = false;
+        awaitingStoryCorrection = true;
         begin();
       });
     } catch (_) {
@@ -200,6 +284,7 @@ class _StoryReviewState extends State<StoryReview> {
     final ask = widget.onQuestions != null && remaining > 0;
     final proof = ready && !ask && widget.onEvidence != null;
     final open = !ask && !proof;
+    final facts = questions == null ? const <String>[] : reviewFacts();
     Widget detail(IconData icon, String label) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -238,7 +323,7 @@ class _StoryReviewState extends State<StoryReview> {
                 onPressed: saving
                     ? null
                     : ask
-                    ? widget.onQuestions
+                    ? openQuestions
                     : proof
                     ? widget.onEvidence
                     : widget.onOpen,
@@ -288,9 +373,9 @@ class _StoryReviewState extends State<StoryReview> {
                       style: text.titleMedium,
                     ),
                     const SizedBox(height: 8),
-                    if (summary?.isNotEmpty == true)
+                    if (showNarrative && summary?.isNotEmpty == true)
                       Text(summary!, style: text.bodyLarge)
-                    else
+                    else if (showNarrative)
                       for (final line in lines)
                         Text(line, style: text.bodyLarge),
                     if (facts.isNotEmpty)

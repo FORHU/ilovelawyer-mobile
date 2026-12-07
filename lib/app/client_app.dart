@@ -488,6 +488,9 @@ class _ClientAppState extends State<ClientApp> {
                 GoRoute(
                   path: 'questions',
                   builder: (_, s) => CaseQuestions(
+                    onCaseChanged: () {
+                      if (mounted) cases.refresh();
+                    },
                     confirmRecording: (ctx) =>
                         confirmStoryConsent(ctx, session, recording: true),
                     onReviewConsent: (context) =>

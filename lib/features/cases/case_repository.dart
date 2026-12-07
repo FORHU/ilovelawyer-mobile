@@ -16,15 +16,26 @@ class ClientCase {
     this.areas = const [],
     this.progress,
     this.ukJurisdiction,
+    this.outsideUk = false,
   });
   final CaseProgress? progress;
 
   /// The part of the UK a UK case is in; null when not known (or not a UK case).
   final String? ukJurisdiction;
+  final bool outsideUk;
   final DateTime? updatedAt;
   final int? credits, documentCount;
   final List<String> areas;
   final String id, title, notes, location;
+
+  String placeLabel({required bool korean}) {
+    if (outsideUk) return korean ? '영국 외 지역' : 'Outside the UK';
+    return {
+      location.trim(),
+      ukJurisdiction?.trim() ?? '',
+    }.where((part) => part.isNotEmpty).join(', ');
+  }
+
   factory ClientCase.from(Json json) => ClientCase(
     json['id'] as String,
     json['title'] as String,
@@ -39,6 +50,7 @@ class ClientCase {
         .whereType<String>()
         .toList(),
     ukJurisdiction: json['ukJurisdiction'] as String?,
+    outsideUk: json['outsideUk'] == true,
     progress: json['progress'] is Map
         ? CaseProgress.from((json['progress'] as Map).cast<String, dynamic>())
         : null,

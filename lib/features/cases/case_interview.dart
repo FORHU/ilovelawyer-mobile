@@ -18,13 +18,12 @@ class CaseInterview extends StatefulWidget {
     required this.tenant,
     this.createRecorder = createMicrophoneRecorder,
     this.onReviewConsent,
-    this.place,
+    this.placeKnown = false,
   });
   final String id, tenant;
 
-  /// Where the case is, as far as the AI's "where is this?" question goes: the part of the UK on a
-  /// UK case, the town or province elsewhere. Empty or null while not known.
-  final String? place;
+  /// Whether the case already answers the interview's jurisdiction or province question.
+  final bool placeKnown;
   final CaseRepository repo;
   final VoiceRecorder Function() createRecorder;
 
@@ -40,7 +39,7 @@ class _CaseInterviewState extends State<CaseInterview>
     with WidgetsBindingObserver {
   final text = TextEditingController();
   _Mic mic = _Mic.idle;
-  late bool placeKnown = widget.place?.trim().isNotEmpty == true;
+  late bool placeKnown = widget.placeKnown;
   VoiceRecorder? recorder;
   Timer? clock;
   int seconds = 0;
@@ -53,6 +52,15 @@ class _CaseInterviewState extends State<CaseInterview>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (widget.tenant != 'PH') load();
+  }
+
+  @override
+  void didUpdateWidget(CaseInterview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.placeKnown != widget.placeKnown ||
+        oldWidget.id != widget.id) {
+      placeKnown = widget.placeKnown;
+    }
   }
 
   @override
@@ -548,8 +556,8 @@ class _CaseInterviewState extends State<CaseInterview>
         .whereType<String>()
         .where((o) => o.trim().isNotEmpty)
         .toList();
-    final places = placeKnown ? null : placeQuestion(widget.tenant, options);
-    if (places != null) {
+    final places = placeQuestion(widget.tenant, options);
+    if (places != null && !placeKnown) {
       // The picker covers this question; its plain chips would only send the words, unsaved.
       return [
         PlacePicker(tenant: widget.tenant, options: places, onPick: pickPlace),
@@ -563,7 +571,7 @@ class _CaseInterviewState extends State<CaseInterview>
             request: widget.repo.request,
           )
         : null;
-    if (options.isEmpty) return [?offer];
+    if (options.isEmpty || places != null) return [?offer];
     final b = Brand.of(context);
     return [
       ?offer,

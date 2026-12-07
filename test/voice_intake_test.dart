@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ilovelawyer_mobile/features/cases/case_followup.dart';
 import 'package:ilovelawyer_mobile/features/cases/case_repository.dart';
 import 'package:ilovelawyer_mobile/features/cases/create_case.dart';
 import 'package:ilovelawyer_mobile/features/cases/voice_intake.dart';
@@ -112,6 +113,75 @@ Future<void> waitFor(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  testWidgets(
+    'a dictated correction is acknowledged while the current question stays open',
+    (tester) async {
+      const words = 'I am the tenant, not the landlord.';
+      const question = {
+        'id': 'place',
+        'question': 'Where did this happen?',
+        'chips': [],
+      };
+      final open = {
+        'current': question,
+        'total': 1,
+        'answered': 0,
+        'skipped': 0,
+      };
+      final recorder = _Recorder();
+      final answers = <Object?>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CaseQuestions(
+            caseId: 'voice',
+            tenant: 'UK',
+            openClient: (_) async => true,
+            createVoiceRecorder: () => recorder,
+            request: (method, path, {body}) async {
+              if (path.endsWith('/questions')) return open;
+              if (path == '/client/dictations') return {'id': 'job'};
+              if (path == '/client/dictations/job') {
+                return {'status': 'COMPLETED', 'text': words};
+              }
+              expect(path, '/client/cases/voice/questions/answer');
+              answers.add(body);
+              return {
+                ...open,
+                'history': [
+                  {
+                    ...question,
+                    'answer': words,
+                    'value': null,
+                    'reply': 'You are listed as the tenant.',
+                  },
+                ],
+              };
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, find.byTooltip('Dictate answer'));
+      await waitFor(tester, key('voice-stop'));
+      await tap(tester, key('voice-stop'));
+      await waitFor(tester, key('voice-text'));
+      await tap(tester, key('voice-continue'));
+      await tap(tester, find.byTooltip('Send answer'));
+      expect(answers, [
+        {'questionId': 'place', 'via': 'voice', 'text': words},
+      ]);
+      expect(find.text('You are listed as the tenant.'), findsOneWidget);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0,
+      );
+    },
+  );
+
   test(
     'PCM meter handles silence, speech-level input, clipping and split samples',
     () {

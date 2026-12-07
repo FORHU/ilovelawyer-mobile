@@ -72,9 +72,13 @@ void main() {
         }
         final story = find.byKey(const Key('story-text'));
         await waitFor(() => story.evaluate().isNotEmpty, 'story editor');
+        final ukCorrection =
+            market == 'UK' && const bool.fromEnvironment('QA_CORRECTION');
         await tester.enterText(
           story,
-          'My landlord kept the fictional deposit after the tenancy ended. QA $market ${DateTime.now().millisecondsSinceEpoch}.',
+          ukCorrection
+              ? 'I am Alex Morgan, the tenant. My landlord Jordan Bell kept my deposit on the flat I rented in Leeds. I want it back.'
+              : 'My landlord kept the fictional deposit after the tenancy ended. QA $market ${DateTime.now().millisecondsSinceEpoch}.',
         );
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tap(find.byKey(const Key('story-send')));
@@ -175,7 +179,9 @@ void main() {
           final edit = find.byKey(const Key('story-correction'));
           await tester.enterText(
             edit,
-            'Correction: the fictional deposit was returned in March.',
+            ukCorrection
+                ? 'I handed over the keys on 4 May.'
+                : 'Correction: the fictional deposit was returned in March.',
           );
           await tester.testTextInput.receiveAction(TextInputAction.done);
           final submit = find.byWidgetPredicate(
@@ -190,6 +196,49 @@ void main() {
             seconds: 75,
           );
           expect((await ids()).difference(before), newIds);
+        }
+        if (ukCorrection) {
+          await tap(find.text('Start questions'));
+          final editor = find.descendant(
+            of: find.byType(CaseQuestions),
+            matching: find.byType(TextField),
+          );
+          await waitFor(
+            () => editor.evaluate().isNotEmpty,
+            'follow-up questions ready',
+            seconds: 75,
+          );
+          final base = '/client/cases/${newIds.single}';
+          final saved = await session.request('GET', base);
+          expect(saved['where'], 'Leeds');
+          expect(saved['ukJurisdiction'], 'England and Wales');
+          final before = await session.request('GET', '$base/questions');
+          expect(before['current']['detail'], isNot('place'));
+          const correction =
+              'I gave you the wrong name for my landlord. My landlord is Jamie Ellis, not Jordan Bell.';
+          await tester.enterText(editor, correction);
+          await tap(find.byTooltip('Send answer'));
+          await waitFor(
+            () => find.widgetWithText(Chip, correction).evaluate().isNotEmpty,
+            'correction saved',
+            seconds: 75,
+          );
+          final after = await session.request('GET', '$base/questions');
+          expect(
+            after['correctedDetails']['otherSide'],
+            contains('Jamie Ellis'),
+          );
+          expect(after['current']['id'], before['current']['id']);
+          expect(after['answered'], before['answered']);
+          final reply = (after['history'] as List).last['reply'] as String;
+          expect(reply.trim(), isNotEmpty);
+          expect(find.text(reply), findsOneWidget);
+          router.pop();
+          await waitFor(
+            () => find.textContaining('Jamie Ellis').evaluate().isNotEmpty,
+            'Story Review shows corrected landlord',
+            seconds: 75,
+          );
         }
         if (market == 'KR' &&
             const String.fromEnvironment('QA_RECIPIENT') != '') {

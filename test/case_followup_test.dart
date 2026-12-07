@@ -6,6 +6,120 @@ import 'package:ilovelawyer_mobile/features/cases/case_repository.dart';
 import 'package:ilovelawyer_mobile/core/network/api_client.dart';
 
 void main() {
+  testWidgets('corrections and clarifications survive reopening Questions', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(430, 1400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    const place = {
+      'id': 'place',
+      'question': 'Where did this happen?',
+      'chips': [],
+    };
+    const goal = {
+      'id': 'goal',
+      'question': 'What do you want to happen?',
+      'chips': [],
+    };
+    const correction = 'I am Noor, the tenant.';
+    const vague = 'One of the amounts is wrong.';
+    const combined = 'They kept £920, and the flat was in York.';
+    const clarify = 'Which amount should I change?';
+    final history = <Json>[
+      {
+        'id': 'relationship',
+        'question': 'Who rented the flat?',
+        'answer': 'I did.',
+        'skipped': false,
+      },
+    ];
+    var current = place;
+    var answered = 1;
+    Future<dynamic> api(String method, String path, {Object? body}) async {
+      if (path.endsWith('/answer')) {
+        final input = body as Json;
+        expect(input['questionId'], 'place');
+        expect(input['via'], 'typed');
+        final text = input['text'] as String;
+        history.add({
+          ...place,
+          'answer': text,
+          'skipped': false,
+          'value': text == combined ? 'York, England and Wales' : null,
+          'reply': switch (text) {
+            correction => 'I’ve listed you as the tenant.',
+            vague => clarify,
+            combined => 'I’ve saved York and the corrected deduction.',
+            _ => throw StateError(text),
+          },
+          if (text == vague) 'clarification': true,
+        });
+        if (text == combined) {
+          current = goal;
+          answered++;
+        }
+      }
+      return {
+        'current': current,
+        'status': 'OPEN',
+        'history': [...history],
+        'answered': answered,
+        'skipped': 0,
+        'total': 3,
+      };
+    }
+
+    final app = MaterialApp(
+      home: CaseQuestions(
+        caseId: 'noor',
+        tenant: 'UK',
+        request: api,
+        openClient: (_) async => true,
+      ),
+    );
+    await t.pumpWidget(app);
+    await t.pumpAndSettle();
+    Future<void> send(String text) async {
+      await t.enterText(find.byType(TextField), text);
+      await t.tap(find.byTooltip('Send answer'));
+      await t.pumpAndSettle();
+    }
+
+    double? progress() => t
+        .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+        .value;
+    await send(correction);
+    expect(find.text('I’ve listed you as the tenant.'), findsOneWidget);
+    expect(
+      find.text('Where did this happen?'),
+      findsNWidgets(2),
+    ); // Original and resumed question.
+    expect(progress(), 1 / 3);
+    await send(vague);
+    expect(find.text(clarify), findsOneWidget);
+    expect(find.text('Where did this happen?'), findsNWidgets(2));
+    expect(progress(), 1 / 3);
+    await send(combined);
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(app);
+    await t.pumpAndSettle();
+    expect(
+      find.text('I did.'),
+      findsOneWidget,
+    ); // Legacy history without turn metadata.
+    expect(find.text(combined), findsOneWidget);
+    expect(find.text(clarify), findsOneWidget);
+    expect(
+      find.text('I’ve saved York and the corrected deduction.'),
+      findsOneWidget,
+    );
+    expect(find.text('Where did this happen?'), findsNWidgets(2));
+    expect(find.text('What do you want to happen?'), findsOneWidget);
+    expect(progress(), 2 / 3);
+  });
+
   testWidgets(
     'manual proof stays usable while suggestions load, fail and retry',
     (tester) async {

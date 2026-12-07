@@ -318,6 +318,7 @@ class _CaseFolder extends StatelessWidget {
   Widget build(BuildContext context) {
     final b = Brand.of(context);
     final progress = item.progress;
+    final place = item.placeLabel(korean: korean(context));
     final updated = item.updatedAt == null
         ? null
         : caseDate(context, item.updatedAt!);
@@ -342,7 +343,7 @@ class _CaseFolder extends StatelessWidget {
           item.title,
           contextLabel: [
             ...item.areas,
-            if (item.location.isNotEmpty) item.location,
+            if (place.isNotEmpty) place,
           ].join(' · '),
           detail: status,
           status: archived ? b.muted : b.success,
@@ -767,6 +768,7 @@ class CaseDetails extends StatelessWidget {
         load: () => repo.get(id),
         render: (c) {
           final ko = korean(context);
+          final place = c.placeLabel(korean: ko);
           final b = Brand.of(context);
           final path = '/cases/${Uri.encodeComponent(id)}';
           return Column(
@@ -822,7 +824,7 @@ class CaseDetails extends StatelessWidget {
                   c.title,
                   contextLabel: [
                     ...c.areas,
-                    if (c.location.isNotEmpty) c.location,
+                    if (place.isNotEmpty) place,
                   ].join(' · '),
                   status: c.updatedAt == null ? null : b.success,
                   detail: c.updatedAt == null
@@ -848,7 +850,7 @@ class CaseDetails extends StatelessWidget {
                       total: total,
                       title: ko
                           ? '사건을 완성하려면 질문 $count개가 남았습니다.'
-                          : '$count questions left to finish your case.',
+                          : '$count ${count == 1 ? 'question' : 'questions'} left to finish your case.',
                       onTap: () => context.push('$path/questions'),
                     );
                   },
@@ -891,7 +893,10 @@ class CaseDetails extends StatelessWidget {
                         tenant: tenant,
                         repo: repo,
                         onReviewConsent: onReviewConsent,
-                        place: tenant == 'UK' ? c.ukJurisdiction : c.location,
+                        placeKnown: tenant == 'UK'
+                            ? c.outsideUk ||
+                                  (c.ukJurisdiction?.isNotEmpty ?? false)
+                            : c.location.trim().isNotEmpty,
                       )
                     : ListView(
                         padding: const EdgeInsets.fromLTRB(22, 26, 22, 32),

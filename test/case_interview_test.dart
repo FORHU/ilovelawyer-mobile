@@ -52,7 +52,7 @@ Future<List<String>> pumpInterview(
           id: 'c1',
           repo: repo,
           tenant: tenant,
-          place: place,
+          placeKnown: place?.isNotEmpty == true,
           createRecorder: _Recorder.new,
         ),
       ),
@@ -248,6 +248,32 @@ void main() {
     testWidgets('no picker once the case knows where it is', (tester) async {
       await pumpInterview(tester, () => asked, place: '서울 강남구');
       expect(find.text('Which city or province is this in?'), findsNothing);
+      expect(find.widgetWithText(ActionChip, '경기도'), findsNothing);
+    });
+
+    testWidgets('a refreshed UK case retires old region suggestions', (
+      tester,
+    ) async {
+      final messages = [
+        {
+          'id': 'uk',
+          'role': 'ai',
+          'text': 'Where did this happen?',
+          'suggestions': ukParts,
+        },
+      ];
+      await pumpInterview(tester, () => messages, tenant: 'UK');
+      expect(find.byType(PlacePicker), findsOneWidget);
+      await pumpInterview(
+        tester,
+        () => messages,
+        tenant: 'UK',
+        place: 'England and Wales',
+      );
+      expect(find.byType(PlacePicker), findsNothing);
+      expect(find.widgetWithText(ActionChip, 'Scotland'), findsNothing);
+      await pumpInterview(tester, () => messages, tenant: 'UK');
+      expect(find.byType(PlacePicker), findsOneWidget);
     });
   });
 
