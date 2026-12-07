@@ -87,6 +87,7 @@ void main() {
               'shareId': 's',
               'revisionId': 'a' * 64,
               'filename': '증거-evidence-fixture.txt',
+              'contentType': 'text/plain',
               'availability': 'available',
               'actions': ['open', 'download'],
               'sizeBytes': bytes.length,

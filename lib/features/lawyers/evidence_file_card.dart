@@ -165,8 +165,8 @@ class _EvidenceFileCardState extends State<EvidenceFileCard> {
             ? t('File saved.', '파일을 저장했습니다.')
             : t('Save canceled.', '저장을 취소했습니다.');
       } else {
-        final ext = name.split('.').last.toLowerCase();
-        if (ext == 'txt' && file.size! <= 1024 * 1024) {
+        final mime = file.contentType?.split(';').first.trim().toLowerCase();
+        if (mime == 'text/plain' && file.size! <= 1024 * 1024) {
           final text = utf8.decode(
             await local.readAsBytes(),
             allowMalformed: true,
@@ -175,7 +175,14 @@ class _EvidenceFileCardState extends State<EvidenceFileCard> {
           previewText = text;
           return;
         }
-        if ({'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'}.contains(ext)) {
+        if (const {
+          'image/jpeg',
+          'image/png',
+          'image/gif',
+          'image/webp',
+          'image/heic',
+          'image/heif',
+        }.contains(mime)) {
           previewImage = ResizeImage.resizeIfNeeded(
             2400,
             null,
@@ -185,23 +192,19 @@ class _EvidenceFileCardState extends State<EvidenceFileCard> {
           directory = null;
           return;
         }
-        if (!{
-          'pdf',
-          'txt',
-          'doc',
-          'docx',
-          'mp3',
-          'mp4',
-          'm4a',
-          'wav',
-        }.contains(ext)) {
+        final externalType = switch (mime) {
+          'application/pdf' when name.toLowerCase().endsWith('.pdf') => mime,
+          'text/plain' when name.toLowerCase().endsWith('.txt') => mime,
+          _ => null,
+        };
+        if (externalType == null) {
           throw ApiException(
             415,
             t('Preview is unavailable for this format.', '이 형식은 미리 볼 수 없습니다.'),
           );
         }
         retained = directory;
-        final result = await OpenFilex.open(local.path);
+        final result = await OpenFilex.open(local.path, type: externalType);
         check();
         if (result.type != ResultType.done) {
           throw ApiException(
