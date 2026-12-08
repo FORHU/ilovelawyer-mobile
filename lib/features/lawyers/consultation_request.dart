@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import '../cases/case_repository.dart';
 import '../../core/network/api_client.dart';
 import '../cases/client_shell.dart';
+import '../documents/documents_repository.dart';
+import '../documents/original_preview.dart';
 
 class ConsultationRequestPage extends StatefulWidget {
   const ConsultationRequestPage({
@@ -17,11 +19,13 @@ class ConsultationRequestPage extends StatefulWidget {
     this.lawyer,
     this.caseId,
     this.requestId,
+    this.documents,
   });
   final CaseRequest request;
   final String tenant;
   final Json? lawyer;
   final String? caseId, requestId;
+  final DocumentsRepository? documents;
   @override
   State<ConsultationRequestPage> createState() => _ConsultationRequestState();
 }
@@ -87,6 +91,36 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
   List<Json> cases = [], messages = [];
   Json? consent, eligibility, detail, profile, preview;
   final sharedFiles = <String>{};
+  bool openingOriginal = false;
+
+  Future<void> previewFile(
+    DocumentsRepository repo,
+    String caseId,
+    Json file,
+  ) async {
+    if (openingOriginal || busy) return;
+    setState(() => openingOriginal = true);
+    try {
+      await showCaseOriginal(
+        context,
+        repo,
+        caseId,
+        file['id'] as String,
+        file['name'] as String,
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(t('Could not open this file.', '이 파일을 열 수 없습니다.')),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => openingOriginal = false);
+    }
+  }
+
   bool shareConversation = false;
   bool get selective => widget.tenant == 'UK' || widget.tenant == 'KR';
   List<String> get conflictNames => names.text
@@ -429,6 +463,13 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
     final status = detail?['status'];
     final repo = EvidenceScope.of(context);
     final access = EvidenceAccess(evidenceSharing, detail);
+    final files =
+        (preview?['documents'] as List?)?.cast<Json>() ?? const <Json>[];
+    final fileIds = files.map((file) => file['id'] as String).toSet();
+    final selectedCount = fileIds.intersection(sharedFiles).length;
+    final allSelected = fileIds.isNotEmpty && selectedCount == fileIds.length;
+    final documentRepository = widget.documents;
+    final caseId = selected;
     return Scaffold(
       appBar: AppBar(),
       body: ListView(
@@ -542,28 +583,62 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
                   t('Files · Available after approval', '파일 · 승인 후 열람'),
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
-                if ((preview!['documents'] as List).isEmpty)
+                if (files.isEmpty)
                   Text(
                     t(
                       'There are no eligible files in this case.',
                       '공유할 수 있는 사건 파일이 없습니다.',
                     ),
                   ),
-                for (final doc in (preview!['documents'] as List).cast<Json>())
+                if (files.isNotEmpty)
                   CheckboxListTile(
-                    key: ValueKey('share-file-${doc['id']}'),
+                    key: const Key('select-all-files'),
                     contentPadding: EdgeInsets.zero,
-                    title: Text(doc['name'] as String),
-                    value: sharedFiles.contains(doc['id']),
+                    title: Text(t('Select all files', '파일 모두 선택')),
+                    tristate: true,
+                    value: allSelected
+                        ? true
+                        : (selectedCount > 0 ? null : false),
                     onChanged: busy
                         ? null
-                        : (v) => setState(() {
-                            if (v == true) {
-                              sharedFiles.add(doc['id'] as String);
-                            } else {
-                              sharedFiles.remove(doc['id']);
-                            }
+                        : (_) => setState(() {
+                            sharedFiles.clear();
+                            if (!allSelected) sharedFiles.addAll(fileIds);
                           }),
+                  ),
+                for (final doc in files)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: CheckboxListTile(
+                          key: ValueKey('share-file-${doc['id']}'),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(doc['name'] as String),
+                          value: sharedFiles.contains(doc['id']),
+                          onChanged: busy
+                              ? null
+                              : (v) => setState(() {
+                                  if (v == true) {
+                                    sharedFiles.add(doc['id'] as String);
+                                  } else {
+                                    sharedFiles.remove(doc['id']);
+                                  }
+                                }),
+                        ),
+                      ),
+                      if (documentRepository != null && caseId != null)
+                        TextButton(
+                          key: ValueKey('preview-file-${doc['id']}'),
+                          onPressed: busy || openingOriginal
+                              ? null
+                              : () => previewFile(
+                                  documentRepository,
+                                  caseId,
+                                  doc,
+                                ),
+                          child: Text(t('Preview', '미리보기')),
+                        ),
+                    ],
                   ),
                 CheckboxListTile(
                   key: const Key('share-conversation'),

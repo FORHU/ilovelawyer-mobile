@@ -7,6 +7,7 @@ import '../../core/network/api_client.dart';
 import '../../design_system/theme.dart';
 import '../cases/case_repository.dart';
 import '../cases/client_shell.dart';
+import '../documents/documents_repository.dart';
 
 class LawyersPage extends StatefulWidget {
   const LawyersPage({
@@ -14,10 +15,12 @@ class LawyersPage extends StatefulWidget {
     required this.repo,
     required this.tenant,
     required this.openClient,
+    required this.documents,
     this.lawyerId,
     this.caseId,
   });
   final CaseRepository repo;
+  final DocumentsRepository documents;
   final String tenant;
   final Future<bool> Function(Uri) openClient;
   final String? lawyerId, caseId;
@@ -235,6 +238,7 @@ class _LawyersPageState extends State<LawyersPage> {
           tenant: widget.tenant,
           lawyer: lawyer,
           caseId: widget.caseId ?? activeCaseId,
+          documents: widget.documents,
         ),
       ),
     );

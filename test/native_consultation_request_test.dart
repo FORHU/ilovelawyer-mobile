@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:ilovelawyer_mobile/core/network/api_client.dart';
+import 'package:ilovelawyer_mobile/features/documents/documents_repository.dart';
 import 'package:ilovelawyer_mobile/features/lawyers/consultation_request.dart';
+import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 
 void main() {
   for (final tenant in ['UK', 'KR']) {
@@ -30,9 +34,12 @@ void main() {
               'summaryVersion': 'v$version',
               'documents': [
                 <String, dynamic>{'id': 'a', 'name': 'Deposit.pdf'},
-                <String, dynamic>{'id': 'b', 'name': 'Lease.pdf'},
+                <String, dynamic>{'id': 'b', 'name': 'Lease.txt'},
               ],
             };
+          }
+          if (path == '/client/cases/c/documents/b/url') {
+            return {'url': '/files/test-lease'};
           }
           if (path.contains('/eligibility?')) return {'eligible': true};
           if (path.contains('/consent?')) {
@@ -75,11 +82,21 @@ void main() {
 
         await t.pumpWidget(
           MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
             home: ConsultationRequestPage(
               request: api,
               tenant: tenant,
               caseId: 'c',
               lawyer: {'id': 'l', 'name': 'Kim'},
+              documents: DocumentsRepository(
+                request: api,
+                apiOrigin: Uri.parse('https://api.example.test'),
+                clientWebOrigin: () => Uri.parse('https://client.example.test'),
+                storageClient: () => MockClient((request) async {
+                  expect(request.url.path, '/files/test-lease');
+                  return http.Response('Private lease contents', 200);
+                }),
+              ),
             ),
           ),
         );
@@ -105,6 +122,25 @@ void main() {
         expect(t.widget<CheckboxListTile>(conversation).value, isFalse);
         final file = find.byKey(const ValueKey('share-file-a'));
         expect(t.widget<CheckboxListTile>(file).value, isFalse);
+        final second = find.byKey(const ValueKey('share-file-b'));
+        final selectAll = find.byKey(const Key('select-all-files'));
+        await tap(selectAll);
+        expect(t.widget<CheckboxListTile>(file).value, isTrue);
+        expect(t.widget<CheckboxListTile>(second).value, isTrue);
+        expect(t.widget<CheckboxListTile>(conversation).value, isFalse);
+        await tap(selectAll);
+        expect(t.widget<CheckboxListTile>(file).value, isFalse);
+        expect(t.widget<CheckboxListTile>(second).value, isFalse);
+        await tap(file);
+        expect(t.widget<CheckboxListTile>(selectAll).value, isNull);
+        await tap(find.byKey(const ValueKey('preview-file-b')));
+        expect(find.text('Private lease contents'), findsOneWidget);
+        await t.pageBack();
+        await t.pumpAndSettle();
+        expect(t.widget<CheckboxListTile>(file).value, isTrue);
+        expect(t.widget<CheckboxListTile>(second).value, isFalse);
+        expect(t.widget<CheckboxListTile>(conversation).value, isFalse);
+        await tap(file);
         final noteDisclosure = find.text(
           'Your chosen lawyer will receive this note after approval.',
         );
