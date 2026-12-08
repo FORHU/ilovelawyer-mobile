@@ -365,6 +365,7 @@ class _ClientAppState extends State<ClientApp> {
           path: '/lawyers',
           builder: (_, s) => LawyersPage(
             repo: cases,
+            documents: documents,
             tenant: session.tenantCode!,
             openClient: openDestination,
             caseId: s.uri.queryParameters['caseId'],
@@ -374,6 +375,7 @@ class _ClientAppState extends State<ClientApp> {
               path: ':id',
               builder: (_, s) => LawyersPage(
                 repo: cases,
+                documents: documents,
                 tenant: session.tenantCode!,
                 openClient: openDestination,
                 lawyerId: s.pathParameters['id'],
