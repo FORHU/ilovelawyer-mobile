@@ -1,3 +1,6 @@
+import 'consultation_evidence.dart';
+import 'evidence.dart';
+import 'evidence_file_card.dart';
 import '../../design_system/theme.dart';
 import 'package:flutter/material.dart';
 import '../cases/case_repository.dart';
@@ -25,6 +28,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
   final note = TextEditingController(),
       names = TextEditingController(),
       message = TextEditingController();
+  bool evidenceSharing = false;
   List<Json> cases = [], messages = [];
   Json? consent, eligibility, detail, profile, preview;
   final sharedFiles = <String>{};
@@ -88,6 +92,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
     chosen.clear();
     preview = null;
     ready = false;
+    evidenceSharing = false;
     eligibility = null;
     consent = null;
     profile = null;
@@ -116,6 +121,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
           (detail!['status'] == 'CLOSED' && detail!['engagedAt'] != null)) {
         final page = await widget.request('GET', '$item/messages?limit=100');
         messages = (page['data'] as List).cast<Json>();
+        evidenceSharing = page['evidenceSharing'] == true;
         if ((page['unread'] as num? ?? 0) > 0) {
           await widget.request('POST', '$item/messages/read', body: {});
         }
@@ -298,6 +304,18 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
     });
   }
 
+  String messageText(Json row) {
+    final document = row['document'];
+    final body = row['body'];
+    final lines = [
+      if (body is String && body.isNotEmpty) body,
+      if (document is Map) document['filename'] ?? document['name'],
+    ].whereType<String>().where((s) => s.isNotEmpty);
+    return lines.isEmpty
+        ? t('Message unavailable', '메시지를 볼 수 없습니다')
+        : lines.join('\n');
+  }
+
   Widget checkbox(String key, String title) => CheckboxListTile(
     key: ValueKey('permission-$key'),
     contentPadding: EdgeInsets.zero,
@@ -337,6 +355,8 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
   @override
   Widget build(BuildContext context) {
     final status = detail?['status'];
+    final repo = EvidenceScope.of(context);
+    final access = EvidenceAccess(evidenceSharing, detail);
     return Scaffold(
       appBar: AppBar(),
       body: ListView(
@@ -547,11 +567,30 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
               ),
             if (status == 'ENGAGED' ||
                 (status == 'CLOSED' && detail?['engagedAt'] != null)) ...[
-              for (final m in messages)
-                ListTile(
-                  title: Text(m['body'] ?? m['document']?['name'] ?? ''),
-                  subtitle: Text(m['createdAt'] ?? ''),
+              if (repo != null && access.enabled)
+                ConsultationEvidence(
+                  path: item,
+                  request: widget.request,
+                  access: access,
+                  refresh: load,
+                  repo: repo,
                 ),
+              for (final m in messages) ...[
+                if (m['attachment'] is Map)
+                  EvidenceFileCard(
+                    key: ValueKey(m['id'] ?? m['attachment']['shareId']),
+                    file: SharedFile.fromJson(m['attachment']),
+                    path: item,
+                    read: access.enabled,
+                    repo: repo,
+                  ),
+                if (m['attachment'] is! Map ||
+                    (m['body'] as String? ?? '').isNotEmpty)
+                  ListTile(
+                    title: Text(messageText(m)),
+                    subtitle: Text(m['createdAt'] ?? ''),
+                  ),
+              ],
               if (status == 'ENGAGED') ...[
                 TextField(
                   controller: message,

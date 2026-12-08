@@ -265,21 +265,106 @@ class SessionController extends ChangeNotifier {
     return _refreshing = run;
   }
 
-  Future<dynamic> request(String method, String path, {Object? body}) async {
+  int get generation => _generation;
+
+  Future<dynamic> request(String method, String path, {Object? body}) =>
+      requestWithKey(method, path, body: body);
+
+  Future<dynamic> requestWithKey(
+    String method,
+    String path, {
+    Object? body,
+    String? idempotencyKey,
+  }) => _authorized(
+    (tokens) => _api.send(
+      method,
+      path,
+      tenant: tokens.tenant,
+      accessToken: tokens.access,
+      body: body,
+      idempotencyKey: idempotencyKey,
+    ),
+  );
+
+  Future<void> readFile(
+    String path, {
+    required Future<void> abort,
+    required int expectedSize,
+    required Future<void> Function(List<int>) write,
+  }) async {
+    const limit = 100 * 1024 * 1024;
+    if (expectedSize < 0 || expectedSize > limit) {
+      throw const ApiException(413, 'File exceeds the mobile size limit.');
+    }
+    final generation = _generation;
+    final stop = Completer<void>();
+    void cancel() {
+      if (!stop.isCompleted) stop.complete();
+    }
+
+    void changed() {
+      if (_generation != generation || !signedIn) cancel();
+    }
+
+    void check() {
+      _check(generation);
+      if (stop.isCompleted) throw const ApiException(0, 'Canceled.');
+    }
+
+    abort.then((_) => cancel());
+    addListener(changed);
+    try {
+      final response = await _authorized((tokens) async {
+        check();
+        return _api.sendStream(
+          path,
+          tenant: tokens.tenant,
+          accessToken: tokens.access,
+          abort: stop.future,
+        );
+      });
+      var total = 0;
+      final chunks = StreamIterator(
+        response.stream.timeout(const Duration(seconds: 30)),
+      );
+      final canceled = stop.future.then((_) => chunks.cancel());
+      try {
+        check();
+        if (response.contentLength != null &&
+            response.contentLength != expectedSize) {
+          throw const ApiException(502, 'File size mismatch. Try again.');
+        }
+        while (await chunks.moveNext()) {
+          check();
+          total += chunks.current.length;
+          if (total > expectedSize) {
+            throw const ApiException(502, 'File size mismatch.');
+          }
+          await write(chunks.current);
+        }
+        check();
+        if (total != expectedSize) {
+          throw const ApiException(502, 'Incomplete file. Try again.');
+        }
+      } finally {
+        cancel();
+        await canceled;
+      }
+    } finally {
+      cancel();
+      removeListener(changed);
+    }
+  }
+
+  Future<T> _authorized<T>(Future<T> Function(_Tokens) operation) async {
     final current = _current;
     if (current == null) throw const ApiException(401, 'Sign in to continue.');
     final generation = _generation;
-    Future<dynamic> send(_Tokens tokens) async {
+    Future<T> send(_Tokens tokens) async {
       _check(generation);
-      final result = await _api.send(
-        method,
-        path,
-        tenant: tokens.tenant,
-        accessToken: tokens.access,
-        body: body,
-      );
+      final value = await operation(tokens);
       _check(generation);
-      return result;
+      return value;
     }
 
     try {
