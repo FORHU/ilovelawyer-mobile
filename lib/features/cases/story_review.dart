@@ -132,7 +132,7 @@ class _StoryReviewState extends State<StoryReview> {
       final questionSet = await widget.repo.request(
         'POST',
         '$path/questions',
-        body: {},
+        body: {'mode': 'conversation'},
       );
       if (current(run)) {
         setState(() {
@@ -195,6 +195,7 @@ class _StoryReviewState extends State<StoryReview> {
       'relationship': values(fields['relationship'], 'text'),
       'terms': values(fields['roleAndTerms'], 'text'),
       'reasonGiven': values(fields['reasonGiven'], 'text'),
+      'status': values(fields['currentStatus'], 'text'),
       'place': place.isNotEmpty ? place : fields['venue'] as String? ?? '',
       'witnesses': values(fields['witnesses'], 'name'),
       'goal': values(fields['clientGoals'], 'text'),
@@ -251,7 +252,19 @@ class _StoryReviewState extends State<StoryReview> {
       error = null;
     });
     try {
-      await widget.repo.request('POST', '$path/story', body: {'text': text});
+      final messages = questionState['messages'] as List?;
+      if (messages == null) {
+        await widget.repo.request('POST', '$path/story', body: {'text': text});
+      } else {
+        await widget.repo.request(
+          'POST',
+          '$path/questions/conversation',
+          body: {
+            'after': messages.isEmpty ? null : messages.last['id'],
+            'text': text,
+          },
+        );
+      }
       if (!mounted) return;
       correction.clear();
       setState(() {
@@ -288,7 +301,8 @@ class _StoryReviewState extends State<StoryReview> {
       0,
       questions ?? 0,
     );
-    final ask = widget.onQuestions != null && remaining > 0;
+    final conversational = questionState['messages'] is List;
+    final ask = widget.onQuestions != null && (conversational || remaining > 0);
     final proof = ready && !ask && widget.onEvidence != null;
     final open = !ask && !proof;
     final facts = questions == null ? const <String>[] : reviewFacts();
@@ -336,7 +350,9 @@ class _StoryReviewState extends State<StoryReview> {
                     : widget.onOpen,
                 child: Text(
                   ask
-                      ? (answeredOrSkipped > 0
+                      ? (conversational
+                            ? t('Continue conversation', '대화 계속하기')
+                            : answeredOrSkipped > 0
                             ? t('Continue questions', '질문 계속하기')
                             : t('Start questions', '질문 시작'))
                       : proof
@@ -458,7 +474,11 @@ class _StoryReviewState extends State<StoryReview> {
                   ),
               ],
             ),
-            if (ask) ...[
+            if (conversational &&
+                (questionState['messages'] as List).isNotEmpty &&
+                (questionState['messages'] as List).last['role'] == 'assistant')
+              Text((questionState['messages'] as List).last['text'] as String),
+            if (ask && !conversational) ...[
               const SizedBox(height: 20),
               Text(t('Follow-up questions', '추가 질문'), style: text.titleMedium),
               const SizedBox(height: 4),

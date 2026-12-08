@@ -206,7 +206,11 @@ class _QuestionsState extends State<CaseQuestions> {
       error = null;
     });
     try {
-      final response = await requestQuestions('POST', path, body: {});
+      final response = await requestQuestions(
+        'POST',
+        path,
+        body: {'mode': 'conversation'},
+      );
       if (mounted) showQuestions(response!);
     } catch (e) {
       if (mounted) {
@@ -226,8 +230,11 @@ class _QuestionsState extends State<CaseQuestions> {
   }
 
   Future<void> send(String value, String via) async {
+    final messages = state?['messages'] as List?;
     final id = state?['current']?['id'];
-    if (busy || id == null || value.trim().isEmpty) return;
+    if (busy || (messages == null && id == null) || value.trim().isEmpty) {
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
@@ -236,8 +243,17 @@ class _QuestionsState extends State<CaseQuestions> {
       final skip = via == 'skip';
       final response = await requestQuestions(
         'POST',
-        "$path/${skip ? 'skip' : 'answer'}",
-        body: {'questionId': id, 'text': value.trim(), if (!skip) 'via': via},
+        "$path/${messages != null
+            ? 'conversation'
+            : skip
+            ? 'skip'
+            : 'answer'}",
+        body: messages != null
+            ? {
+                'after': messages.isEmpty ? null : messages.last['id'],
+                'text': value.trim(),
+              }
+            : {'questionId': id, 'text': value.trim(), if (!skip) 'via': via},
       );
       if (mounted) {
         text.clear();
@@ -248,10 +264,18 @@ class _QuestionsState extends State<CaseQuestions> {
       if (!mounted) return;
       if (e is ApiException && e.statusCode == 409) {
         try {
-          final current = await requestQuestions('GET', path);
+          final current = messages == null
+              ? await requestQuestions('GET', path)
+              : await requestQuestions(
+                  'POST',
+                  path,
+                  body: {'mode': 'conversation'},
+                );
           if (mounted && current != null) {
             showQuestions(current);
-            if (current['current']?['id'] != id) text.clear();
+            if (messages == null && current['current']?['id'] != id) {
+              text.clear();
+            }
           }
         } catch (_) {
           /* The screen retains the last known question. */
@@ -347,14 +371,15 @@ class _QuestionsState extends State<CaseQuestions> {
   @override
   Widget build(BuildContext context) {
     final data = state, current = data?['current'] as Json?;
-    final done = data?['status'] == 'DONE',
+    final conversational = data?['messages'] is List;
+    final done = !conversational && data?['status'] == 'DONE',
         total = (data?['total'] as int?) ?? 0;
     final completed =
         (data?['answered'] as int? ?? 0) + (data?['skipped'] as int? ?? 0);
     String t(String e, String k) => _copy(context, e, k);
     return _FollowupFrame(
       id: widget.caseId,
-      title: t('Questions', '질문'),
+      title: conversational ? t('Your story', '나의 이야기') : t('Questions', '질문'),
       error: error,
       retry: state == null && !busy ? load : null,
       content: data == null
@@ -363,20 +388,21 @@ class _QuestionsState extends State<CaseQuestions> {
                 : const SizedBox())
           : Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: LinearProgressIndicator(
-                    value: busy
-                        ? null
-                        : total == 0
-                        ? 1
-                        : (completed / total).clamp(0, 1),
-                    backgroundColor: Brand.of(context).line,
-                    color: Brand.of(context).accent,
-                    minHeight: 4,
-                    borderRadius: BorderRadius.circular(4),
+                if (!conversational)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: LinearProgressIndicator(
+                      value: busy
+                          ? null
+                          : total == 0
+                          ? 1
+                          : (completed / total).clamp(0, 1),
+                      backgroundColor: Brand.of(context).line,
+                      color: Brand.of(context).accent,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
                   ),
-                ),
                 if (busy)
                   Semantics(
                     liveRegion: true,
@@ -390,7 +416,20 @@ class _QuestionsState extends State<CaseQuestions> {
                       vertical: 24,
                     ),
                     children: [
-                      ...thread(_rows(data['history']), current),
+                      if (conversational)
+                        for (final message in _rows(data['messages']))
+                          if (message['role'] == 'assistant')
+                            assistantMessage(message['text'] as String)
+                          else
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: Text(message['text'] as String),
+                              ),
+                            )
+                      else
+                        ...thread(_rows(data['history']), current),
                       if (current != null) ...[
                         Wrap(
                           spacing: 6,
@@ -427,7 +466,7 @@ class _QuestionsState extends State<CaseQuestions> {
                 child: Text(t('Add your proof', '증거 추가하기')),
               ),
             )
-          : current == null
+          : current == null && !conversational
           ? (busy
                 ? null
                 : OutlinedButton(
@@ -447,7 +486,9 @@ class _QuestionsState extends State<CaseQuestions> {
                     border: const OutlineInputBorder(
                       borderRadius: BorderRadius.all(Radius.circular(28)),
                     ),
-                    hintText: t('Type your answer', '답변을 입력하세요'),
+                    hintText: conversational
+                        ? t('Message', '메시지')
+                        : t('Type your answer', '답변을 입력하세요'),
                     prefixIcon: widget.tenant == 'PH'
                         ? null
                         : IconButton(
@@ -510,10 +551,16 @@ class _QuestionsState extends State<CaseQuestions> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: busy
+                    onPressed: conversational
+                        ? () => context.go('${_root(widget.caseId)}/evidence')
+                        : busy
                         ? null
                         : () => send(t('I’m not sure.', '잘 모르겠어요.'), 'skip'),
-                    child: Text(t('I don’t know, skip', '모르겠어요, 건너뛰기')),
+                    child: Text(
+                      conversational
+                          ? t('Add your proof', '증거 추가하기')
+                          : t('I don’t know, skip', '모르겠어요, 건너뛰기'),
+                    ),
                   ),
                 ),
               ],

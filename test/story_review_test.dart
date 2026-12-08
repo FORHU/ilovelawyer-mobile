@@ -182,6 +182,9 @@ void main() {
               'roleAndTerms': [
                 {'text': '£900 withheld'},
               ],
+              'currentStatus': [
+                {'text': 'They offered £200. Nothing has been paid.'},
+              ],
             },
             'timeline': [],
           };
@@ -208,6 +211,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Where: Leeds, England and Wales'), findsOneWidget);
+      expect(
+        find.text(
+          'Where things stand: They offered £200. Nothing has been paid.',
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Start questions'));
       questionState.addAll({
         'answered': 1,
@@ -219,16 +228,26 @@ void main() {
             'value': 'Cleaning',
           },
         ],
-        'correctedDetails': {'otherSide': 'Vale Ltd', 'terms': '£700 withheld'},
+        'correctedDetails': {
+          'otherSide': 'Vale Ltd',
+          'terms': '£700 withheld',
+          'status': 'The £200 has since been paid.',
+        },
       });
       closedQuestions.complete();
       await tester.pumpAndSettle();
       expect(find.text('The other side: Vale Ltd'), findsOneWidget);
       expect(find.text('Role and terms: £700 withheld'), findsOneWidget);
+      expect(
+        find.text('Where things stand: The £200 has since been paid.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Nothing has been paid'), findsNothing);
       expect(find.text('Reason given: Cleaning'), findsOneWidget);
       expect(find.text('Where: Leeds, England and Wales'), findsOneWidget);
       expect(find.textContaining('£900'), findsNothing);
       expect(find.textContaining('I am Ada.'), findsNothing);
+      await tester.scrollUntilVisible(find.text('2 questions remaining'), 150);
       expect(find.text('2 questions remaining'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
