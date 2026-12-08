@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'consultation_consent.dart';
 import 'consultation_evidence.dart';
 import 'evidence.dart';
 import 'evidence_file_card.dart';
 import '../../design_system/theme.dart';
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 import '../cases/case_repository.dart';
 import '../../core/network/api_client.dart';
 import '../cases/client_shell.dart';
@@ -83,8 +85,15 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && evidenceSharing) {
+    if (state != AppLifecycleState.resumed) return;
+    if (evidenceSharing) {
       unawaited(refreshEvidence(suspendActions: true));
+    } else if (tracksScopedConsent && pendingConsent == null) {
+      if (busy) {
+        reloadConsentOnResume = true;
+      } else {
+        unawaited(load());
+      }
     }
   }
 
@@ -132,6 +141,30 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
   String? id;
   bool busy = false, ready = false;
   final chosen = <String>{};
+  final approvalChosen = <String>{};
+  UpfrontApproval? upfront;
+  ConsultationConsentScope? scope;
+  ({String key, Json body})? pendingConsent;
+  int scopeRequest = 0;
+  String? seededGeneration;
+  int? sessionGeneration;
+  bool scopeLoading = false, selectionChanged = false;
+  bool scopedCreateAdvertised = false;
+  bool reloadConsentOnResume = false;
+  String? scopeError;
+  Timer? scopeExpiry;
+  bool get locked => busy || pendingConsent != null;
+  bool get tracksScopedConsent =>
+      scopedCreateAdvertised || upfront != null || consentState != null;
+  Json? get consentState =>
+      kr ? (detail?['approvalConsentState'] as Json?) : null;
+  String? get renewalGeneration =>
+      consentState?['mode'] == 'SCOPED_V1' && consentState?['status'] == 'STALE'
+      ? (consentState?['generationId'] as String?)
+      : null;
+  String? get lawyerId =>
+      (id == null ? widget.lawyer : detail?['requestedLawyer'])?['id']
+          as String?;
   bool get kr => widget.tenant == 'KR';
   String t(String en, String ko) => label(context, en, ko);
   String get base => '/client/lawyer-requests';
@@ -157,6 +190,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     evidencePoll?.cancel();
+    scopeExpiry?.cancel();
     note.dispose();
     names.dispose();
     message.dispose();
@@ -183,17 +217,130 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
         );
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+        if (reloadConsentOnResume) {
+          reloadConsentOnResume = false;
+          if (tracksScopedConsent && pendingConsent == null) unawaited(load());
+        }
+      }
     }
   }
 
   Future<void> load() => run(fetch);
+
+  void resetScope() {
+    scopeRequest++;
+    scopeExpiry?.cancel();
+    scope = null;
+    scopeLoading = false;
+    scopeError = null;
+    approvalChosen.clear();
+  }
+
+  Json get selection => {
+    'summaryVersion': preview!['summaryVersion'],
+    'sharedDocumentIds': sharedFiles.toList()..sort(),
+    'shareConversation': shareConversation,
+  };
+
+  void changeSelection(VoidCallback change) {
+    setState(() {
+      change();
+      if (upfront != null) resetScope();
+    });
+    if (upfront != null) unawaited(refreshScope());
+  }
+
+  Future<void> refreshScope() async {
+    final approval = upfront;
+    if (approval == null || preview == null || selected == null) return;
+    final request = ++scopeRequest;
+    final input = selection;
+    setState(() {
+      scopeError = null;
+      scopeLoading = true;
+    });
+    try {
+      final result = ConsultationConsentScope.fromJson(
+        await widget.request(
+              'POST',
+              '/client/cases/${Uri.encodeComponent(selected!)}/consultation-consent-scope',
+              body: {
+                'lawyerId': lawyerId,
+                ...input,
+                'consentVersion': approval.consentVersion,
+                'sharingVersion': approval.sharingVersion,
+                if (id != null) 'requestId': id,
+              },
+            )
+            as Json,
+      );
+      if (!mounted || request != scopeRequest) return;
+      final ids = result.documents.map((doc) => doc['id']).toSet();
+      if (result.lawyerId != lawyerId ||
+          result.lawyerName != profile?['name'] ||
+          result.shareConversation != input['shareConversation'] ||
+          ids.length != result.documents.length ||
+          ids.length != sharedFiles.length ||
+          !ids.containsAll(sharedFiles) ||
+          !result.current) {
+        throw const FormatException('Current scope could not be verified');
+      }
+      setState(() => scope = result);
+      scopeExpiry?.cancel();
+      scopeExpiry = Timer(result.expiresAt.difference(DateTime.now()), () {
+        if (!mounted || pendingConsent != null) return;
+        setState(() {
+          resetScope();
+          scopeError = 'CONSULTATION_SCOPE_STALE';
+        });
+      });
+    } catch (e) {
+      if (mounted && request == scopeRequest) {
+        setState(() => scopeError = e is ApiException ? e.code ?? '' : '');
+      }
+    } finally {
+      if (mounted && request == scopeRequest) {
+        setState(() => scopeLoading = false);
+      }
+    }
+  }
+
+  Future<Json> fetchPreview() async {
+    final current =
+        await widget.request(
+              'GET',
+              '/client/cases/${Uri.encodeComponent(selected!)}/consultation-preview',
+            )
+            as Json;
+    if (current['summary'] is! String ||
+        current['summaryVersion'] is! String ||
+        (current['summaryVersion'] as String).isEmpty ||
+        (kr &&
+            (current['requestSummary'] is! String ||
+                current['caseAreas'] is! List)) ||
+        current['documents'] is! List) {
+      throw const FormatException('Incomplete consultation preview');
+    }
+    final ids = (current['documents'] as List)
+        .whereType<Map>()
+        .map((doc) => doc['id'])
+        .toSet();
+    final removed = sharedFiles.difference(ids.cast<String>());
+    if (removed.isNotEmpty) selectionChanged = true;
+    sharedFiles.removeWhere((id) => !ids.contains(id));
+    return current;
+  }
+
   Future<void> fetch() async {
     evidenceRequest++;
     evidenceInFlight = false;
     evidenceRefreshing = false;
     evidenceFresh = false;
     chosen.clear();
+    resetScope();
+    upfront = null;
     preview = null;
     ready = false;
     evidenceSharing = false;
@@ -202,13 +349,31 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
     profile = null;
     if (id != null) {
       detail = await widget.request('GET', item) as Json;
-      if (detail!['workflow'] == 'KR_DIRECT' &&
+      if (kr &&
+          detail!['workflow'] == 'KR_DIRECT' &&
           detail!['status'] == 'CLAIMED' &&
-          detail!['approvalConsented'] != true) {
+          (renewalGeneration != null ||
+              (consentState == null && detail!['approvalConsented'] != true))) {
+        final generation = renewalGeneration;
+        if (generation != null) {
+          selected = detail!['caseId'] as String;
+          if (seededGeneration != generation) {
+            sharedFiles
+              ..clear()
+              ..addAll(
+                (consentState!['sharedDocumentIds'] as List).cast<String>(),
+              );
+            shareConversation = consentState!['shareConversation'] as bool;
+            seededGeneration = generation;
+          }
+          preview = await fetchPreview();
+        }
         consent =
             await widget.request(
                   'GET',
-                  '$base/consent?direct=true${detail!['selectiveSharing'] == true ? '&selective=true' : ''}',
+                  '$base/consent?direct=true'
+                      '${generation != null || detail!['selectiveSharing'] == true ? '&selective=true' : ''}'
+                      '${generation == null ? '' : '&requestId=${Uri.encodeQueryComponent(id!)}'}',
                 )
                 as Json;
         final lawyer = detail!['requestedLawyer']?['id'];
@@ -219,6 +384,11 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
                     '/client/lawyers/${Uri.encodeComponent(lawyer)}',
                   )
                   as Json;
+        }
+        if (generation != null) {
+          upfront = UpfrontApproval.fromJson(
+            consent!['upfrontApproval'] as Json,
+          );
         }
       }
       if (detail!['status'] == 'ENGAGED' ||
@@ -250,27 +420,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
                 as Json;
         if (eligibility!['eligible'] == true) {
           if (selective) {
-            final current =
-                await widget.request(
-                      'GET',
-                      '/client/cases/${Uri.encodeComponent(selected!)}/consultation-preview',
-                    )
-                    as Json;
-            if (current['summary'] is! String ||
-                current['summaryVersion'] is! String ||
-                (current['summaryVersion'] as String).isEmpty ||
-                (kr &&
-                    (current['requestSummary'] is! String ||
-                        current['caseAreas'] is! List)) ||
-                current['documents'] is! List) {
-              throw StateError('Incomplete consultation preview');
-            }
-            preview = current;
-            final ids = (current['documents'] as List)
-                .whereType<Map>()
-                .map((d) => d['id'])
-                .toSet();
-            sharedFiles.removeWhere((id) => !ids.contains(id));
+            preview = await fetchPreview();
           }
           consent =
               await widget.request(
@@ -285,11 +435,22 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
                       '/client/lawyers/${Uri.encodeComponent(widget.lawyer!['id'])}',
                     )
                     as Json;
+            if (consent!.containsKey('upfrontApproval')) {
+              scopedCreateAdvertised = true;
+              upfront = UpfrontApproval.fromJson(
+                consent!['upfrontApproval'] as Json,
+              );
+            } else if (scopedCreateAdvertised) {
+              throw const FormatException('Scoped consent is unavailable');
+            }
           }
         }
       }
     }
-    if (mounted) setState(() => ready = true);
+    if (mounted) {
+      setState(() => ready = true);
+      if (upfront != null) unawaited(refreshScope());
+    }
   }
 
   List<Json> get permissions =>
@@ -302,6 +463,20 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
       return false;
     }
     if (!kr) return chosen.contains('consent');
+    final approval = upfront;
+    if (approval != null) {
+      if (scope?.current != true ||
+          profile?['id'] != lawyerId ||
+          EvidenceScope.of(context)?.session.signedIn != true ||
+          !approval.permissions.every(
+            (row) => approvalChosen.contains(row['purpose']),
+          )) {
+        return false;
+      }
+      if (renewalGeneration != null) {
+        return (profile?['registrationNumber'] as String? ?? '').isNotEmpty;
+      }
+    }
     return consent!['workflow'] == 'KR_DIRECT' &&
         consent!['sharingVersion'] is String &&
         (profile?['registrationNumber'] as String? ?? '').isNotEmpty &&
@@ -309,7 +484,107 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
         permissions.every((p) => chosen.contains(p['purpose']));
   }
 
+  Future<void> saveScoped(UpfrontApproval approval) async {
+    final session = EvidenceScope.of(context)!.session;
+    if (pendingConsent != null &&
+        (!session.signedIn || session.generation != sessionGeneration)) {
+      pendingConsent = null;
+      await fetch();
+      return;
+    }
+    if (pendingConsent == null) {
+      if (!agreed) return;
+      sessionGeneration = session.generation;
+      pendingConsent = (
+        key: const Uuid().v4(),
+        body: {
+          'lawyerId': lawyerId,
+          ...selection,
+          'approvalConsent': approval.envelope(scope!.token),
+          if (id == null) ...{
+            'caseId': selected,
+            'consentVersion': approval.consentVersion,
+            'consentAccepted': true,
+            'note': '',
+            'sharing': {
+              'version': consent!['sharingVersion'],
+              'purposes': permissions.map((p) => p['purpose']).toList(),
+              'names': conflictNames,
+            },
+          } else
+            'expectedGenerationId': renewalGeneration,
+        },
+      );
+    }
+    final attempt = pendingConsent!;
+    final currentId = id;
+    try {
+      final Json response;
+      if (currentId == null) {
+        response =
+            await session.requestWithKey(
+                  'POST',
+                  base,
+                  body: attempt.body,
+                  idempotencyKey: attempt.key,
+                )
+                as Json;
+      } else {
+        response =
+            await widget.request(
+                  'POST',
+                  '$item/approval-consents',
+                  body: attempt.body,
+                )
+                as Json;
+      }
+      final returnedId = response['id'];
+      if (returnedId is! String ||
+          returnedId.isEmpty ||
+          (currentId != null && returnedId != currentId)) {
+        throw const FormatException('Missing consultation receipt');
+      }
+      pendingConsent = null;
+      id = returnedId;
+    } on ApiException catch (e) {
+      if (e.statusCode != 0 && e.statusCode < 500) {
+        pendingConsent = null;
+        await fetch();
+        if (currentId != null &&
+            e.statusCode == 404 &&
+            detail?['status'] == 'ENGAGED' &&
+            consentState?['status'] == 'VALID' &&
+            consentState?['generationId'] !=
+                attempt.body['expectedGenerationId']) {
+          return;
+        }
+        if (const {
+          'CONSULTATION_SCOPE_STALE',
+          'CONSENT_VERSION_STALE',
+          'SUMMARY_CHANGED',
+        }.contains(e.code)) {
+          if (mounted) {
+            setState(
+              () => error = t(
+                'Sharing details changed. Review them and confirm your choices again.',
+                '공유 정보가 변경되었습니다. 다시 확인하고 동의해 주세요.',
+              ),
+            );
+          }
+          return;
+        }
+      }
+      rethrow;
+    }
+    await fetch();
+  }
+
   Future<void> save() => run(() async {
+    final approval = upfront;
+    if (approval != null) {
+      await saveScoped(approval);
+      return;
+    }
     if (!agreed) return;
     try {
       if (id == null) {
@@ -422,21 +697,25 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
         : lines.join('\n');
   }
 
-  Widget checkbox(String key, String title) => CheckboxListTile(
-    key: ValueKey('permission-$key'),
-    contentPadding: EdgeInsets.zero,
-    title: Text(title),
-    value: chosen.contains(key),
-    onChanged: busy
-        ? null
-        : (v) => setState(() {
-            if (v == true) {
-              chosen.add(key);
-            } else {
-              chosen.remove(key);
-            }
-          }),
-  );
+  Widget checkbox(String key, String title, {bool approval = false}) =>
+      CheckboxListTile(
+        key: ValueKey(
+          approval ? 'permission-approval-$key' : 'permission-$key',
+        ),
+        contentPadding: EdgeInsets.zero,
+        title: Text(title),
+        value: (approval ? approvalChosen : chosen).contains(key),
+        onChanged: locked || (approval && scope?.current != true)
+            ? null
+            : (v) => setState(() {
+                final set = approval ? approvalChosen : chosen;
+                if (v == true) {
+                  set.add(key);
+                } else {
+                  set.remove(key);
+                }
+              }),
+      );
   List<Widget> choices() => [
     if (consent?['consentText'] != null) Text(consent!['consentText']),
     if ((consent?['referralDisclosure'] ?? '') != '')
@@ -445,12 +724,53 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
       Text(
         '${profile?['name'] ?? ''} · ${profile?['firmName'] ?? '개인 사무소'} · ${profile?['registrationNumber'] ?? ''}',
       ),
-      for (final p in permissions)
+      for (final p in permissions.where((_) => renewalGeneration == null))
         checkbox(p['purpose'], '${profile?['name'] ?? ''} 변호사에게 ${p['text']}'),
     ] else
       checkbox('consent', t('I agree to share my case this way.', '동의합니다.')),
+    if (upfront != null) ...[
+      const SizedBox(height: 12),
+      Text(
+        t('Sharing after approval', '승인 후 공유'),
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      if (selectionChanged)
+        Text(
+          t(
+            'Some previously selected files are no longer available. Review the remaining files.',
+            '이전에 선택한 일부 파일을 사용할 수 없습니다. 남은 파일을 확인해 주세요.',
+          ),
+        ),
+      if (scopeLoading) const LinearProgressIndicator(),
+      if (scopeError != null) ...[
+        Text(
+          t(
+            'Could not verify what will be shared. Review the current case and try again.',
+            '공유할 정보를 확인할 수 없습니다. 현재 사건을 검토하고 다시 시도해 주세요.',
+          ),
+        ),
+        TextButton(
+          onPressed: locked ? null : load,
+          child: Text(t('Refresh sharing details', '공유 정보 새로고침')),
+        ),
+      ],
+      if (scope case final current?) ...[
+        SelectableText(current.summary),
+        for (final document in current.documents)
+          Text(document['name'] as String),
+        if (current.shareConversation)
+          Text(t('Includes the AI conversation', 'AI 대화 포함')),
+      ],
+      for (final permission in upfront!.permissions)
+        checkbox(
+          permission['purpose'],
+          '${profile?['name'] ?? ''} 변호사에게 ${permission['text']}',
+          approval: true,
+        ),
+    ],
     FilledButton(
-      onPressed: agreed && !busy ? save : null,
+      key: const Key('submit-consultation'),
+      onPressed: agreed && !locked ? save : null,
       child: Text(
         id == null
             ? t('Send request', '상담 요청 보내기')
@@ -458,11 +778,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
       ),
     ),
   ];
-  @override
-  Widget build(BuildContext context) {
-    final status = detail?['status'];
-    final repo = EvidenceScope.of(context);
-    final access = EvidenceAccess(evidenceSharing, detail);
+  List<Widget> fileChoices() {
     final files =
         (preview?['documents'] as List?)?.cast<Json>() ?? const <Json>[];
     final fileIds = files.map((file) => file['id'] as String).toSet();
@@ -470,6 +786,88 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
     final allSelected = fileIds.isNotEmpty && selectedCount == fileIds.length;
     final documentRepository = widget.documents;
     final caseId = selected;
+    return [
+      const SizedBox(height: 12),
+      Text(
+        t('Files · Available after approval', '파일 · 승인 후 열람'),
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      if (files.isEmpty)
+        Text(
+          t(
+            'There are no eligible files in this case.',
+            '공유할 수 있는 사건 파일이 없습니다.',
+          ),
+        ),
+      if (files.isNotEmpty)
+        CheckboxListTile(
+          key: const Key('select-all-files'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(t('Select all files', '파일 모두 선택')),
+          tristate: true,
+          value: allSelected ? true : (selectedCount > 0 ? null : false),
+          onChanged: locked
+              ? null
+              : (_) => changeSelection(() {
+                  sharedFiles.clear();
+                  if (!allSelected) sharedFiles.addAll(fileIds);
+                }),
+        ),
+      for (final doc in files)
+        Row(
+          children: [
+            Expanded(
+              child: CheckboxListTile(
+                key: ValueKey('share-file-${doc['id']}'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(doc['name'] as String),
+                value: sharedFiles.contains(doc['id']),
+                onChanged: locked
+                    ? null
+                    : (v) => changeSelection(() {
+                        if (v == true) {
+                          sharedFiles.add(doc['id'] as String);
+                        } else {
+                          sharedFiles.remove(doc['id']);
+                        }
+                      }),
+              ),
+            ),
+            if (documentRepository != null && caseId != null)
+              TextButton(
+                key: ValueKey('preview-file-${doc['id']}'),
+                onPressed: busy || openingOriginal
+                    ? null
+                    : () => previewFile(documentRepository, caseId, doc),
+                child: Text(t('Preview', '미리보기')),
+              ),
+          ],
+        ),
+      CheckboxListTile(
+        key: const Key('share-conversation'),
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          t('Include my AI conversation after approval', '승인 후 AI 대화도 공유'),
+        ),
+        subtitle: Text(
+          t(
+            'Leave unchecked to keep the conversation private.',
+            '선택하지 않으면 대화는 비공개로 유지됩니다.',
+          ),
+        ),
+        value: shareConversation,
+        onChanged: locked
+            ? null
+            : (v) => changeSelection(() => shareConversation = v == true),
+      ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = detail?['status'];
+    final repo = EvidenceScope.of(context);
+    final access = EvidenceAccess(evidenceSharing, detail);
     return Scaffold(
       appBar: AppBar(),
       body: ListView(
@@ -484,7 +882,11 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
           if (error != null) ...[
             Text(error!),
             TextButton(
-              onPressed: busy ? null : load,
+              onPressed: busy
+                  ? null
+                  : pendingConsent == null
+                  ? load
+                  : save,
               child: Text(t('Retry', '다시 시도')),
             ),
           ],
@@ -510,11 +912,13 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
                       ),
                     ),
                 ],
-                onChanged: busy || widget.caseId != null
+                onChanged: locked || widget.caseId != null
                     ? null
                     : (v) {
                         selected = v;
                         sharedFiles.clear();
+                        selectionChanged = false;
+                        scopedCreateAdvertised = false;
                         shareConversation = false;
                         names.clear();
                         note.clear();
@@ -569,6 +973,10 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
                 ),
                 TextField(
                   controller: names,
+                  enabled: !locked,
+                  onChanged: upfront == null
+                      ? null
+                      : (_) => setState(chosen.clear),
                   maxLines: 3,
                   maxLength: 2400,
                   decoration: InputDecoration(
@@ -578,88 +986,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  t('Files · Available after approval', '파일 · 승인 후 열람'),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                if (files.isEmpty)
-                  Text(
-                    t(
-                      'There are no eligible files in this case.',
-                      '공유할 수 있는 사건 파일이 없습니다.',
-                    ),
-                  ),
-                if (files.isNotEmpty)
-                  CheckboxListTile(
-                    key: const Key('select-all-files'),
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(t('Select all files', '파일 모두 선택')),
-                    tristate: true,
-                    value: allSelected
-                        ? true
-                        : (selectedCount > 0 ? null : false),
-                    onChanged: busy
-                        ? null
-                        : (_) => setState(() {
-                            sharedFiles.clear();
-                            if (!allSelected) sharedFiles.addAll(fileIds);
-                          }),
-                  ),
-                for (final doc in files)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: CheckboxListTile(
-                          key: ValueKey('share-file-${doc['id']}'),
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(doc['name'] as String),
-                          value: sharedFiles.contains(doc['id']),
-                          onChanged: busy
-                              ? null
-                              : (v) => setState(() {
-                                  if (v == true) {
-                                    sharedFiles.add(doc['id'] as String);
-                                  } else {
-                                    sharedFiles.remove(doc['id']);
-                                  }
-                                }),
-                        ),
-                      ),
-                      if (documentRepository != null && caseId != null)
-                        TextButton(
-                          key: ValueKey('preview-file-${doc['id']}'),
-                          onPressed: busy || openingOriginal
-                              ? null
-                              : () => previewFile(
-                                  documentRepository,
-                                  caseId,
-                                  doc,
-                                ),
-                          child: Text(t('Preview', '미리보기')),
-                        ),
-                    ],
-                  ),
-                CheckboxListTile(
-                  key: const Key('share-conversation'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    t(
-                      'Include my AI conversation after approval',
-                      '승인 후 AI 대화도 공유',
-                    ),
-                  ),
-                  subtitle: Text(
-                    t(
-                      'Leave unchecked to keep the conversation private.',
-                      '선택하지 않으면 대화는 비공개로 유지됩니다.',
-                    ),
-                  ),
-                  value: shareConversation,
-                  onChanged: busy
-                      ? null
-                      : (v) => setState(() => shareConversation = v == true),
-                ),
+                ...fileChoices(),
               ],
               if (!kr)
                 TextField(
@@ -701,10 +1028,19 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
               style: Theme.of(context).textTheme.titleLarge,
             ),
             Text('${status ?? ''}'),
+            if (renewalGeneration != null && upfront != null) ...[
+              Text(
+                t(
+                  'Review sharing again before your lawyer can approve.',
+                  '변호사가 승인하기 전에 공유 정보를 다시 확인해 주세요.',
+                ),
+              ),
+              ...fileChoices(),
+            ],
             if (consent != null) ...choices(),
             if (['REQUESTED', 'ROUTED', 'CLAIMED'].contains(status))
               TextButton(
-                onPressed: busy
+                onPressed: locked
                     ? null
                     : () => change(
                         'withdraw',
@@ -803,7 +1139,11 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
               ],
             ],
             TextButton(
-              onPressed: busy ? null : load,
+              onPressed: busy
+                  ? null
+                  : pendingConsent == null
+                  ? load
+                  : save,
               child: Text(t('Refresh', '새로고침')),
             ),
           ],

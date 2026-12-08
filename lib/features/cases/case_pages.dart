@@ -883,6 +883,7 @@ class CaseDetails extends StatelessWidget {
                           repo: repo,
                           tenant: tenant,
                           caseId: id,
+                          documents: docs,
                         ),
                       )
                     : !overview
@@ -1182,10 +1183,12 @@ class _LawyerRequests extends StatelessWidget {
     required this.repo,
     required this.tenant,
     required this.caseId,
+    required this.documents,
   });
   final List<Map> requests;
   final CaseRepository repo;
   final String tenant, caseId;
+  final DocumentsRepository documents;
   @override
   Widget build(BuildContext context) {
     final b = Brand.of(context);
@@ -1230,6 +1233,7 @@ class _LawyerRequests extends StatelessWidget {
                           request: repo.request,
                           tenant: tenant,
                           requestId: r['id'] as String,
+                          documents: documents,
                         ),
                       ),
                     ),
