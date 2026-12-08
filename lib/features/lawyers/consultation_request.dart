@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'consultation_evidence.dart';
 import 'evidence.dart';
 import 'evidence_file_card.dart';
@@ -24,11 +26,64 @@ class ConsultationRequestPage extends StatefulWidget {
   State<ConsultationRequestPage> createState() => _ConsultationRequestState();
 }
 
-class _ConsultationRequestState extends State<ConsultationRequestPage> {
+class _ConsultationRequestState extends State<ConsultationRequestPage>
+    with WidgetsBindingObserver {
   final note = TextEditingController(),
       names = TextEditingController(),
       message = TextEditingController();
   bool evidenceSharing = false;
+  bool evidenceRefreshing = false,
+      evidenceFresh = true,
+      evidenceInFlight = false;
+  int evidenceVersion = 0, evidenceRequest = 0;
+  Timer? evidencePoll;
+
+  Future<void> refreshEvidence({bool suspendActions = false}) async {
+    if (id == null || busy || (!evidenceSharing && !suspendActions)) return;
+    final repo = EvidenceScope.of(context);
+    if (repo == null) return;
+    final generation = repo.session.generation;
+    if (evidenceInFlight && !suspendActions) return;
+    evidenceInFlight = true;
+    final request = ++evidenceRequest;
+    final path = item;
+    if (suspendActions) setState(() => evidenceRefreshing = true);
+    bool current() =>
+        mounted &&
+        request == evidenceRequest &&
+        path == item &&
+        generation == repo.session.generation;
+    try {
+      final page = await widget
+          .request('GET', '$path/messages?limit=100')
+          .timeout(const Duration(seconds: 8));
+      if (!current()) return;
+      final next = (page['data'] as List).cast<Json>();
+      setState(() {
+        messages = next;
+        evidenceSharing = page['evidenceSharing'] == true;
+        evidenceFresh = true;
+        evidenceVersion++;
+      });
+    } catch (_) {
+      if (current()) setState(() => evidenceFresh = false);
+    } finally {
+      if (current()) {
+        setState(() {
+          evidenceRefreshing = false;
+          evidenceInFlight = false;
+        });
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && evidenceSharing) {
+      unawaited(refreshEvidence(suspendActions: true));
+    }
+  }
+
   List<Json> cases = [], messages = [];
   Json? consent, eligibility, detail, profile, preview;
   final sharedFiles = <String>{};
@@ -52,11 +107,22 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
     super.initState();
     id = widget.requestId;
     selected = widget.caseId;
+    WidgetsBinding.instance.addObserver(this);
+    evidencePoll = Timer.periodic(const Duration(seconds: 10), (_) {
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          !evidenceRefreshing) {
+        unawaited(refreshEvidence());
+      }
+    });
     load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    evidencePoll?.cancel();
     note.dispose();
     names.dispose();
     message.dispose();
@@ -89,6 +155,10 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
 
   Future<void> load() => run(fetch);
   Future<void> fetch() async {
+    evidenceRequest++;
+    evidenceInFlight = false;
+    evidenceRefreshing = false;
+    evidenceFresh = false;
     chosen.clear();
     preview = null;
     ready = false;
@@ -122,6 +192,8 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
         final page = await widget.request('GET', '$item/messages?limit=100');
         messages = (page['data'] as List).cast<Json>();
         evidenceSharing = page['evidenceSharing'] == true;
+        evidenceFresh = true;
+        evidenceVersion++;
         if ((page['unread'] as num? ?? 0) > 0) {
           await widget.request('POST', '$item/messages/read', body: {});
         }
@@ -573,6 +645,10 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
                   request: widget.request,
                   access: access,
                   refresh: load,
+                  refreshEvidence: () => refreshEvidence(suspendActions: true),
+                  revision: evidenceVersion,
+                  fresh: evidenceFresh,
+                  actionsReady: !evidenceRefreshing,
                   repo: repo,
                 ),
               for (final m in messages) ...[
@@ -581,7 +657,9 @@ class _ConsultationRequestState extends State<ConsultationRequestPage> {
                     key: ValueKey(m['id'] ?? m['attachment']['shareId']),
                     file: SharedFile.fromJson(m['attachment']),
                     path: item,
-                    read: access.enabled,
+                    read: access.enabled && evidenceFresh,
+                    actionsReady: !evidenceRefreshing,
+                    onAccessLost: () => refreshEvidence(suspendActions: true),
                     repo: repo,
                   ),
                 if (m['attachment'] is! Map ||
