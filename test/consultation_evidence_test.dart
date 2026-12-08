@@ -18,6 +18,134 @@ void evidenceWidgetFixtures() {
     }
   }
 
+  testWidgets('withdrawal retries the old grant and revokes all its receipts', (
+    tester,
+  ) async {
+    final revision = 'a' * 64;
+    final posted = <(String, Object?)>[];
+    var lost = true,
+        committed = false,
+        reshare = false,
+        revokedRemotely = false;
+    List<Map<String, Object?>> files() => [
+      for (final id in ['first', 'duplicate'])
+        {
+          'shareId': id,
+          'grantId': 'old-generation',
+          'revisionId': revision,
+          'filename': '$id.txt',
+          'availability': committed ? 'unavailable' : 'available',
+          'sizeBytes': 3,
+          'actions': ['open', 'download'],
+          'canWithdraw': !committed,
+        },
+      if (reshare)
+        {
+          'shareId': 'new',
+          'grantId': 'new-generation',
+          'revisionId': revision,
+          'filename': 'new.txt',
+          'availability': revokedRemotely ? 'unavailable' : 'available',
+          'sizeBytes': 3,
+          'actions': ['open', 'download'],
+          'canWithdraw': !revokedRemotely,
+        },
+    ];
+    final session = SessionController(
+      vault: TestVault(),
+      api: ApiClient(
+        origin: 'https://fixture.invalid',
+        transport: MockClient((r) async {
+          final path = r.url.path;
+          if (path.endsWith('/login')) return ok(tokens('KR'));
+          verify(r.headers['Authorization'], 'Bearer first');
+          if (path.endsWith('/r')) {
+            return ok({
+              'status': 'ENGAGED',
+              'requestedLawyer': {'name': 'Named lawyer', 'id': 'l'},
+            });
+          }
+          if (path.endsWith('/messages')) {
+            return ok({
+              'evidenceSharing': true,
+              'data': files()
+                  .map((f) => {'id': f['shareId'], 'attachment': f})
+                  .toList(),
+            });
+          }
+          if (path.endsWith('/evidence')) return ok({'items': files()});
+          if (path.endsWith('/withdraw')) {
+            posted.add((path, jsonDecode(r.body)));
+            committed = true;
+            if (lost) {
+              lost = false;
+              throw http.ClientException('reply lost after commit');
+            }
+            reshare = true;
+            return http.Response('', 204);
+          }
+          throw StateError('Unexpected $path');
+        }),
+      ),
+    );
+    await session.signIn(
+      tenant: 'KR',
+      email: 'fixture',
+      password: 'fixture',
+      remember: true,
+    );
+    final repo = EvidenceRepository(session);
+    await tester.pumpWidget(
+      EvidenceScope(
+        repository: repo,
+        child: MaterialApp(
+          home: ConsultationRequestPage(
+            request: session.request,
+            tenant: 'KR',
+            requestId: 'r',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(String text, {int at = 0}) async {
+      final target = find.text(text).at(at);
+      await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Withdraw sharing'), findsNothing);
+    await tap('Shared evidence');
+    expect(find.text('Withdraw sharing'), findsNWidgets(2));
+    await tap('Withdraw sharing');
+    expect(find.textContaining('Named lawyer'), findsWidgets);
+    await tap('Cancel');
+    expect(posted, isEmpty);
+    await tap('Withdraw sharing');
+    await tap('Withdraw');
+    expect(find.text('Open'), findsNothing);
+    await tap('Retry withdrawal');
+    expect(posted, hasLength(2));
+    for (final (path, payload) in posted) {
+      expect(path, endsWith('/evidence/first/withdraw'));
+      expect(payload, {'expectedGrantId': 'old-generation'});
+    }
+    expect(find.text('Retry withdrawal'), findsNothing);
+    expect(find.text('Open'), findsWidgets);
+    expect(find.text('Withdraw sharing'), findsOneWidget);
+    revokedRemotely = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Open'), findsNothing);
+    expect(find.text('Withdraw sharing'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    repo.dispose();
+    session.dispose();
+  });
+
   for (final tenant in ['PH', 'UK legacy', 'UK off', 'UK', 'KR']) {
     testWidgets('$tenant engagement evidence contract', (tester) async {
       final market = tenant.split(' ').first;

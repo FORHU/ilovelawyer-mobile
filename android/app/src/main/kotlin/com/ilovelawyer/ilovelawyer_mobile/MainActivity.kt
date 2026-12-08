@@ -7,18 +7,35 @@ import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
-    private var pending: Pair<File, MethodChannel.Result>? = null
+    private class Export(
+        val source: File,
+        val id: String,
+        val recheck: Boolean,
+        val result: MethodChannel.Result,
+        val canceled: AtomicBoolean = AtomicBoolean(false),
+    )
+
+    private lateinit var messenger: BinaryMessenger
+    private var pending: Export? = null
     private val saveRequest = 0x4e31
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ilovelawyer/evidence_export")
+        messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "ilovelawyer/evidence_export")
             .setMethodCallHandler { call, result ->
+                if (call.method == "cancel") {
+                    pending?.takeIf { it.id == call.argument<String>("id") }?.canceled?.set(true)
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
                 if (call.method != "save") {
                     result.notImplemented()
                     return@setMethodCallHandler
@@ -35,8 +52,9 @@ class MainActivity : FlutterActivity() {
                             ?: "application/octet-stream"
                         putExtra(Intent.EXTRA_TITLE, source.name)
                     }
+                    val id = requireNotNull(call.argument<String>("id"))
                     startActivityForResult(create, saveRequest)
-                    pending = source to result
+                    pending = Export(source, id, call.argument<Boolean>("recheck") == true, result)
                 } catch (e: Exception) {
                     result.error("save_unavailable", "System Save is unavailable.", null)
                 }
@@ -49,40 +67,70 @@ class MainActivity : FlutterActivity() {
             super.onActivityResult(requestCode, resultCode, data)
             return
         }
-        val (source, result) = pending ?: return
+        val export = pending ?: return
         val destination = data?.data
         if (resultCode != Activity.RESULT_OK || destination == null) {
             pending = null
-            result.success(false)
+            export.result.success(false)
             return
         }
-        // The picker grants write access to precisely the selected content URI.
+        if (export.canceled.get()) {
+            finishExport(export, destination, allowed = false)
+        } else if (export.recheck) {
+            // Authenticate again after the picker returns, before writing any bytes.
+            MethodChannel(messenger, "ilovelawyer/evidence_export/${export.id}")
+                .invokeMethod("authorize", null, object : MethodChannel.Result {
+                    override fun success(result: Any?) = finishExport(export, destination, result == true)
+                    override fun error(code: String, message: String?, details: Any?) =
+                        finishExport(export, destination, allowed = false)
+                    override fun notImplemented() = finishExport(export, destination, allowed = false)
+                })
+        } else {
+            finishExport(export, destination, allowed = true)
+        }
+    }
+
+    private fun finishExport(export: Export, destination: Uri, allowed: Boolean) {
         Thread {
-            val saved = runCatching { copyExport(source, destination) }.isSuccess
+            val saved = if (allowed && !export.canceled.get()) {
+                runCatching { copyExport(export, destination) }.isSuccess
+            } else {
+                deleteDestination(destination)
+                false
+            }
             runOnUiThread {
                 pending = null
-                if (saved) result.success(true) else result.error("save_failed", "Could not save file.", null)
+                if (saved) export.result.success(true)
+                else if (!allowed || export.canceled.get()) export.result.success(false)
+                else export.result.error("save_failed", "Could not save file.", null)
             }
         }.start()
     }
 
-    private fun copyExport(source: File, destination: Uri) {
+    private fun deleteDestination(destination: Uri) {
+        if (destination.scheme == "content") {
+            runCatching { DocumentsContract.deleteDocument(contentResolver, destination) }
+        }
+    }
+
+    private fun copyExport(export: Export, destination: Uri) {
         require(destination.scheme == "content")
         try {
-            source.inputStream().use { input ->
+            export.source.inputStream().use { input ->
                 val stream = contentResolver.openOutputStream(destination, "w") ?: throw IOException()
                 stream.use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
-                        if (!source.exists()) throw IOException()
+                        if (export.canceled.get() || !export.source.exists()) throw IOException()
                         val count = input.read(buffer)
                         if (count < 0) break
                         output.write(buffer, 0, count)
                     }
                 }
             }
+            if (export.canceled.get()) throw IOException()
         } catch (e: Exception) {
-            runCatching { DocumentsContract.deleteDocument(contentResolver, destination) }
+            deleteDestination(destination)
             throw e
         }
     }

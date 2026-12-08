@@ -23,7 +23,8 @@ void main() {
         partial = Completer<void>(),
         resume = Completer<void>();
     final fileReads = <String>[];
-    var mode = 'short';
+    var mode = 'short', headReads = 0;
+    var denyAfterPicker = false;
     final session = SessionController(
       vault: TestVault(),
       api: ApiClient(
@@ -40,6 +41,13 @@ void main() {
             '/api/client/lawyer-requests/r/evidence/s/file',
           );
           expect(request.headers['Authorization'], 'Bearer first');
+          if (request.method == 'HEAD') {
+            headReads++;
+            return http.StreamedResponse(
+              const Stream.empty(),
+              denyAfterPicker && headReads >= 2 ? 404 : 200,
+            );
+          }
           fileReads.add(request.url.query);
           Stream<List<int>> chunks() async* {
             yield bytes.sublist(0, 2);
@@ -85,6 +93,7 @@ void main() {
             read: true,
             file: SharedFile.fromJson({
               'shareId': 's',
+              'grantId': 'generation',
               'revisionId': 'a' * 64,
               'filename': '증거-evidence-fixture.txt',
               'contentType': 'text/plain',
@@ -131,6 +140,17 @@ void main() {
       await waitFor('File saved.');
       expect(await privateDirs(), existing);
       expect(fileReads, ['', '', '', 'download=1', 'download=1']);
+      if (Platform.isAndroid) {
+        expect(headReads, 3);
+        headReads = 0;
+        denyAfterPicker = true;
+        await tester.tap(find.text('Save'));
+        await waitFor('File unavailable');
+        await waitFor('Canceled.');
+        expect(headReads, 2);
+        expect(find.text('Save'), findsNothing);
+        expect(await privateDirs(), existing);
+      }
     }
     await tester.pumpWidget(const SizedBox());
     repo.dispose();

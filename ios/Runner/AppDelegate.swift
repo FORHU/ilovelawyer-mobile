@@ -4,6 +4,8 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
   private var pendingExport: FlutterResult?
+  private var pendingExportId: String?
+  private weak var exportPicker: UIDocumentPickerViewController?
 
   override func application(
     _ application: UIApplication,
@@ -17,15 +19,26 @@ import UIKit
     let channel = FlutterMethodChannel(name: "ilovelawyer/evidence_export",
                                        binaryMessenger: engineBridge.applicationRegistrar.messenger())
     channel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "cancel" {
+        let id = (call.arguments as? [String: Any])?["id"] as? String
+        if let self, let id, self.pendingExportId == id {
+          let picker = self.exportPicker
+          self.finishExport(false)
+          picker?.dismiss(animated: true)
+        }
+        result(nil)
+        return
+      }
       guard call.method == "save" else { result(FlutterMethodNotImplemented); return }
       guard let self, self.pendingExport == nil,
-            let args = call.arguments as? [String: String], let path = args["path"],
+            let args = call.arguments as? [String: Any], let path = args["path"] as? String,
+            let id = args["id"] as? String, let name = args["name"] as? String,
             let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
       else { result(FlutterError(code: "save_unavailable", message: "Files is unavailable.", details: nil)); return }
       let source = URL(fileURLWithPath: path).resolvingSymlinksInPath()
       let folder = source.deletingLastPathComponent()
       guard folder.deletingLastPathComponent().path == cache.resolvingSymlinksInPath().path,
-            folder.lastPathComponent.hasPrefix("shared-evidence-"), source.lastPathComponent == args["name"],
+            folder.lastPathComponent.hasPrefix("shared-evidence-"), source.lastPathComponent == name,
             FileManager.default.fileExists(atPath: source.path),
             let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }),
@@ -40,17 +53,25 @@ import UIKit
       }
       picker.delegate = self
       self.pendingExport = result
+      self.pendingExportId = id
+      self.exportPicker = picker
       presenter.present(picker, animated: true)
     }
   }
 
-  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-    pendingExport?(!urls.isEmpty)
+  private func finishExport(_ saved: Bool) {
+    let reply = pendingExport
     pendingExport = nil
+    pendingExportId = nil
+    exportPicker = nil
+    reply?(saved)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    if controller === exportPicker { finishExport(!urls.isEmpty) }
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-    pendingExport?(false)
-    pendingExport = nil
+    if controller === exportPicker { finishExport(false) }
   }
 }
