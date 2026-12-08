@@ -1,4 +1,5 @@
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -28,6 +29,83 @@ Future<void> upload(
   confirming: () {},
 );
 void main() {
+  testWidgets(
+    'repeated picker paths share a pending upload and same-name files stay distinct',
+    (tester) async {
+      XFile file(String directory, int byte) => XFile.fromData(
+        Uint8List.fromList([byte]),
+        path: '/$directory/bank.txt',
+        name: 'bank.txt',
+      );
+      final lostConfirmation = Completer<void>();
+      final overlappingPick = Completer<List<XFile>>();
+      final registered = <String, Map<String, dynamic>>{};
+      final confirmations = <String>[];
+      final uploaded = <int>[];
+      var grants = 0, picks = 0;
+      final repo = DocumentsRepository(
+        apiOrigin: origin,
+        clientWebOrigin: () => origin,
+        storageClient: () => MockClient((request) async {
+          uploaded.add(request.bodyBytes.single);
+          return http.Response('', 200);
+        }),
+        request: (method, path, {body}) async {
+          if (path.endsWith('/folders')) return {'folders': []};
+          if (path.endsWith('/presign')) {
+            return {
+              'key': 'key-${++grants}',
+              'uploadUrl': 'https://storage.example.test/put',
+            };
+          }
+          if (method == 'GET') return {'documents': registered.values.toList()};
+          final key = (body as Map)['key'] as String;
+          confirmations.add(key);
+          if (registered.containsKey(key)) {
+            throw StateError('Upload grant already consumed');
+          }
+          final doc = registered[key] = {
+            'id': key,
+            'name': 'bank.txt',
+            'status': 'READY',
+          };
+          if (confirmations.length == 1) await lostConfirmation.future;
+          return doc;
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: CaseDocuments(
+            caseId: 'c1',
+            repository: repo,
+            pickFiles: () async => ++picks == 1
+                ? [file('a', 10), file('a', 10), file('b', 20)]
+                : await overlappingPick.future,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add files'));
+      await tester.pump();
+      expect(confirmations, ['key-1']);
+      await tester.tap(find.text('Add files'));
+      await tester.pump();
+      lostConfirmation.completeError(StateError('Lost acknowledgement'));
+      await tester.pumpAndSettle();
+      overlappingPick.complete([file('a', 10), file('b', 20)]);
+      await tester.pumpAndSettle();
+      expect(uploaded, [10, 20]);
+      await tester.tap(find.byTooltip('Retry upload'));
+      await tester.pumpAndSettle();
+      expect(grants, 2);
+      expect(uploaded, [10, 20]);
+      expect(confirmations, ['key-1', 'key-2', 'key-1']);
+      expect(registered, hasLength(2));
+    },
+  );
+
   test(
     'story file retries a lost staging response without confirming it',
     () async {
