@@ -140,6 +140,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
   String? selected, error;
   String? id;
   bool busy = false, ready = false;
+  bool savingApproval = false;
   final chosen = <String>{};
   final approvalChosen = <String>{};
   UpfrontApproval? upfront;
@@ -197,28 +198,45 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
     super.dispose();
   }
 
-  Future<void> run(Future<void> Function() fn) async {
+  Future<void> run(
+    Future<void> Function() fn, {
+    bool approvalSave = false,
+  }) async {
     if (busy) return;
     setState(() {
       busy = true;
+      savingApproval = approvalSave;
       error = null;
     });
     try {
       await fn();
     } catch (e) {
       if (mounted) {
-        setState(
-          () => error = e is ApiException
+        setState(() {
+          final unconfirmedSave =
+              approvalSave &&
+              ready &&
+              consent != null &&
+              (e is! ApiException || e.statusCode == 0 || e.statusCode >= 500);
+          error = unconfirmedSave
+              ? t(
+                  'Could not confirm that consent was saved. Try again.',
+                  '동의 저장을 확인하지 못했습니다. 다시 시도해 주세요.',
+                )
+              : e is ApiException
               ? e.message
               : t(
                   'Could not update this request. Try again.',
                   '요청을 처리하지 못했습니다. 다시 시도해 주세요.',
-                ),
-        );
+                );
+        });
       }
     } finally {
       if (mounted) {
-        setState(() => busy = false);
+        setState(() {
+          busy = false;
+          savingApproval = false;
+        });
         if (reloadConsentOnResume) {
           reloadConsentOnResume = false;
           if (tracksScopedConsent && pendingConsent == null) unawaited(load());
@@ -640,13 +658,15 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
       rethrow;
     }
     await fetch();
-  });
+  }, approvalSave: id != null);
   Future<void> change(
     String action,
     String title, {
     bool reason = false,
   }) async {
     String input = '';
+    final ending = action == 'end';
+    final colors = Theme.of(context).colorScheme;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -660,12 +680,21 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
             : null,
         actions: [
           TextButton(
+            autofocus: ending,
             onPressed: () => Navigator.pop(ctx, false),
             child: Text(t('Cancel', '취소')),
           ),
           FilledButton(
+            style: ending
+                ? FilledButton.styleFrom(
+                    backgroundColor: colors.error,
+                    foregroundColor: colors.onError,
+                  )
+                : null,
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(t('Confirm', '확인')),
+            child: Text(
+              ending ? t('End engagement', '상담 종료') : t('Confirm', '확인'),
+            ),
           ),
         ],
       ),
@@ -768,16 +797,23 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
           approval: true,
         ),
     ],
-    FilledButton(
-      key: const Key('submit-consultation'),
-      onPressed: agreed && !locked ? save : null,
-      child: Text(
-        id == null
-            ? t('Send request', '상담 요청 보내기')
-            : t('Save consent', '동의 저장'),
-      ),
-    ),
+    if (id != null)
+      Align(alignment: AlignmentDirectional.centerStart, child: submitButton())
+    else
+      submitButton(),
   ];
+
+  FilledButton submitButton() => FilledButton(
+    key: const Key('submit-consultation'),
+    onPressed: agreed && !locked ? save : null,
+    child: Text(
+      id == null
+          ? t('Send request', '상담 요청 보내기')
+          : savingApproval
+          ? t('Saving…', '저장 중…')
+          : t('Save consent', '동의 저장'),
+    ),
+  );
   List<Widget> fileChoices() {
     final files =
         (preview?['documents'] as List?)?.cast<Json>() ?? const <Json>[];
@@ -866,6 +902,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
   @override
   Widget build(BuildContext context) {
     final status = detail?['status'];
+    final colors = Theme.of(context).colorScheme;
     final repo = EvidenceScope.of(context);
     final access = EvidenceAccess(evidenceSharing, detail);
     return Scaffold(
@@ -1038,6 +1075,16 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
               ...fileChoices(),
             ],
             if (consent != null) ...choices(),
+            if (kr &&
+                detail?['workflow'] == 'KR_DIRECT' &&
+                (status == 'CLAIMED' || status == 'ENGAGED') &&
+                (consentState == null
+                    ? (detail?['approvalConsented'] == true)
+                    : consentState?['status'] == 'VALID'))
+              Semantics(
+                liveRegion: true,
+                child: Text(t('Consent saved', '동의가 저장되었습니다')),
+              ),
             if (['REQUESTED', 'ROUTED', 'CLAIMED'].contains(status))
               TextButton(
                 onPressed: locked
@@ -1127,14 +1174,28 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
                     child: Text(t('Request further work', '추가 작업 요청')),
                   ),
                 ],
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () => change(
-                          'end',
-                          t('End this engagement?', '상담을 종료할까요?'),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colors.error,
+                        side: BorderSide(
+                          color: busy
+                              ? Theme.of(context).disabledColor
+                              : colors.error,
                         ),
-                  child: Text(t('End engagement', '상담 종료')),
+                      ),
+                      onPressed: busy
+                          ? null
+                          : () => change(
+                              'end',
+                              t('End this engagement?', '상담을 종료할까요?'),
+                            ),
+                      child: Text(t('End engagement', '상담 종료')),
+                    ),
+                  ),
                 ),
               ],
             ],
