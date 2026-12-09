@@ -203,4 +203,310 @@ void main() {
       },
     );
   }
+  unreadableFileNotices();
+}
+
+/// FORHU/ilovelawyer-client#316: name the uploaded files the lawyer will not
+/// receive, in a toast that stays until dismissed, without blocking Send.
+void unreadableFileNotices() {
+  const en = Locale('en'), ko = Locale('ko');
+  const copy = {
+    'lead': {
+      'en':
+          'Some of your uploaded documents cannot be read and will not be sent to the lawyer. Please upload a supported file format or replace the affected documents if you want the lawyer to review them.',
+      'ko':
+          '업로드한 일부 서류를 읽을 수 없어 변호사에게 전송되지 않습니다. 변호사가 검토하기를 원하시면 지원되는 파일 형식으로 올리거나 해당 서류를 교체해 주세요.',
+    },
+    'pendingLead': {
+      'en':
+          'Some of your selected documents are still being read and may not be sent to the lawyer.',
+      'ko': '선택한 일부 서류를 아직 읽는 중이어서 변호사에게 전송되지 않을 수 있습니다.',
+    },
+    'CORRUPTED': {'en': 'damaged', 'ko': '손상됨'},
+    'UNSUPPORTED': {'en': 'unsupported file type', 'ko': '지원되지 않는 파일 형식'},
+    'PROCESSING_FAILED': {
+      'en': "couldn't be read just now (retry from Documents)",
+      'ko': '지금은 읽을 수 없음 (서류에서 다시 시도)',
+    },
+    'PENDING': {
+      'en': 'still being read, may not be sent',
+      'ko': '아직 읽는 중, 전송되지 않을 수 있음',
+    },
+    'more1': {'en': '+1 more', 'ko': '외 1개'},
+    'more2': {'en': '+2 more', 'ko': '외 2개'},
+    'send': {'en': 'Send request', 'ko': '상담 요청 보내기'},
+    'open': {'en': 'Open Documents', 'ko': '서류 보기'},
+  };
+
+  Map<String, dynamic> file(String id, String name, String reason) => {
+    'id': id,
+    'name': name,
+    'reason': reason,
+  };
+
+  Future<List<Map>> open(
+    WidgetTester t, {
+    required String tenant,
+    required Locale locale,
+    List<Map<String, dynamic>>? excluded,
+    bool phFails = false,
+    List<String>? calls,
+  }) async {
+    t.view.physicalSize = const Size(560, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final posts = <Map>[];
+    Future<dynamic> api(String m, String path, {Object? body}) async {
+      calls?.add('$m $path');
+      if (path == '/client/cases') {
+        return <Map<String, dynamic>>[
+          {'id': 'c', 'title': 'Deposit'},
+        ];
+      }
+      if (path == '/client/cases/c/consultation-preview') {
+        expect(tenant, isNot('PH'));
+        return <String, dynamic>{
+          'summary': 'Summary',
+          'requestSummary': 'Brief',
+          'caseAreas': ['Housing'],
+          'summaryVersion': 'v1',
+          // FAILED files never come back as documents; PENDING ones do.
+          'documents': [
+            <String, dynamic>{'id': 'a', 'name': 'Deposit.pdf'},
+            <String, dynamic>{'id': 'b', 'name': 'Lease.txt'},
+          ],
+          'excludedDocuments': ?excluded,
+        };
+      }
+      if (path == '/client/cases/c/excluded-documents') {
+        expect(tenant, 'PH');
+        if (phFails) throw const ApiException(500, 'down');
+        return <String, dynamic>{'excludedDocuments': ?excluded};
+      }
+      if (path.contains('/eligibility?')) return {'eligible': true};
+      if (path.contains('/consent?')) {
+        return <String, dynamic>{
+          'version': 'v4',
+          'workflow': tenant == 'KR' ? 'KR_DIRECT' : 'DIRECT',
+          'consentText': 'Current wording',
+          'sharingVersion': 'sharing1',
+          'permissions': <Map<String, dynamic>>[
+            {'purpose': 'PARTIES', 'text': 'Party names'},
+          ],
+        };
+      }
+      if (path == '/client/lawyers/l') {
+        return <String, dynamic>{
+          'id': 'l',
+          'name': 'Kim',
+          'registrationNumber': 'REG',
+        };
+      }
+      if (path == '/client/lawyer-requests' && m == 'POST') {
+        posts.add(body as Map);
+        return {'id': 'r'};
+      }
+      if (path == '/client/lawyer-requests/r') {
+        return <String, dynamic>{
+          'id': 'r',
+          'status': 'REQUESTED',
+          'requestedLawyer': {'id': 'l', 'name': 'Kim'},
+        };
+      }
+      fail('$m $path');
+    }
+
+    await t.pumpWidget(
+      MaterialApp(
+        locale: locale,
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: ConsultationRequestPage(
+          request: api,
+          tenant: tenant,
+          caseId: 'c',
+          lawyer: {'id': 'l', 'name': 'Kim'},
+          documents: DocumentsRepository(
+            request: api,
+            apiOrigin: Uri.parse('https://api.example.test'),
+            clientWebOrigin: () => Uri.parse('https://client.example.test'),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    return posts;
+  }
+
+  final notice = find.byKey(const Key('unreadable-files-notice'));
+  Finder inNotice(String text) =>
+      find.descendant(of: notice, matching: find.text(text));
+  Future<void> toggle(WidgetTester t, Key key) async {
+    // Flip the control directly: the notice may cover the end of the form.
+    final tile = t.widget<CheckboxListTile>(find.byKey(key));
+    tile.onChanged!(!(tile.value ?? false));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> agree(WidgetTester t, String tenant) => toggle(
+    t,
+    ValueKey(tenant == 'KR' ? 'permission-PARTIES' : 'permission-consent'),
+  );
+
+  for (final locale in [en, ko]) {
+    final l = locale.languageCode;
+    String c(String key) => copy[key]![l]!;
+
+    for (final tenant in ['UK', 'KR']) {
+      testWidgets(
+        '$tenant/$l: notice names unreadable files, keeps Send enabled, and omits them from sharedDocumentIds',
+        (t) async {
+          final posts = await open(
+            t,
+            tenant: tenant,
+            locale: locale,
+            excluded: [
+              file('b', 'Lease.txt', 'PENDING'),
+              file('x1', 'Scan.pdf', 'CORRUPTED'),
+              file('x2', 'Voice.webm', 'UNSUPPORTED'),
+              file('x3', 'Photo.heic', 'PROCESSING_FAILED'),
+              file('x4', 'Old.pdf', 'CORRUPTED'),
+            ],
+          );
+          expect(notice, findsOneWidget);
+          expect(inNotice(c('lead')), findsOneWidget);
+          expect(inNotice('• Scan.pdf — ${c('CORRUPTED')}'), findsOneWidget);
+          expect(
+            inNotice('• Voice.webm — ${c('UNSUPPORTED')}'),
+            findsOneWidget,
+          );
+          expect(
+            inNotice('• Photo.heic — ${c('PROCESSING_FAILED')}'),
+            findsOneWidget,
+          );
+          // Past the first three, the rest are counted.
+          expect(find.textContaining('Old.pdf'), findsNothing);
+          expect(inNotice(c('more1')), findsOneWidget);
+          expect(inNotice(c('open')), findsOneWidget);
+          // The PENDING file is not selected, so it is not listed.
+          expect(find.textContaining('Lease.txt —'), findsNothing);
+
+          // Selecting the PENDING file adds it and the toast is shown again.
+          await toggle(t, const ValueKey('share-file-b'));
+          expect(notice, findsOneWidget);
+          expect(inNotice('• Lease.txt — ${c('PENDING')}'), findsOneWidget);
+          expect(inNotice(c('more2')), findsOneWidget);
+          // Deselecting removes it.
+          await toggle(t, const ValueKey('share-file-b'));
+          expect(find.textContaining('Lease.txt —'), findsNothing);
+          expect(inNotice(c('more1')), findsOneWidget);
+
+          // It does not close on a timer.
+          await t.pump(const Duration(minutes: 5));
+          await t.pumpAndSettle();
+          expect(notice, findsOneWidget);
+
+          await toggle(t, const Key('select-all-files'));
+          await agree(t, tenant);
+          final send = find.widgetWithText(FilledButton, c('send'));
+          expect(t.widget<FilledButton>(send).onPressed, isNotNull);
+          t.widget<FilledButton>(send).onPressed!();
+          await t.pumpAndSettle();
+          expect(posts.single['sharedDocumentIds']..sort(), ['a', 'b']);
+          // Once sent, the notice for the form is gone.
+          expect(notice, findsNothing);
+        },
+      );
+    }
+
+    testWidgets(
+      'UK/$l: a selected PENDING file alone uses the still-being-read lead, and dismissal sticks',
+      (t) async {
+        await open(
+          t,
+          tenant: 'UK',
+          locale: locale,
+          excluded: [file('b', 'Lease.txt', 'PENDING')],
+        );
+        expect(notice, findsNothing);
+        await toggle(t, const ValueKey('share-file-b'));
+        expect(inNotice(c('pendingLead')), findsOneWidget);
+        expect(inNotice('• Lease.txt — ${c('PENDING')}'), findsOneWidget);
+        expect(find.text(c('lead')), findsNothing);
+        await t.tap(
+          find.descendant(of: notice, matching: find.byType(IconButton)),
+        );
+        await t.pumpAndSettle();
+        expect(notice, findsNothing);
+        // Unrelated changes do not bring a dismissed notice back.
+        await toggle(t, const Key('share-conversation'));
+        expect(notice, findsNothing);
+        // A change to the affected files does.
+        await toggle(t, const ValueKey('share-file-b'));
+        await toggle(t, const ValueKey('share-file-b'));
+        expect(inNotice('• Lease.txt — ${c('PENDING')}'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'UK/$l: no notice when the API has no excludedDocuments field',
+      (t) async {
+        final posts = await open(t, tenant: 'UK', locale: locale);
+        expect(notice, findsNothing);
+        await toggle(t, const Key('select-all-files'));
+        await agree(t, 'UK');
+        await t.tap(find.widgetWithText(FilledButton, c('send')));
+        await t.pumpAndSettle();
+        expect(posts.single['sharedDocumentIds']..sort(), ['a', 'b']);
+      },
+    );
+
+    testWidgets('PH/$l: the notice comes from excluded-documents', (t) async {
+      final calls = <String>[];
+      final posts = await open(
+        t,
+        tenant: 'PH',
+        locale: locale,
+        calls: calls,
+        excluded: [
+          file('p', 'Receipt.jpg', 'PENDING'),
+          file('x', 'Scan.pdf', 'CORRUPTED'),
+        ],
+      );
+      expect(calls, contains('GET /client/cases/c/excluded-documents'));
+      expect(
+        calls.where((call) => call.contains('consultation-preview')),
+        isEmpty,
+      );
+      expect(inNotice(c('lead')), findsOneWidget);
+      // PH sends every file, so files still being read are always listed.
+      expect(inNotice('• Receipt.jpg — ${c('PENDING')}'), findsOneWidget);
+      expect(inNotice('• Scan.pdf — ${c('CORRUPTED')}'), findsOneWidget);
+      await agree(t, 'PH');
+      final send = find.widgetWithText(FilledButton, c('send'));
+      expect(t.widget<FilledButton>(send).onPressed, isNotNull);
+      t.widget<FilledButton>(send).onPressed!();
+      await t.pumpAndSettle();
+      expect(posts, hasLength(1));
+    });
+
+    testWidgets(
+      'PH/$l: a failed excluded-documents call does not block the request',
+      (t) async {
+        final posts = await open(
+          t,
+          tenant: 'PH',
+          locale: locale,
+          phFails: true,
+          excluded: [file('x', 'Scan.pdf', 'CORRUPTED')],
+        );
+        expect(notice, findsNothing);
+        await agree(t, 'PH');
+        await t.tap(find.widgetWithText(FilledButton, c('send')));
+        await t.pumpAndSettle();
+        expect(posts, hasLength(1));
+      },
+    );
+  }
 }

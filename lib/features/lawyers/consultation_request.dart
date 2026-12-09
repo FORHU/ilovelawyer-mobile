@@ -10,7 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../cases/case_repository.dart';
 import '../../core/network/api_client.dart';
 import '../cases/client_shell.dart';
-import '../documents/documents_repository.dart';
+import '../documents/case_documents.dart';
 import '../documents/original_preview.dart';
 
 class ConsultationRequestPage extends StatefulWidget {
@@ -102,6 +102,156 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
   final sharedFiles = <String>{};
   bool openingOriginal = false;
 
+  /// Uploaded files the lawyer will not receive (or may not, while still being
+  /// read). UK/KR come from the consultation preview, PH from its own endpoint.
+  List<Json> excluded = [];
+  String noticeKey = '';
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? notice;
+  ScaffoldMessengerState? messenger;
+
+  static List<Json> parseExcluded(Object? raw) => [
+    if (raw is List)
+      for (final row in raw)
+        if (row is Map && row['id'] is String && row['name'] is String)
+          {
+            'id': row['id'],
+            'name': row['name'],
+            'reason': row['reason'] is String ? row['reason'] : '',
+          },
+  ];
+
+  Future<List<Json>> excludedForPh(String caseId) async {
+    try {
+      final result = await widget.request(
+        'GET',
+        '/client/cases/${Uri.encodeComponent(caseId)}/excluded-documents',
+      );
+      return parseExcluded(result is Map ? result['excludedDocuments'] : null);
+    } catch (_) {
+      // The notice is informational: never block the request on it.
+      return [];
+    }
+  }
+
+  /// Files to name in the notice. Files still being read only matter when the
+  /// client chose to share them; PH shares every file.
+  List<Json> get unreadable => [
+    for (final file in excluded)
+      if (file['reason'] != 'PENDING' ||
+          !selective ||
+          sharedFiles.contains(file['id']))
+        file,
+  ];
+
+  String reasonText(Object? reason) => switch (reason) {
+    'CORRUPTED' => t('damaged', '손상됨'),
+    'UNSUPPORTED' => t('unsupported file type', '지원되지 않는 파일 형식'),
+    'PENDING' => t(
+      'still being read, may not be sent',
+      '아직 읽는 중, 전송되지 않을 수 있음',
+    ),
+    _ => t(
+      "couldn't be read just now (retry from Documents)",
+      '지금은 읽을 수 없음 (서류에서 다시 시도)',
+    ),
+  };
+
+  static const noticeLimit = 3;
+
+  void syncNotice() {
+    final files = unreadable;
+    final key = files.map((f) => '${f['id']}:${f['reason']}').join('|');
+    if (key == noticeKey) return;
+    noticeKey = key;
+    final m = messenger;
+    if (m == null || !mounted) return;
+    if (notice != null) {
+      notice = null;
+      m.hideCurrentSnackBar();
+    }
+    if (files.isEmpty) return;
+    final pendingOnly = files.every((f) => f['reason'] == 'PENDING');
+    final more = files.length - noticeLimit;
+    final repo = widget.documents;
+    final controller = m.showSnackBar(
+      SnackBar(
+        key: const Key('unreadable-files-notice'),
+        persist: true,
+        showCloseIcon: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              pendingOnly
+                  ? t(
+                      'Some of your selected documents are still being read and may not be sent to the lawyer.',
+                      '선택한 일부 서류를 아직 읽는 중이어서 변호사에게 전송되지 않을 수 있습니다.',
+                    )
+                  : t(
+                      'Some of your uploaded documents cannot be read and will not be sent to the lawyer. Please upload a supported file format or replace the affected documents if you want the lawyer to review them.',
+                      '업로드한 일부 서류를 읽을 수 없어 변호사에게 전송되지 않습니다. 변호사가 검토하기를 원하시면 지원되는 파일 형식으로 올리거나 해당 서류를 교체해 주세요.',
+                    ),
+            ),
+            const SizedBox(height: 6),
+            for (final file in files.take(noticeLimit))
+              Text(
+                '• ${file['name']} — ${reasonText(file['reason'])}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            if (more > 0) Text(t('+$more more', '외 $more개')),
+          ],
+        ),
+        action: repo == null || selected == null
+            ? null
+            : SnackBarAction(
+                label: t('Open Documents', '서류 보기'),
+                onPressed: () => unawaited(openDocuments(repo, selected!)),
+              ),
+      ),
+    );
+    setState(() => notice = controller);
+    controller.closed.then((_) {
+      if (mounted && identical(notice, controller)) {
+        setState(() => notice = null);
+      }
+    });
+  }
+
+  Future<void> openDocuments(DocumentsRepository repo, String caseId) async {
+    // Leaving for Documents is not a dismissal: show the notice again on return
+    // if files are still affected.
+    noticeKey = '';
+    notice = null;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CaseDocuments(
+          caseId: caseId,
+          repository: repo,
+          inCaseWorkspace: true,
+        ),
+      ),
+    );
+    if (!mounted || id != null || caseId != selected) return;
+    try {
+      final next = selective
+          ? parseExcluded(
+              (await widget.request(
+                    'GET',
+                    '/client/cases/${Uri.encodeComponent(caseId)}/consultation-preview',
+                  )
+                  as Json)['excludedDocuments'],
+            )
+          : await excludedForPh(caseId);
+      if (!mounted || id != null || caseId != selected) return;
+      setState(() => excluded = next);
+    } catch (_) {
+      // Keep the last known list.
+    }
+    syncNotice();
+  }
+
   Future<void> previewFile(
     DocumentsRepository repo,
     String caseId,
@@ -188,7 +338,21 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    messenger = ScaffoldMessenger.maybeOf(context);
+  }
+
+  @override
   void dispose() {
+    final m = messenger;
+    if (notice != null && m != null) {
+      notice = null;
+      // The messenger outlives this page; don't leave the notice behind.
+      scheduleMicrotask(() {
+        if (m.mounted) m.hideCurrentSnackBar();
+      });
+    }
     WidgetsBinding.instance.removeObserver(this);
     evidencePoll?.cancel();
     scopeExpiry?.cancel();
@@ -267,6 +431,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
       change();
       if (upfront != null) resetScope();
     });
+    syncNotice();
     if (upfront != null) unawaited(refreshScope());
   }
 
@@ -341,6 +506,8 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
         current['documents'] is! List) {
       throw const FormatException('Incomplete consultation preview');
     }
+    // A missing field (older API) means nothing is excluded.
+    excluded = parseExcluded(current['excludedDocuments']);
     final ids = (current['documents'] as List)
         .whereType<Map>()
         .map((doc) => doc['id'])
@@ -360,6 +527,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
     resetScope();
     upfront = null;
     preview = null;
+    excluded = [];
     ready = false;
     evidenceSharing = false;
     eligibility = null;
@@ -439,6 +607,8 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
         if (eligibility!['eligible'] == true) {
           if (selective) {
             preview = await fetchPreview();
+          } else {
+            excluded = await excludedForPh(selected!);
           }
           consent =
               await widget.request(
@@ -467,6 +637,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
     }
     if (mounted) {
       setState(() => ready = true);
+      syncNotice();
       if (upfront != null) unawaited(refreshScope());
     }
   }
@@ -908,7 +1079,9 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
     return Scaffold(
       appBar: AppBar(),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        // The notice floats over the end of the form until dismissed; leave
+        // room so Send can still be scrolled above it.
+        padding: EdgeInsets.fromLTRB(20, 20, 20, notice == null ? 20 : 360),
         children: [
           FolderCover(
             id != null && ['REQUESTED', 'ROUTED', 'CLAIMED'].contains(status)
