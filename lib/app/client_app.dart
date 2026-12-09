@@ -470,6 +470,7 @@ class _ClientAppState extends State<ClientApp> {
                       key: ValueKey(id),
                       repo: cases,
                       caseId: id,
+                      ukRegion: session.tenantCode == 'UK',
                       korean:
                           session.tenantCode == 'KR' &&
                           Localizations.localeOf(ctx).languageCode == 'ko',
@@ -493,6 +494,9 @@ class _ClientAppState extends State<ClientApp> {
                 GoRoute(
                   path: 'questions',
                   builder: (_, s) => CaseQuestions(
+                    onCaseChanged: () {
+                      if (mounted) cases.refresh();
+                    },
                     confirmRecording: (ctx) =>
                         confirmStoryConsent(ctx, session, recording: true),
                     onReviewConsent: (context) =>

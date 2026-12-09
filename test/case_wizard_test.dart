@@ -65,6 +65,19 @@ void main() {
         await tap(find.text('Choose type of issue'));
         await tap(find.text('Housing'));
         await tap(find.text('Done'));
+        final city = {
+          'UK': 'Glasgow',
+          'KR': '수원시',
+          'PH': 'Quezon City',
+        }[market]!;
+        final placeField = find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              w.maxLength == 120 &&
+              w.decoration?.hintText?.startsWith('e.g.') == true,
+        );
+        await tester.ensureVisible(placeField);
+        await tester.enterText(placeField, city);
         if (market == 'UK') {
           await tap(find.text('Scotland'));
         }
@@ -96,6 +109,7 @@ void main() {
           {'name': 'Alex', 'role': 'Opposing party'},
         ]);
         expect(requests.single['side'], 'CLAIMANT');
+        expect(requests.single['where'], city);
         if (market == 'UK') {
           expect(requests.single['ukJurisdiction'], 'Scotland');
           expect(requests.single['budget'], {
@@ -105,6 +119,8 @@ void main() {
           });
         } else {
           expect(requests.single.containsKey('budget'), false);
+          expect(requests.single['ukJurisdiction'], isNull);
+          expect(requests.single['outsideUk'], false);
         }
         expect(tester.takeException(), isNull);
       },

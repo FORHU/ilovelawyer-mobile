@@ -43,35 +43,44 @@ class _FollowupFrame extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  TextButton.icon(
-                    icon: const Icon(Icons.arrow_back, size: 16),
-                    onPressed: () => context.go(home),
-                    label: Text(
-                      _copy(context, 'Your case', '내 사건'),
-                      style: const TextStyle(
-                        decoration: TextDecoration.underline,
+                  Flexible(
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.arrow_back, size: 16),
+                      onPressed: () => context.go(home),
+                      label: Text(
+                        _copy(context, 'Your case', '내 사건'),
+                        style: const TextStyle(
+                          decoration: TextDecoration.underline,
+                        ),
                       ),
                     ),
                   ),
-                  PopupMenuButton<String>(
-                    onSelected: (v) => context.go(v),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: home,
-                        child: Text(_copy(context, 'Case overview', '사건 개요')),
-                      ),
-                      PopupMenuItem(
-                        value: '$home/documents',
-                        child: Text(_copy(context, 'Documents', '문서')),
-                      ),
-                    ],
-                    child: Padding(
-                      padding: const EdgeInsets.all(9),
-                      child: Row(
-                        children: [
-                          Text(_copy(context, 'Case details', '사건 정보')),
-                          const Icon(Icons.expand_more, size: 16),
-                        ],
+                  Flexible(
+                    child: PopupMenuButton<String>(
+                      onSelected: (v) => context.go(v),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: '$home?tab=overview',
+                          child: Text(_copy(context, 'Case overview', '사건 개요')),
+                        ),
+                        PopupMenuItem(
+                          value: '$home/documents',
+                          child: Text(_copy(context, 'Documents', '문서')),
+                        ),
+                      ],
+                      child: Padding(
+                        padding: const EdgeInsets.all(9),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _copy(context, 'Case details', '사건 정보'),
+                              ),
+                            ),
+                            const Icon(Icons.expand_more, size: 16),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -133,14 +142,18 @@ class CaseQuestions extends StatefulWidget {
     required this.tenant,
     required this.request,
     required this.openClient,
+    this.onCaseChanged,
     this.onReviewConsent,
     this.confirmRecording,
+    this.createVoiceRecorder = createMicrophoneRecorder,
   });
   final Future<void> Function(BuildContext)? onReviewConsent;
   final Future<bool> Function(BuildContext)? confirmRecording;
+  final VoiceRecorder Function() createVoiceRecorder;
   final String caseId, tenant;
   final CaseRequest request;
   final Future<bool> Function(Uri) openClient;
+  final VoidCallback? onCaseChanged;
   @override
   State<CaseQuestions> createState() => _QuestionsState();
 }
@@ -165,12 +178,25 @@ class _QuestionsState extends State<CaseQuestions> {
     super.dispose();
   }
 
-  void revealQuestion() {
+  void showQuestions(Json response) {
+    setState(() => state = response);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && scroll.hasClients) {
         scroll.jumpTo(scroll.position.maxScrollExtent);
       }
     });
+  }
+
+  Future<Json?> requestQuestions(
+    String method,
+    String route, {
+    Json? body,
+  }) async {
+    final changed = widget.onCaseChanged;
+    final response = await widget.request(method, route, body: body) as Json?;
+    // Planning can save a location, and an answer can finish saving after the client goes back.
+    if (response != null) changed?.call();
+    return response;
   }
 
   Future<void> load() async {
@@ -180,11 +206,12 @@ class _QuestionsState extends State<CaseQuestions> {
       error = null;
     });
     try {
-      final response = await widget.request('POST', path, body: {});
-      if (mounted) {
-        setState(() => state = response as Json);
-        revealQuestion();
-      }
+      final response = await requestQuestions(
+        'POST',
+        path,
+        body: {'mode': 'conversation'},
+      );
+      if (mounted) showQuestions(response!);
     } catch (e) {
       if (mounted) {
         setState(
@@ -203,33 +230,52 @@ class _QuestionsState extends State<CaseQuestions> {
   }
 
   Future<void> send(String value, String via) async {
+    final messages = state?['messages'] as List?;
     final id = state?['current']?['id'];
-    if (busy || id == null || value.trim().isEmpty) return;
+    if (busy || (messages == null && id == null) || value.trim().isEmpty) {
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
     });
     try {
       final skip = via == 'skip';
-      final response = await widget.request(
+      final response = await requestQuestions(
         'POST',
-        "$path/${skip ? 'skip' : 'answer'}",
-        body: {'questionId': id, 'text': value.trim(), if (!skip) 'via': via},
+        "$path/${messages != null
+            ? 'conversation'
+            : skip
+            ? 'skip'
+            : 'answer'}",
+        body: messages != null
+            ? {
+                'after': messages.isEmpty ? null : messages.last['id'],
+                'text': value.trim(),
+              }
+            : {'questionId': id, 'text': value.trim(), if (!skip) 'via': via},
       );
       if (mounted) {
         text.clear();
         dictated = null;
-        setState(() => state = response as Json);
-        revealQuestion();
+        showQuestions(response!);
       }
     } catch (e) {
       if (!mounted) return;
       if (e is ApiException && e.statusCode == 409) {
         try {
-          final current = await widget.request('GET', path) as Json?;
+          final current = messages == null
+              ? await requestQuestions('GET', path)
+              : await requestQuestions(
+                  'POST',
+                  path,
+                  body: {'mode': 'conversation'},
+                );
           if (mounted && current != null) {
-            setState(() => state = current);
-            if (current['current']?['id'] != id) text.clear();
+            showQuestions(current);
+            if (messages == null && current['current']?['id'] != id) {
+              text.clear();
+            }
           }
         } catch (_) {
           /* The screen retains the last known question. */
@@ -251,7 +297,7 @@ class _QuestionsState extends State<CaseQuestions> {
     }
   }
 
-  Widget prompt(Json turn) => Padding(
+  Widget assistantMessage(String message, {String? why}) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -270,12 +316,12 @@ class _QuestionsState extends State<CaseQuestions> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(turn['question'] as String),
-              if ((turn['why'] as String? ?? '').isNotEmpty)
+              Text(message),
+              if (why != null && why.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
-                    '${_copy(context, 'Why we ask', '질문하는 이유')}: ${turn['why']}',
+                    '${_copy(context, 'Why we ask', '질문하는 이유')}: $why',
                     style: const TextStyle(fontSize: 13),
                   ),
                 ),
@@ -285,17 +331,55 @@ class _QuestionsState extends State<CaseQuestions> {
       ],
     ),
   );
+
+  Iterable<Widget> thread(List<Json> history, Json? current) sync* {
+    String? clarifying;
+    for (final turn in history) {
+      if (clarifying == null || turn['id'] != clarifying) {
+        yield assistantMessage(
+          turn['question'] as String,
+          why: turn['why'] as String?,
+        );
+      }
+      yield Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Chip(
+            label: Text(
+              turn['answer'] as String? ??
+                  _copy(context, 'I’m not sure.', '잘 모르겠어요.'),
+            ),
+          ),
+        ),
+      );
+      final reply = turn['reply'] as String?;
+      if (reply != null && reply.isNotEmpty) yield assistantMessage(reply);
+      clarifying = turn['clarification'] == true && reply?.isNotEmpty == true
+          ? turn['id'] as String?
+          : null;
+    }
+    if (current != null &&
+        (clarifying == null || current['id'] != clarifying)) {
+      yield assistantMessage(
+        current['question'] as String,
+        why: current['why'] as String?,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = state, current = data?['current'] as Json?;
-    final done = data?['status'] == 'DONE',
+    final conversational = data?['messages'] is List;
+    final done = !conversational && data?['status'] == 'DONE',
         total = (data?['total'] as int?) ?? 0;
     final completed =
         (data?['answered'] as int? ?? 0) + (data?['skipped'] as int? ?? 0);
     String t(String e, String k) => _copy(context, e, k);
     return _FollowupFrame(
       id: widget.caseId,
-      title: t('Questions', '질문'),
+      title: conversational ? t('Your story', '나의 이야기') : t('Questions', '질문'),
       error: error,
       retry: state == null && !busy ? load : null,
       content: data == null
@@ -304,20 +388,21 @@ class _QuestionsState extends State<CaseQuestions> {
                 : const SizedBox())
           : Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: LinearProgressIndicator(
-                    value: busy
-                        ? null
-                        : total == 0
-                        ? 1
-                        : (completed / total).clamp(0, 1),
-                    backgroundColor: Brand.of(context).line,
-                    color: Brand.of(context).accent,
-                    minHeight: 4,
-                    borderRadius: BorderRadius.circular(4),
+                if (!conversational)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: LinearProgressIndicator(
+                      value: busy
+                          ? null
+                          : total == 0
+                          ? 1
+                          : (completed / total).clamp(0, 1),
+                      backgroundColor: Brand.of(context).line,
+                      color: Brand.of(context).accent,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
                   ),
-                ),
                 if (busy)
                   Semantics(
                     liveRegion: true,
@@ -331,23 +416,21 @@ class _QuestionsState extends State<CaseQuestions> {
                       vertical: 24,
                     ),
                     children: [
-                      for (final h in _rows(data['history'])) ...[
-                        prompt(h),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 16),
-                            child: Chip(
-                              label: Text(
-                                h['answer'] as String? ??
-                                    t('I’m not sure.', '잘 모르겠어요.'),
+                      if (conversational)
+                        for (final message in _rows(data['messages']))
+                          if (message['role'] == 'assistant')
+                            assistantMessage(message['text'] as String)
+                          else
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: Text(message['text'] as String),
                               ),
-                            ),
-                          ),
-                        ),
-                      ],
+                            )
+                      else
+                        ...thread(_rows(data['history']), current),
                       if (current != null) ...[
-                        prompt(current),
                         Wrap(
                           spacing: 6,
                           children: [
@@ -383,7 +466,7 @@ class _QuestionsState extends State<CaseQuestions> {
                 child: Text(t('Add your proof', '증거 추가하기')),
               ),
             )
-          : current == null
+          : current == null && !conversational
           ? (busy
                 ? null
                 : OutlinedButton(
@@ -403,7 +486,9 @@ class _QuestionsState extends State<CaseQuestions> {
                     border: const OutlineInputBorder(
                       borderRadius: BorderRadius.all(Radius.circular(28)),
                     ),
-                    hintText: t('Type your answer', '답변을 입력하세요'),
+                    hintText: conversational
+                        ? t('Message', '메시지')
+                        : t('Type your answer', '답변을 입력하세요'),
                     prefixIcon: widget.tenant == 'PH'
                         ? null
                         : IconButton(
@@ -438,7 +523,7 @@ class _QuestionsState extends State<CaseQuestions> {
                                             maxLength: 2000,
                                             request: widget.request,
                                             createRecorder:
-                                                createMicrophoneRecorder,
+                                                widget.createVoiceRecorder,
                                             onReviewConsent:
                                                 widget.onReviewConsent,
                                           ),
@@ -466,10 +551,16 @@ class _QuestionsState extends State<CaseQuestions> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: busy
+                    onPressed: conversational
+                        ? () => context.go('${_root(widget.caseId)}/evidence')
+                        : busy
                         ? null
                         : () => send(t('I’m not sure.', '잘 모르겠어요.'), 'skip'),
-                    child: Text(t('I don’t know, skip', '모르겠어요, 건너뛰기')),
+                    child: Text(
+                      conversational
+                          ? t('Add your proof', '증거 추가하기')
+                          : t('I don’t know, skip', '모르겠어요, 건너뛰기'),
+                    ),
                   ),
                 ),
               ],

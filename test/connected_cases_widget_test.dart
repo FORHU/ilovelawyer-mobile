@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:ilovelawyer_mobile/features/cases/after_answer.dart';
 import 'package:ilovelawyer_mobile/app/client_app.dart';
 import 'package:ilovelawyer_mobile/core/network/api_client.dart';
 import 'package:ilovelawyer_mobile/features/session/session_controller.dart';
@@ -18,6 +19,131 @@ class _Vault implements SessionVault {
 }
 
 void main() {
+  testWidgets(
+    'a location saved during Questions reaches the UK case and Interview on return',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var started = false, answered = false, outside = false;
+      const terms = {
+        'id': 'terms',
+        'question': 'How much was the deposit?',
+        'chips': [],
+      };
+      const goal = {
+        'id': 'goal',
+        'question': 'What outcome do you want?',
+        'chips': [],
+      };
+      Map<String, dynamic> caseRecord() => {
+        'id': 'uk1',
+        'title': 'Deposit dispute',
+        'documents': [],
+        'where': started && !outside ? 'Leeds' : '',
+        'ukJurisdiction': started && !outside ? 'England and Wales' : null,
+        'outsideUk': outside,
+      };
+      final api = MockClient((r) async {
+        final path = r.url.path;
+        Object? result;
+        if (path.endsWith('/native/login')) {
+          result = {
+            'user': {'id': 'u', 'role': 'USER'},
+            'accessToken': 'access',
+            'refreshToken': 'refresh',
+            'tenantCode': 'UK',
+            'remember': false,
+          };
+        } else if (path.endsWith('/cases')) {
+          result = [caseRecord()];
+        } else if (path.endsWith('/cases/uk1')) {
+          result = caseRecord();
+        } else if (path.endsWith('/questions') ||
+            path.endsWith('/questions/answer')) {
+          if (r.method == 'POST') started = true;
+          if (path.endsWith('/answer')) answered = true;
+          result = {
+            'status': 'OPEN',
+            'total': 2,
+            'answered': answered ? 1 : 0,
+            'skipped': 0,
+            'current': answered ? goal : terms,
+            'history': [
+              if (answered) {...terms, 'answer': '£700', 'value': '£700'},
+            ],
+          };
+        } else if (path.endsWith('/messages')) {
+          result = {
+            'messages': [
+              {
+                'id': 'prior',
+                'role': 'ai',
+                'text': 'Where was the tenancy?',
+                'suggestions': ukParts,
+              },
+            ],
+          };
+        } else if (path.endsWith('/overview')) {
+          result = {'timeline': []};
+        } else {
+          return http.Response('{}', 404);
+        }
+        return http.Response(
+          jsonEncode(result),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+      final session = SessionController(
+        api: ApiClient(origin: 'https://api.example.test', transport: api),
+        vault: _Vault(),
+      );
+      addTearDown(session.dispose);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pumpWidget(ClientApp(session: session));
+      await tester.pumpAndSettle();
+      await session.signIn(
+        tenant: 'UK',
+        email: 'qa@example.test',
+        password: 'fixture',
+        remember: false,
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder control) async {
+        await tester.ensureVisible(control);
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Deposit dispute'));
+      expect(find.byType(PlacePicker), findsOneWidget);
+      await tap(find.text('2 questions left to finish your case.'));
+      expect(find.text('How much was the deposit?'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '£700');
+      await tap(find.byTooltip('Send answer'));
+      await tap(find.text('Case details'));
+      await tap(find.text('Case overview'));
+      expect(find.text('Timeline'), findsOneWidget);
+      expect(find.textContaining('Leeds, England and Wales'), findsOneWidget);
+      expect(find.text('1 question left to finish your case.'), findsOneWidget);
+      await tap(find.text('Interview'));
+      expect(find.byType(PlacePicker), findsNothing);
+      expect(find.widgetWithText(ActionChip, 'Scotland'), findsNothing);
+      outside = true;
+      await tap(find.text('1 question left to finish your case.'));
+      await tap(find.text('Your case'));
+      expect(find.textContaining('Outside the UK'), findsOneWidget);
+      expect(find.byType(PlacePicker), findsNothing);
+      expect(find.widgetWithText(ActionChip, 'Scotland'), findsNothing);
+    },
+  );
+
   testWidgets(
     'PH case wizard creates a case, renders interview availability and retains case navigation',
     (tester) async {
