@@ -95,7 +95,7 @@ class _LibraryState extends State<_LibraryScreen> {
     reload();
     final files = widget.takeInitialFiles?.call() ?? const <XFile>[];
     if (files.isNotEmpty) {
-      queue.addAll(files.map((file) => _Entry(PendingEvidence(file, null))));
+      enqueue(files, null, {});
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(drain());
       });
@@ -228,18 +228,27 @@ class _LibraryState extends State<_LibraryScreen> {
     }
   }
 
+  void enqueue(List<XFile> files, String? destination, Set<String> paths) {
+    for (final file in files) {
+      if (file.path.isEmpty || paths.add(file.path)) {
+        queue.add(_Entry(PendingEvidence(file, destination)));
+      }
+    }
+  }
+
   Future<void> pick() async {
-    final destination = folder;
     if (picking) return;
+    final destination = folder;
+    // Include uploads that may finish while the picker is open.
+    final paths = {
+      for (final row in queue)
+        if (row.item.folder == destination) row.item.file.path,
+    };
     setState(() => picking = true);
     try {
       final files = await widget.pickFiles();
       if (!mounted || files.isEmpty) return;
-      setState(
-        () => queue.addAll(
-          files.map((f) => _Entry(PendingEvidence(f, destination))),
-        ),
-      );
+      setState(() => enqueue(files, destination, paths));
       unawaited(drain());
     } catch (_) {
       if (mounted) notice(strings.docPickFail);
