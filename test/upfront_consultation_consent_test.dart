@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:ilovelawyer_mobile/core/network/api_client.dart';
+import 'package:ilovelawyer_mobile/design_system/theme.dart';
 import 'package:ilovelawyer_mobile/features/lawyers/consultation_request.dart';
 import 'package:ilovelawyer_mobile/features/lawyers/evidence.dart';
 import 'package:ilovelawyer_mobile/features/session/session_controller.dart';
@@ -29,8 +31,12 @@ const _permissions = [
 ];
 
 class _Fixture {
-  _Fixture({this.renew = false});
-  final bool renew;
+  _Fixture({this.renew = false, this.legacy = false, this.engaged = false});
+  final bool renew, legacy, engaged;
+  bool ended = false, failSave = false;
+  bool registrationAvailable = true, sharingVersionAvailable = true;
+  int endRequests = 0;
+  Completer<void>? holdSave;
   bool submitted = false;
   bool staleOnSend = false;
   bool loseResponse = false;
@@ -85,22 +91,27 @@ class _Fixture {
         );
         return reply({
           'version': 'legacy',
-          'sharingVersion': 'request-v1',
+          if (sharingVersionAvailable) 'sharingVersion': 'request-v1',
           'workflow': 'KR_DIRECT',
           'permissions': [
             {'purpose': 'AREA', 'text': 'Case area now'},
           ],
-          'upfrontApproval': malformedCapability
-              ? null
-              : {
-                  'mode': 'SCOPED_V1',
-                  'consentVersion': 'scoped',
-                  'sharingVersion': 'approval-v1',
-                  'approvalPermissions': _permissions,
-                },
+          if (legacy) 'approvalPermissions': _permissions,
+          if (!legacy)
+            'upfrontApproval': malformedCapability
+                ? null
+                : {
+                    'mode': 'SCOPED_V1',
+                    'consentVersion': 'scoped',
+                    'sharingVersion': 'approval-v1',
+                    'approvalPermissions': _permissions,
+                  },
         });
       case '/client/lawyers/l':
-        return reply({..._requestedLawyer, 'registrationNumber': 'REG'});
+        return reply({
+          ..._requestedLawyer,
+          if (registrationAvailable) 'registrationNumber': 'REG',
+        });
       case '/client/cases/c/consultation-consent-scope':
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         scopes.add(body);
@@ -127,6 +138,15 @@ class _Fixture {
       case '$_base/r/approval-consents':
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         attempts.add((key: request.headers['idempotency-key'], body: body));
+        if (holdSave case final gate?) await gate.future;
+        if (failSave) {
+          failSave = false;
+          return reply({'message': 'Try again'}, 503);
+        }
+        if (legacy) {
+          renewed = true;
+          return reply({'id': 'r'});
+        }
         if (staleOnSend) {
           staleOnSend = false;
           return reply({'code': 'CONSULTATION_SCOPE_STALE'}, 409);
@@ -148,29 +168,43 @@ class _Fixture {
         }
         return reply({'id': 'r'}, 201);
       case '$_base/r':
-        expectSync(renew || submitted, isTrue);
+        expectSync(legacy || engaged || renew || submitted, isTrue);
         return reply({
           'id': 'r',
           'caseId': 'c',
           'workflow': 'KR_DIRECT',
-          'status': approvedAfterLostRenewal && renewed ? 'ENGAGED' : 'CLAIMED',
+          'status': ended
+              ? 'CLOSED'
+              : engaged || (approvedAfterLostRenewal && renewed)
+              ? 'ENGAGED'
+              : 'CLAIMED',
           'requestedLawyer': _requestedLawyer,
-          'approvalConsented': !renew || renewed,
-          'approvalConsentState': {
-            'mode': 'SCOPED_V1',
-            'status': renew && !renewed ? 'STALE' : 'VALID',
-            'generationId': renewed ? 'generation-2' : 'generation-1',
-            'sharedDocumentIds': ['a'],
-            'shareConversation': false,
-          },
+          'approvalConsented': (!legacy && !renew) || renewed,
+          if (!legacy)
+            'approvalConsentState': {
+              'mode': 'SCOPED_V1',
+              'status': renew && !renewed ? 'STALE' : 'VALID',
+              'generationId': renewed ? 'generation-2' : 'generation-1',
+              'sharedDocumentIds': ['a'],
+              'shareConversation': false,
+            },
         });
       case '$_base/r/messages':
         return reply({'data': [], 'unread': 0});
+      case '$_base/r/end':
+        expectSync(request.method, 'POST');
+        expectSync(jsonDecode(request.body), isEmpty);
+        endRequests++;
+        ended = true;
+        return reply({'id': 'r'});
     }
     fail('${request.method} $path');
   }
 
-  Future<void> open(WidgetTester t) async {
+  Future<void> open(
+    WidgetTester t, {
+    Locale locale = const Locale('en'),
+  }) async {
     t.view.physicalSize = const Size(560, 1800);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -197,13 +231,16 @@ class _Fixture {
       EvidenceScope(
         repository: evidence,
         child: MaterialApp(
+          theme: brandTheme(),
+          locale: locale,
+          supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           home: ConsultationRequestPage(
             request: session.request,
             tenant: 'KR',
-            requestId: renew ? 'r' : null,
-            caseId: renew ? null : 'c',
-            lawyer: renew ? null : _requestedLawyer,
+            requestId: renew || legacy || engaged ? 'r' : null,
+            caseId: renew || legacy || engaged ? null : 'c',
+            lawyer: renew || legacy || engaged ? null : _requestedLawyer,
           ),
         ),
       ),
@@ -240,7 +277,139 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 bool _canSubmit(WidgetTester t) =>
     t.widget<FilledButton>(_submit).onPressed != null;
 
+Future<void> _checkButtonFocus(WidgetTester t, Finder button) async {
+  await t.sendKeyEvent(LogicalKeyboardKey.tab);
+  final label = find.descendant(of: button, matching: find.byType(Text));
+  final focus = Focus.of(t.element(label));
+  focus.requestFocus();
+  await t.pumpAndSettle();
+  expect(focus.hasPrimaryFocus, isTrue);
+  final ink = t.widget<InkWell>(
+    find.descendant(of: button, matching: find.byType(InkWell)),
+  );
+  final overlay = ink.overlayColor!.resolve({WidgetState.focused});
+  expect(overlay?.a, greaterThan(0));
+}
+
 void main() {
+  for (final missing in ['registration', 'sharing version']) {
+    testWidgets('legacy KR requires $missing even after every checkbox', (
+      t,
+    ) async {
+      final fixture = _Fixture(legacy: true)
+        ..registrationAvailable = missing != 'registration'
+        ..sharingVersionAvailable = missing != 'sharing version';
+      await fixture.open(t);
+      await t.pumpAndSettle();
+      await _tap(t, find.byKey(const Key('permission-APPROVAL_CASE')));
+      await _tap(t, find.byKey(const Key('permission-APPROVAL_SENSITIVE')));
+      await _show(t, _submit);
+      expect(_canSubmit(t), isFalse);
+      expect(fixture.attempts, isEmpty);
+    });
+  }
+  for (final legacy in [true, false]) {
+    testWidgets(
+      '${legacy ? 'legacy' : 'scoped'} KR consent saves once per attempt and survives refresh',
+      (t) async {
+        final gate = Completer<void>();
+        final fixture = _Fixture(legacy: legacy, renew: !legacy)
+          ..holdSave = gate
+          ..failSave = true;
+        await fixture.open(t, locale: const Locale('ko'));
+        await t.pumpAndSettle();
+        await _show(t, _submit);
+        expect(find.text('동의 저장'), findsOneWidget);
+        expect(_canSubmit(t), isFalse);
+        await _tap(
+          t,
+          legacy
+              ? find.byKey(const Key('permission-APPROVAL_CASE'))
+              : _approval,
+        );
+        await _show(t, _submit);
+        expect(_canSubmit(t), isFalse);
+        await _tap(
+          t,
+          legacy
+              ? find.byKey(const Key('permission-APPROVAL_SENSITIVE'))
+              : _sensitive,
+        );
+        await _show(t, _submit);
+        expect(_canSubmit(t), isTrue);
+        expect(t.getSize(_submit).height, greaterThanOrEqualTo(48));
+        await _checkButtonFocus(t, _submit);
+        await t.tap(_submit);
+        await t.tap(_submit);
+        await t.pump();
+        expect(fixture.attempts, hasLength(1));
+        expect(find.text('저장 중…'), findsOneWidget);
+        expect(_canSubmit(t), isFalse);
+        gate.complete();
+        await t.pumpAndSettle();
+        await _show(t, find.text('다시 시도'));
+        expect(find.text('동의 저장을 확인하지 못했습니다. 다시 시도해 주세요.'), findsOneWidget);
+        await _tap(t, find.text('다시 시도'));
+        if (legacy) {
+          expect(fixture.attempts, hasLength(1));
+          await _tap(t, find.byKey(const Key('permission-APPROVAL_CASE')));
+          await _tap(t, find.byKey(const Key('permission-APPROVAL_SENSITIVE')));
+          await _tap(t, _submit);
+        }
+        expect(fixture.attempts, hasLength(2));
+        expect(fixture.attempts.first.body, fixture.attempts.last.body);
+        if (legacy) {
+          expect(fixture.attempts.last.body, {
+            'lawyerId': 'l',
+            'version': 'request-v1',
+            'purposes': ['APPROVAL_CASE', 'APPROVAL_SENSITIVE'],
+          });
+        }
+        expect(_submit, findsNothing);
+        expect(find.text('동의가 저장되었습니다'), findsOneWidget);
+        await _tap(t, find.text('새로고침'));
+        expect(find.text('동의가 저장되었습니다'), findsOneWidget);
+        expect(fixture.attempts, hasLength(2));
+      },
+    );
+  }
+
+  testWidgets(
+    'End engagement focuses Cancel and requires explicit confirmation',
+    (t) async {
+      final fixture = _Fixture(engaged: true);
+      await fixture.open(t);
+      await t.pumpAndSettle();
+      final launch = find.widgetWithText(OutlinedButton, 'End engagement');
+      await _show(t, launch);
+      expect(t.getSize(launch).height, greaterThanOrEqualTo(48));
+      await _checkButtonFocus(t, launch);
+      final style = t.widget<OutlinedButton>(launch).style!;
+      expect(
+        style.side!.resolve({})!.color,
+        Theme.of(t.element(launch)).colorScheme.error,
+      );
+      await _tap(t, launch);
+      expect(fixture.endRequests, 0);
+      final cancel = find.widgetWithText(TextButton, 'Cancel');
+      expect(
+        Focus.of(
+          t.element(find.descendant(of: cancel, matching: find.text('Cancel'))),
+        ).hasFocus,
+        isTrue,
+      );
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(fixture.endRequests, 0);
+      await _tap(t, launch);
+      await _tap(t, find.widgetWithText(FilledButton, 'End engagement'));
+      expect(fixture.endRequests, 1);
+      expect(launch, findsNothing);
+      expect(find.text('CLOSED'), findsOneWidget);
+    },
+  );
+
   testWidgets('signed KR Send retries the exact pinned scope and key', (
     t,
   ) async {
