@@ -225,15 +225,14 @@ void unreadableFileNotices() {
     'CORRUPTED': {'en': 'damaged', 'ko': '손상됨'},
     'UNSUPPORTED': {'en': 'unsupported file type', 'ko': '지원되지 않는 파일 형식'},
     'PROCESSING_FAILED': {
-      'en': "couldn't be read just now (retry from Documents)",
-      'ko': '지금은 읽을 수 없음 (서류에서 다시 시도)',
+      'en':
+          "We couldn't process this file. Try again or upload it again from Documents.",
+      'ko': '이 파일을 처리하지 못했습니다. 서류 탭에서 다시 시도하거나 파일을 다시 올려 주세요.',
     },
     'PENDING': {
       'en': 'still being read, may not be sent',
       'ko': '아직 읽는 중, 전송되지 않을 수 있음',
     },
-    'more1': {'en': '+1 more', 'ko': '외 1개'},
-    'more2': {'en': '+2 more', 'ko': '외 2개'},
     'send': {'en': 'Send request', 'ko': '상담 요청 보내기'},
     'open': {'en': 'Open Documents', 'ko': '서류 보기'},
   };
@@ -385,9 +384,9 @@ void unreadableFileNotices() {
             inNotice('• Photo.heic — ${c('PROCESSING_FAILED')}'),
             findsOneWidget,
           );
-          // Past the first three, the rest are counted.
-          expect(find.textContaining('Old.pdf'), findsNothing);
-          expect(inNotice(c('more1')), findsOneWidget);
+          // Every file is named: there is no "+N more" cap.
+          expect(inNotice('• Old.pdf — ${c('CORRUPTED')}'), findsOneWidget);
+          expect(find.textContaining('+1'), findsNothing);
           expect(inNotice(c('open')), findsOneWidget);
           // The PENDING file is not selected, so it is not listed.
           expect(find.textContaining('Lease.txt —'), findsNothing);
@@ -396,11 +395,11 @@ void unreadableFileNotices() {
           await toggle(t, const ValueKey('share-file-b'));
           expect(notice, findsOneWidget);
           expect(inNotice('• Lease.txt — ${c('PENDING')}'), findsOneWidget);
-          expect(inNotice(c('more2')), findsOneWidget);
+          expect(inNotice('• Old.pdf — ${c('CORRUPTED')}'), findsOneWidget);
           // Deselecting removes it.
           await toggle(t, const ValueKey('share-file-b'));
           expect(find.textContaining('Lease.txt —'), findsNothing);
-          expect(inNotice(c('more1')), findsOneWidget);
+          expect(inNotice('• Old.pdf — ${c('CORRUPTED')}'), findsOneWidget);
 
           // It does not close on a timer.
           await t.pump(const Duration(minutes: 5));
@@ -419,6 +418,52 @@ void unreadableFileNotices() {
         },
       );
     }
+
+    testWidgets(
+      'UK/$l: a long list scrolls inside a bounded notice and keeps its actions',
+      (t) async {
+        await open(
+          t,
+          tenant: 'UK',
+          locale: locale,
+          excluded: [
+            for (var i = 1; i <= 12; i++)
+              file('x$i', 'File$i.pdf', 'PROCESSING_FAILED'),
+          ],
+        );
+        final list = find.byKey(const Key('unreadable-files-list'));
+        expect(
+          find.descendant(of: list, matching: find.byType(Scrollable)),
+          findsOneWidget,
+        );
+        final box = t.getRect(list);
+        expect(box.height, lessThanOrEqualTo(200));
+        final position = t
+            .state<ScrollableState>(
+              find.descendant(of: list, matching: find.byType(Scrollable)),
+            )
+            .position;
+        expect(position.maxScrollExtent, greaterThan(0));
+        final last = '• File12.pdf — ${c('PROCESSING_FAILED')}';
+        bool visible(String text) {
+          final f = inNotice(text);
+          if (f.evaluate().isEmpty) return false;
+          final r = t.getRect(f);
+          return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5;
+        }
+
+        expect(visible('• File1.pdf — ${c('PROCESSING_FAILED')}'), isTrue);
+        expect(visible(last), isFalse);
+        await t.drag(list, const Offset(0, -2000));
+        await t.pumpAndSettle();
+        expect(visible(last), isTrue);
+        expect(inNotice(c('open')), findsOneWidget);
+        expect(
+          find.descendant(of: notice, matching: find.byType(IconButton)),
+          findsOneWidget,
+        );
+      },
+    );
 
     testWidgets(
       'UK/$l: a selected PENDING file alone uses the still-being-read lead, and dismissal sticks',
