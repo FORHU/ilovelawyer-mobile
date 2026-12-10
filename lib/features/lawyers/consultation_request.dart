@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'consultation_consent.dart';
 import 'consultation_evidence.dart';
@@ -150,13 +151,17 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
       'still being read, may not be sent',
       '아직 읽는 중, 전송되지 않을 수 있음',
     ),
+    // PROCESSING_FAILED, and anything newer than this build knows about.
     _ => t(
-      "couldn't be read just now (retry from Documents)",
-      '지금은 읽을 수 없음 (서류에서 다시 시도)',
+      "We couldn't process this file. Try again or upload it again from Documents.",
+      '이 파일을 처리하지 못했습니다. 서류 탭에서 다시 시도하거나 파일을 다시 올려 주세요.',
     ),
   };
 
-  static const noticeLimit = 3;
+  /// The file list scrolls past this height so the notice never covers the
+  /// whole screen on a small phone.
+  double noticeListHeight(BuildContext context) =>
+      math.min(200, MediaQuery.sizeOf(context).height * 0.4);
 
   void syncNotice() {
     final files = unreadable;
@@ -171,7 +176,6 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
     }
     if (files.isEmpty) return;
     final pendingOnly = files.every((f) => f['reason'] == 'PENDING');
-    final more = files.length - noticeLimit;
     final repo = widget.documents;
     final controller = m.showSnackBar(
       SnackBar(
@@ -194,13 +198,29 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
                     ),
             ),
             const SizedBox(height: 6),
-            for (final file in files.take(noticeLimit))
-              Text(
-                '• ${file['name']} — ${reasonText(file['reason'])}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: noticeListHeight(context),
               ),
-            if (more > 0) Text(t('+$more more', '외 $more개')),
+              child: Scrollbar(
+                child: SingleChildScrollView(
+                  key: const Key('unreadable-files-list'),
+                  primary: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final file in files)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            '• ${file['name']} — ${reasonText(file['reason'])}',
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
         action: repo == null || selected == null
