@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
 import 'client_shell.dart';
