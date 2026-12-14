@@ -7,6 +7,71 @@ import 'package:ilovelawyer_mobile/core/network/api_client.dart';
 
 void main() {
   testWidgets(
+    'a suggested help question follows its assistant turn and disappears after the next reply',
+    (t) async {
+      const help = 'Where could I check the final pay date?';
+      final messages = <Json>[
+        {
+          'id': '1',
+          'role': 'user',
+          'text': 'My employer in Busan withheld my wages.',
+        },
+        {
+          'id': '2',
+          'role': 'assistant',
+          'text': 'I’ve noted the unpaid wages in Busan.',
+          'suggestions': [help],
+        },
+      ];
+      const question = help;
+      const reply = 'Your payslip may show the pay period and pay date.';
+      Future<dynamic> api(String method, String path, {Object? body}) async {
+        expect(method, 'POST');
+        if (path.endsWith('/conversation')) {
+          expect(body, {'after': '2', 'text': question});
+          messages.addAll([
+            {'id': '3', 'role': 'user', 'text': question},
+            {'id': '4', 'role': 'assistant', 'text': reply},
+          ]);
+        } else {
+          expect(body, {'mode': 'conversation'});
+        }
+        return {
+          'messages': [...messages],
+          'current': null,
+          'status': 'DONE',
+          'history': [],
+        };
+      }
+
+      final app = MaterialApp(
+        home: CaseQuestions(
+          caseId: 'wages',
+          tenant: 'KR',
+          request: api,
+          openClient: (_) async => true,
+        ),
+      );
+      await t.pumpWidget(app);
+      await t.pumpAndSettle();
+      expect(
+        find.text('I’ve noted the unpaid wages in Busan.'),
+        findsOneWidget,
+      );
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      await t.tap(find.widgetWithText(ActionChip, help));
+      await t.pumpAndSettle();
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(app);
+      await t.pumpAndSettle();
+      expect(find.text(reply), findsOneWidget);
+      expect(find.widgetWithText(ActionChip, help), findsNothing);
+      expect(find.text(question), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'a saved conversation accepts a message without an active question and resumes after a pause',
     (t) async {
       final messages = <Json>[
