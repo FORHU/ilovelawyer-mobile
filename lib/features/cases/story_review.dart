@@ -218,7 +218,10 @@ class _StoryReviewState extends State<StoryReview> {
     final edits = questionState['correctedDetails'] as Map? ?? const {};
     for (final entry in edits.entries) {
       if (entry.key is String && entry.value is String) {
-        details[entry.key] = entry.value;
+        details[entry.key] = entry.key == 'place' && region != null &&
+                entry.value == region && saved?.outsideUk != true && place.isNotEmpty
+            ? place
+            : entry.value;
       }
     }
     final labels = {

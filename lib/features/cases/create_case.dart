@@ -58,7 +58,7 @@ class _CreateCaseState extends State<CreateCase> {
   final scroll = ScrollController();
   final areas = <String>{}, people = <_Party>[];
   late final files = [...widget.initialDraft.files];
-  late bool story = widget.tenant != 'PH' && !widget.preferForm;
+  late bool story = !widget.preferForm;
   String? region, side, fee, error;
   String budget = 'Not sure';
   int step = 0;
@@ -551,8 +551,7 @@ class _CreateCaseState extends State<CreateCase> {
           : 900,
       decoration: input(t('Tell us what happened.', '자세히 알려 주세요.')),
     ),
-    if (widget.tenant != 'PH')
-      Align(
+    Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
           key: const Key('voice-start'),
@@ -807,8 +806,8 @@ class _CreateCaseState extends State<CreateCase> {
                           header: true,
                           child: Text(
                             t(
-                              'What happened?\nJust tell us.',
-                              '무슨 일이 있었나요?\n그냥 말씀해 주세요.',
+                              'What would you like help with?',
+                              '어떤 도움이 필요하신가요?',
                             ),
                             style: display(32).copyWith(color: b.text),
                           ),

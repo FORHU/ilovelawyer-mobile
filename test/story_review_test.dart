@@ -8,10 +8,13 @@ import 'package:ilovelawyer_mobile/features/cases/story_review.dart';
 import 'package:ilovelawyer_mobile/features/landing/intake_draft.dart';
 
 void main() {
+  for (final market in ['UK', 'PH']) {
   testWidgets(
-    'existing draft requires consent and creates once using the story route',
+    '$market existing draft requires consent and creates once using the story route',
     (tester) async {
-      const text = 'The deposit was never returned.';
+      final text = market == 'PH'
+          ? 'Ako ang tenant sa Cebu City. Wala pang reklamo. Gusto kong maghanda.'
+          : 'The deposit was never returned.';
       var allow = false;
       final pending = Completer<void>();
       final created = <String>[];
@@ -20,8 +23,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: CreateCase(
-            tenant: 'UK',
-            initialDraft: const IntakeDraft(story: text),
+            tenant: market,
+            initialDraft: IntakeDraft(story: text),
             openClient: (_) async => true,
             confirmConsent: (_) async => allow,
             onCreated: (_, _) => fail('form callback'),
@@ -68,6 +71,7 @@ void main() {
       expect(attachments, ['sample.txt']);
     },
   );
+  }
   testWidgets(
     'completed empty collections are ready and correction uses the same case',
     (tester) async {

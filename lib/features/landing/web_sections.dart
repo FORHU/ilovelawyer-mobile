@@ -74,7 +74,10 @@ class WebStartPage extends StatelessWidget {
         : [
             ('Tell us', 'Talk or type, then answer a few questions'),
             ('Add proof', 'Photos, files, voice memos and emails'),
-            ('Get a lawyer', 'Your case arrives ready to review'),
+            if (market == Market.ph)
+              ('Prepare your brief', 'Download the facts you want to discuss with a lawyer')
+            else
+              ('Get a lawyer', 'Your case arrives ready to review'),
           ];
     final b = Brand.of(context);
     return Scaffold(
@@ -154,8 +157,8 @@ class WebStartPage extends StatelessWidget {
                 const SizedBox(height: 26),
                 FolderCover(
                   ko
-                      ? '있었던 일을 말씀해 주세요.\n서류 작업은 저희가 할게요.'
-                      : 'Tell us what happened.\nWe’ll do the paperwork.',
+                      ? '상황을 말씀해 주세요.\n사건 요약을 함께 준비해요.'
+                      : 'Tell us about your situation.\nWe’ll help prepare your brief.',
                   contextLabel: ko ? '쉬워진 법률 도움' : 'Legal help, made simple',
                 ),
                 const SizedBox(height: 10),

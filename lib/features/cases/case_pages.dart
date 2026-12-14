@@ -3,6 +3,10 @@ import 'dart:math' as math;
 
 import '../documents/original_preview.dart';
 import 'case_interview.dart';
+import 'case_summary_download.dart';
+import '../session/session_controller.dart';
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'story_attachments.dart';
 import '../../design_system/theme.dart';
 import 'client_shell.dart';
@@ -745,6 +749,7 @@ class CaseDetails extends StatelessWidget {
     required this.tenant,
     required this.openClient,
     required this.id,
+    this.session,
     this.overview = false,
     this.showLawyer = false,
     this.attachments,
@@ -758,6 +763,7 @@ class CaseDetails extends StatelessWidget {
   final String tenant;
   final Future<bool> Function(Uri) openClient;
   final String id;
+  final SessionController? session;
   final bool overview, showLawyer;
   final StoryAttachments? attachments;
   @override
@@ -809,10 +815,11 @@ class CaseDetails extends StatelessWidget {
                           value: 'evidence',
                           child: Text(ko ? '증거 추가' : 'Add proof'),
                         ),
-                        PopupMenuItem(
-                          value: 'lawyer',
-                          child: Text(ko ? '상담 요청' : 'Consultation request'),
-                        ),
+                        if (tenant != 'PH')
+                          PopupMenuItem(
+                            value: 'lawyer',
+                            child: Text(ko ? '상담 요청' : 'Consultation request'),
+                          ),
                       ],
                     ),
                   ],
@@ -833,28 +840,27 @@ class CaseDetails extends StatelessWidget {
                             caseDate(context, c.updatedAt!),
                 ),
               ),
-              if (tenant != 'PH')
-                CaseLoadOptional(
-                  request: () => repo.request('GET', '/client$path/questions'),
-                  render: (data) {
-                    final total = data['total'] as int? ?? 0;
-                    final done =
-                        (data['answered'] as int? ?? 0) +
-                        (data['skipped'] as int? ?? 0);
-                    final count = total - done;
-                    if (count <= 0 || data['status'] == 'DONE') {
-                      return const SizedBox.shrink();
-                    }
-                    return _NextStep(
-                      done: done,
-                      total: total,
-                      title: ko
-                          ? '사건을 완성하려면 질문 $count개가 남았습니다.'
-                          : '$count ${count == 1 ? 'question' : 'questions'} left to finish your case.',
-                      onTap: () => context.push('$path/questions'),
-                    );
-                  },
-                ),
+              CaseLoadOptional(
+                request: () => repo.request('GET', '/client$path/questions'),
+                render: (data) {
+                  final total = data['total'] as int? ?? 0;
+                  final done =
+                      (data['answered'] as int? ?? 0) +
+                      (data['skipped'] as int? ?? 0);
+                  final count = total - done;
+                  if (count <= 0 || data['status'] == 'DONE') {
+                    return const SizedBox.shrink();
+                  }
+                  return _NextStep(
+                    done: done,
+                    total: total,
+                    title: ko
+                        ? '사건을 완성하려면 질문 $count개가 남았습니다.'
+                        : '$count ${count == 1 ? 'question' : 'questions'} left to finish your case.',
+                    onTap: () => context.push('$path/questions'),
+                  );
+                },
+              ),
               const SizedBox(height: 8),
               _CaseTabs(
                 items: [
@@ -924,6 +930,16 @@ class CaseDetails extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 26),
+                          if (session != null &&
+                              !kIsWeb &&
+                              (defaultTargetPlatform ==
+                                      TargetPlatform.android ||
+                                  defaultTargetPlatform == TargetPlatform.iOS))
+                            CaseSummaryDownload(
+                              session: session!,
+                              caseId: id,
+                              korean: ko,
+                            ),
                           _CaseActions(
                             addProof: () async {
                               if (await showAddProofSheet(

@@ -449,6 +449,7 @@ class _ClientAppState extends State<ClientApp> {
             GoRoute(
               path: ':id',
               builder: (_, s) => CaseDetails(
+                session: session,
                 key: ValueKey(s.pathParameters['id']),
                 onReviewConsent: (context) =>
                     reviewVoiceConsent(context, session),

@@ -10,6 +10,51 @@ import 'session/native_session_test.dart' show TestVault, tokens;
 
 void main() {
   const path = '/client/lawyer-requests/r/evidence/s/file?download=1';
+  test(
+    'downloads the authenticated Philippine summary using its story language and response length',
+    () async {
+      final session = SessionController(
+        vault: TestVault(),
+        api: ApiClient(
+          origin: 'https://fixture.invalid',
+          transport: MockClient.streaming((request, _) async {
+            if (request.url.path.endsWith('/login')) {
+              return http.StreamedResponse(
+                Stream.value(utf8.encode(jsonEncode(tokens('PH')))),
+                200,
+              );
+            }
+            expect(request.url.path, '/api/client/cases/123/export');
+            expect(request.url.query, 'lang=story');
+            expect(request.headers['Authorization'], 'Bearer first');
+            return http.StreamedResponse(
+              Stream.value([37, 80, 68, 70]),
+              200,
+              contentLength: 4,
+              headers: {'content-type': 'application/pdf'},
+            );
+          }),
+        ),
+      );
+      await session.signIn(
+        tenant: 'PH',
+        email: 'fixture',
+        password: 'fixture',
+        remember: true,
+      );
+      final bytes = <int>[], done = Completer<void>();
+      await session.readCaseSummary(
+        '123',
+        'story',
+        abort: done.future,
+        write: (chunk) async => bytes.addAll(chunk),
+      );
+      expect(utf8.decode(bytes), '%PDF');
+      done.complete();
+      session.dispose();
+    },
+  );
+
   for (final scenario in [
     'refresh',
     'redirect',

@@ -185,6 +185,10 @@ void main() {
             saved.add(result as Map<String, dynamic>);
           } else if (path == '/api/client/cases') {
             result = saved;
+          } else if (path == '/api/client/cases/abc-1/messages') {
+            result = {'messages': [{'id': 'reply-ph', 'role': 'ai', 'text': 'Naitala ang deposito.'}]};
+          } else if (path == '/api/client/cases/abc-1/questions') {
+            result = {'status': 'DONE', 'total': 0};
           } else if (path == '/api/client/cases/abc-1') {
             result = saved.single;
           } else if (path.endsWith('/overview')) {
@@ -230,6 +234,11 @@ void main() {
       expect(find.text('Your cases'), findsOneWidget);
       await tester.tap(find.text('New case'));
       await tester.pumpAndSettle();
+      final form = find.text('Prefer a form? Fill it in instead');
+      await tester.ensureVisible(form);
+      await tester.pumpAndSettle();
+      await tester.tap(form);
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('case-title')),
         'Tenant case',
@@ -251,7 +260,7 @@ void main() {
       await act('case-continue');
       await act('case-continue');
       await act('case-save');
-      expect(find.text('The AI chat is coming soon'), findsOneWidget);
+      expect(find.text('Naitala ang deposito.'), findsOneWidget);
       expect(find.text('Tenant case'), findsOneWidget);
       await tester.tap(find.text('Overview'));
       await tester.pumpAndSettle();

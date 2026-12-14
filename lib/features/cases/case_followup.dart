@@ -489,9 +489,7 @@ class _QuestionsState extends State<CaseQuestions> {
                     hintText: conversational
                         ? t('Message', '메시지')
                         : t('Type your answer', '답변을 입력하세요'),
-                    prefixIcon: widget.tenant == 'PH'
-                        ? null
-                        : IconButton(
+                    prefixIcon: IconButton(
                             tooltip: t('Dictate answer', '음성으로 답변'),
                             icon: const Icon(Icons.mic_none),
                             onPressed: busy
