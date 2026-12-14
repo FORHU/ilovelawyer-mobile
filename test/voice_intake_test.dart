@@ -286,7 +286,7 @@ void main() {
         if (tenant == 'UK') await tap(tester, find.text('Scotland'));
         await tap(tester, key('case-continue'));
         await tap(tester, key('case-continue'));
-        if (tenant == 'UK') await tap(tester, key('case-continue'));
+        if (tenant != 'KR') await tap(tester, key('case-continue'));
         await tap(tester, key('case-save'));
         expect(
           scenario.saved.single['notes'],
