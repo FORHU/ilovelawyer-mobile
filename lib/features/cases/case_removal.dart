@@ -666,6 +666,7 @@ class CaseActionsMenu extends StatelessWidget {
     required this.archived,
     this.onRemoved,
     this.onOpenLawyerTab,
+    this.onEdit,
     this.color,
   });
   final CaseRepository repo;
@@ -677,6 +678,9 @@ class CaseActionsMenu extends StatelessWidget {
 
   /// When archiving was refused because of a lawyer request and the client chose to see it.
   final VoidCallback? onOpenLawyerTab;
+
+  /// Offers "Edit details" on an active case.
+  final VoidCallback? onEdit;
   final Color? color;
 
   @override
@@ -685,18 +689,24 @@ class CaseActionsMenu extends StatelessWidget {
     tooltip: label(context, 'Case options', '사건 메뉴'),
     icon: Icon(Icons.more_horiz, color: color),
     color: Brand.of(context).panel,
-    onSelected: (action) => runCaseAction(
+    onSelected: (action) => action == 'edit'
+        ? onEdit?.call()
+        : runCaseAction(
+            context,
+            action,
+            repo: repo,
+            tenant: tenant,
+            caseId: caseId,
+            title: title,
+            onRemoved: onRemoved,
+            onOpenLawyerTab: onOpenLawyerTab,
+          ),
+    itemBuilder: (context) => caseActionItems(
       context,
-      action,
-      repo: repo,
       tenant: tenant,
-      caseId: caseId,
-      title: title,
-      onRemoved: onRemoved,
-      onOpenLawyerTab: onOpenLawyerTab,
+      archived: archived,
+      edit: onEdit != null,
     ),
-    itemBuilder: (context) =>
-        caseActionItems(context, tenant: tenant, archived: archived),
   );
 }
 
@@ -705,7 +715,13 @@ List<PopupMenuEntry<String>> caseActionItems(
   BuildContext context, {
   required String tenant,
   required bool archived,
+  bool edit = false,
 }) => [
+  if (edit && !archived)
+    PopupMenuItem(
+      value: 'edit',
+      child: Text(label(context, 'Edit details', '정보 수정')),
+    ),
   if (archived)
     PopupMenuItem(
       value: 'unarchive',

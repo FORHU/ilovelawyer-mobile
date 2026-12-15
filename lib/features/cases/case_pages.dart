@@ -12,7 +12,10 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../documents/case_documents.dart';
+import 'case_edit.dart';
 import 'case_removal.dart';
+import 'case_timeline.dart';
+import 'timeline_events.dart';
 import 'case_repository.dart';
 
 /// A case's date as the design writes it: "5 Dec 2026", or "2026년 12월 5일" in Korean.
@@ -737,6 +740,14 @@ class _MyCasesState extends State<MyCases> {
                             onOpenLawyerTab: () => context.go(
                               '/cases/${Uri.encodeComponent(c.id)}?tab=lawyer',
                             ),
+                            onEdit: archived
+                                ? null
+                                : () => editCaseDetails(
+                                    context,
+                                    repo: widget.repo,
+                                    tenant: widget.tenant,
+                                    item: c,
+                                  ),
                           ),
                           onTap: archived
                               ? () => showCaseActionsSheet(
@@ -838,6 +849,13 @@ class CaseDetails extends StatelessWidget {
                       onSelected: (action) {
                         if (action == 'lawyer') {
                           context.go('$path?tab=lawyer');
+                        } else if (action == 'edit') {
+                          editCaseDetails(
+                            context,
+                            repo: repo,
+                            tenant: tenant,
+                            item: c,
+                          );
                         } else if (const {
                           'archive',
                           'delete',
@@ -876,6 +894,7 @@ class CaseDetails extends StatelessWidget {
                           context,
                           tenant: tenant,
                           archived: false,
+                          edit: true,
                         ),
                       ],
                     ),
@@ -972,6 +991,20 @@ class CaseDetails extends StatelessWidget {
                               korean: ko,
                               onOpen: () => context.push('$path/evidence'),
                             ),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: TextButton.icon(
+                              key: const Key('overview-edit-details'),
+                              onPressed: () => editCaseDetails(
+                                context,
+                                repo: repo,
+                                tenant: tenant,
+                                item: c,
+                              ),
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              label: Text(ko ? '정보 수정' : 'Edit details'),
+                            ),
+                          ),
                           if (c.notes.isNotEmpty) ...[
                             Eyebrow(AppLocalizations.of(context)!.yourNotes),
                             const SizedBox(height: 10),
@@ -985,6 +1018,12 @@ class CaseDetails extends StatelessWidget {
                               docs: docs,
                               caseId: id,
                               documentPath: '$path/documents',
+                              // The timeline the client keeps: the AI's events are in it too.
+                              timeline: CaseTimeline(
+                                api: TimelineApi(repo.request),
+                                caseId: id,
+                                docs: docs,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 26),
@@ -1332,7 +1371,11 @@ class _CaseChronology extends StatelessWidget {
     required this.docs,
     required this.caseId,
     required this.documentPath,
+    this.timeline,
   });
+
+  /// Shown in place of the overview's read-only timeline.
+  final Widget? timeline;
   final CaseOverview overview;
   final DocumentsRepository docs;
   final String caseId, documentPath;
@@ -1391,95 +1434,101 @@ class _CaseChronology extends StatelessWidget {
           ),
           const SizedBox(height: 30),
         ],
-        Eyebrow(strings.eventTimeline),
-        const SizedBox(height: 16),
-        if (events.isEmpty)
-          Text(strings.emptyTimeline, style: TextStyle(color: b.muted)),
-        for (final (i, event) in events.indexed)
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: 22,
-                  child: Stack(
-                    alignment: Alignment.topCenter,
-                    children: [
-                      if (events.length > 1)
-                        Positioned(
-                          top: i == 0 ? 10 : 0,
-                          bottom: i == events.length - 1 ? null : 0,
-                          height: i == events.length - 1 ? 10 : null,
-                          child: Container(width: 1, color: b.accent),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 5),
-                        child: Container(
-                          width: 11,
-                          height: 11,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: i == events.length - 1 ? b.accent : b.canvas,
-                            border: Border.all(color: b.accent, width: 2),
-                            boxShadow: [
-                              BoxShadow(color: b.canvas, spreadRadius: 4),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 22),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+        if (this.timeline case final editable?)
+          editable
+        else ...[
+          Eyebrow(strings.eventTimeline),
+          const SizedBox(height: 16),
+          if (events.isEmpty)
+            Text(strings.emptyTimeline, style: TextStyle(color: b.muted)),
+          for (final (i, event) in events.indexed)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 22,
+                    child: Stack(
+                      alignment: Alignment.topCenter,
                       children: [
-                        if (event.date != null)
-                          SizedBox(
-                            width: 70,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  DateFormat.d(locale).format(event.date!),
-                                  style: display(
-                                    30,
-                                  ).copyWith(color: b.text, height: 1),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  DateFormat.yMMM(locale).format(event.date!),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: b.faint,
-                                  ),
-                                ),
+                        if (events.length > 1)
+                          Positioned(
+                            top: i == 0 ? 10 : 0,
+                            bottom: i == events.length - 1 ? null : 0,
+                            height: i == events.length - 1 ? 10 : null,
+                            child: Container(width: 1, color: b.accent),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: Container(
+                            width: 11,
+                            height: 11,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: i == events.length - 1
+                                  ? b.accent
+                                  : b.canvas,
+                              border: Border.all(color: b.accent, width: 2),
+                              boxShadow: [
+                                BoxShadow(color: b.canvas, spreadRadius: 4),
                               ],
                             ),
-                          ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                event.label,
-                                style: display(18).copyWith(color: b.text),
-                              ),
-                              if (event.documentId != null)
-                                source(context, event),
-                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 22),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (event.date != null)
+                            SizedBox(
+                              width: 70,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    DateFormat.d(locale).format(event.date!),
+                                    style: display(
+                                      30,
+                                    ).copyWith(color: b.text, height: 1),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    DateFormat.yMMM(locale).format(event.date!),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: b.faint,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  event.label,
+                                  style: display(18).copyWith(color: b.text),
+                                ),
+                                if (event.documentId != null)
+                                  source(context, event),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
+        ],
       ],
     );
     if (sources.isEmpty) return timeline;

@@ -17,8 +17,20 @@ class ClientCase {
     this.progress,
     this.ukJurisdiction,
     this.outsideUk = false,
+    this.areaCodes = const [],
+    this.side,
+    this.others = const [],
   });
   final CaseProgress? progress;
+
+  /// The codes of [areas], in the same order: what an edit sends back.
+  final List<String> areaCodes;
+
+  /// CLAIMANT or RESPONDENT; null when the client isn't sure yet.
+  final String? side;
+
+  /// The other people or companies in the case.
+  final List<CaseParty> others;
 
   /// The part of the UK a UK case is in; null when not known (or not a UK case).
   final String? ukJurisdiction;
@@ -49,12 +61,40 @@ class ClientCase {
         .map((area) => area['name'])
         .whereType<String>()
         .toList(),
+    areaCodes: ((json['areas'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((area) => area['code'])
+        .whereType<String>()
+        .toList(),
+    side: json['side'] as String?,
+    others: ((json['others'] as List?) ?? const [])
+        .whereType<Map>()
+        .where((p) => p['name'] is String)
+        .map(
+          (p) => CaseParty(
+            p['name'] as String,
+            p['role'] as String? ?? 'Opposing party',
+          ),
+        )
+        .toList(),
     ukJurisdiction: json['ukJurisdiction'] as String?,
     outsideUk: json['outsideUk'] == true,
     progress: json['progress'] is Map
         ? CaseProgress.from((json['progress'] as Map).cast<String, dynamic>())
         : null,
   );
+}
+
+/// Another person or company in a case, and their role: Opposing party, Witness or Other.
+class CaseParty {
+  const CaseParty(this.name, this.role);
+  final String name, role;
+  Json toJson() => {'name': name, 'role': role};
+  @override
+  bool operator ==(Object other) =>
+      other is CaseParty && other.name == name && other.role == role;
+  @override
+  int get hashCode => Object.hash(name, role);
 }
 
 /// The case card's preparation progress, from GET /client/cases (null from an older API).
@@ -172,6 +212,17 @@ class CaseRepository extends ChangeNotifier {
     await request('GET', '/client/cases/${Uri.encodeComponent(id)}') as Json,
   );
   String _case(String id) => '/client/cases/${Uri.encodeComponent(id)}';
+
+  /// Changes some of the case's details (PATCH takes any of them). Refused with 409
+  /// CASE_LOCKED_BY_REQUEST when a lawyer holds the request and the type of issue, the part of
+  /// the UK or the people would change.
+  Future<ClientCase> update(String id, Json changes) async {
+    final saved = ClientCase.from(
+      await request('PATCH', _case(id), body: changes) as Json,
+    );
+    refresh();
+    return saved;
+  }
 
   /// Sets the case aside. On KR refused (409 CASE_HAS_OPEN_REQUEST or
   /// CASE_HAS_ACTIVE_ENGAGEMENT) while the case has an open lawyer request;
