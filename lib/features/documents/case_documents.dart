@@ -8,7 +8,10 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/network/api_client.dart';
 import 'documents_repository.dart';
+import 'folder_tree.dart';
+import 'proof_email_picker.dart';
 export 'documents_repository.dart'
     show DocumentsRepository, DocumentActionException;
 
@@ -20,10 +23,14 @@ class CaseDocuments extends StatelessWidget {
     this.pickFiles = openFiles,
     this.takeInitialFiles,
     this.inCaseWorkspace = false,
+    this.tenant,
   });
   final List<XFile> Function()? takeInitialFiles;
   final bool inCaseWorkspace;
   final String caseId;
+
+  /// The client's site: Gmail import is offered on UK and PH.
+  final String? tenant;
   final DocumentsRepository repository;
   final Future<List<XFile>> Function() pickFiles;
   @override
@@ -31,6 +38,7 @@ class CaseDocuments extends StatelessWidget {
     key: ValueKey(caseId),
     caseId: caseId,
     inCaseWorkspace: inCaseWorkspace,
+    tenant: tenant,
     repo: repository,
     pickFiles: pickFiles,
     takeInitialFiles: takeInitialFiles,
@@ -45,10 +53,12 @@ class _LibraryScreen extends StatefulWidget {
     required this.pickFiles,
     required this.takeInitialFiles,
     required this.inCaseWorkspace,
+    this.tenant,
   });
   final List<XFile> Function()? takeInitialFiles;
   final String caseId;
   final bool inCaseWorkspace;
+  final String? tenant;
   final DocumentsRepository repo;
   final Future<List<XFile>> Function() pickFiles;
   @override
@@ -66,11 +76,25 @@ class _Entry {
   DocumentProblem? failure;
 }
 
+enum _FileAction { open, move, retry, remove }
+
+/// A load's value or its error, so loads started side by side never go unhandled.
+typedef _Settled<T> = ({T? value, Object? error});
+Future<_Settled<T>> _settle<T>(Future<T> work) => work.then(
+  (value) => (value: value, error: null),
+  onError: (Object e) => (value: null, error: e),
+);
+
 class _LibraryState extends State<_LibraryScreen> {
   CaseLibrary? library;
   final queue = <_Entry>[];
-  String? folder;
-  bool loadFailed = false;
+
+  /// The open folder (null = the top level), its breadcrumb and its subfolders.
+  String? folderId;
+  List<FolderCrumb> path = const [];
+  List<CaseFolder>? level;
+  List<CaseFolder> archived = const [];
+  bool loadFailed = false, levelFailed = false;
   AppLocalizations get strings => AppLocalizations.of(context)!;
   String explain(DocumentProblem problem) => switch (problem) {
     DocumentProblem.cancelled => strings.docCancelled,
@@ -86,8 +110,27 @@ class _LibraryState extends State<_LibraryScreen> {
     "FAILED" => strings.docFailed,
     _ => '',
   };
+
+  /// Why a FAILED file couldn't be read.
+  String failureText(EvidenceFile f) => switch (f.failureReason) {
+    'CORRUPTED' => label(
+      context,
+      'This file is corrupted and cannot be processed.',
+      '이 파일은 손상되어 처리할 수 없습니다.',
+    ),
+    'UNSUPPORTED' => label(
+      context,
+      'This file format is not supported.',
+      '지원하지 않는 파일 형식입니다.',
+    ),
+    _ => label(
+      context,
+      'We couldn’t read this file. Try again, or upload a PDF or a clearer scan.',
+      '이 파일을 읽지 못했습니다. 다시 시도하거나 PDF 또는 더 선명한 스캔본을 올려 주세요.',
+    ),
+  };
   String query = '';
-  bool unfiledOnly = false, draining = false, picking = false;
+  bool draining = false, picking = false;
   int revision = 0;
   @override
   void initState() {
@@ -110,22 +153,37 @@ class _LibraryState extends State<_LibraryScreen> {
     super.dispose();
   }
 
+  /// The case's files, and the open folder's subfolders and breadcrumb, side by side: a folder
+  /// that won't load doesn't hide the files.
   Future<void> reload() async {
     final attempt = ++revision;
-    try {
-      final result = await widget.repo.load(widget.caseId);
-      if (mounted && attempt == revision) {
-        setState(() {
-          library = result;
-          loadFailed = false;
-          if (folder != null && !result.folders.contains(folder)) folder = null;
-        });
-      }
-    } catch (_) {
-      if (mounted && attempt == revision) {
-        setState(() => loadFailed = true);
-      }
-    }
+    final at = folderId;
+    final repo = widget.repo, caseId = widget.caseId;
+    final files = _settle(repo.load(caseId));
+    final folders = _settle(repo.folders(caseId, at));
+    final crumbs = _settle(
+      at == null
+          ? Future.value(const <FolderCrumb>[])
+          : repo.folderPath(caseId, at),
+    );
+    final shelved = _settle(
+      at == null ? repo.archivedFolders(caseId) : Future.value(archived),
+    );
+    bool current() => mounted && attempt == revision;
+    final loaded = await files;
+    if (!current()) return;
+    setState(() {
+      if (loaded.value case final result?) library = result;
+      loadFailed = loaded.error != null;
+    });
+    final (list, trail, gone) = (await folders, await crumbs, await shelved);
+    if (!current()) return;
+    setState(() {
+      levelFailed = list.error != null || trail.error != null;
+      if (list.value case final l?) level = l;
+      if (trail.value case final t?) path = t;
+      if (gone.value case final g?) archived = g;
+    });
   }
 
   void notice(String text) {
@@ -134,82 +192,200 @@ class _LibraryState extends State<_LibraryScreen> {
     }
   }
 
+  String errorText(Object e, String fallback) =>
+      e is ApiException && e.message.isNotEmpty ? e.message : fallback;
+
+  /// Goes into a folder (null = the top level), showing its name straight away.
+  void openFolder(String? id, {String? name, String? parentId}) {
+    if (id == folderId) return;
+    setState(() {
+      folderId = id;
+      level = null;
+      levelFailed = false;
+      final at = path.indexWhere((c) => c.id == id);
+      path = id == null
+          ? const []
+          : at >= 0
+          ? path.sublist(0, at + 1)
+          : [...path, (id: id, name: name ?? '…', parentId: parentId)];
+    });
+    reload();
+  }
+
+  Future<void> run(Future<void> Function() work, String failed) async {
+    try {
+      await work();
+    } catch (e) {
+      if (mounted) notice(errorText(e, failed));
+    }
+    if (mounted) await reload();
+  }
+
   Future<void> addFolder() async {
-    var name = '';
-    final chosen = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(strings.docCreateFolder),
-        content: TextField(
-          autofocus: true,
-          maxLength: 200,
-          decoration: InputDecoration(labelText: strings.docFolderName),
-          onChanged: (val) => name = val.trim(),
-          onSubmitted: (val) {
-            if (val.trim().isNotEmpty) Navigator.pop(ctx, val.trim());
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(strings.cancel),
+    final name = await askFolderName(
+      context,
+      title: strings.docCreateFolder,
+      action: strings.docCreate,
+      fieldLabel: strings.docFolderName,
+      cancel: strings.cancel,
+    );
+    if (name == null || !mounted) return;
+    await run(
+      () => widget.repo.createFolderIn(widget.caseId, name, folderId),
+      strings.docCreateFail,
+    );
+  }
+
+  Future<void> folderAction(CaseFolder f, FolderAction action) async {
+    switch (action) {
+      case FolderAction.rename:
+        final name = await askFolderName(
+          context,
+          title: label(context, 'Rename folder', '폴더 이름 바꾸기'),
+          action: label(context, 'Rename', '이름 바꾸기'),
+          fieldLabel: strings.docFolderName,
+          cancel: strings.cancel,
+          initial: f.name,
+        );
+        if (name == null || !mounted) return;
+        await run(
+          () => widget.repo.renameFolder(widget.caseId, f.id, name),
+          label(
+            context,
+            'Could not rename the folder. Try again.',
+            '폴더 이름을 바꾸지 못했습니다. 다시 시도해 주세요.',
           ),
-          TextButton(
-            onPressed: () {
-              if (name.isNotEmpty) Navigator.pop(ctx, name);
-            },
-            child: Text(strings.docCreate),
+        );
+      case FolderAction.move:
+        final to = await pickFolder(
+          context,
+          repo: widget.repo,
+          caseId: widget.caseId,
+          title: strings.docMove(f.name),
+          start: f.parentId,
+          hidden: {f.id},
+        );
+        if (to == null || !mounted) return;
+        await run(
+          () => widget.repo.moveFolder(widget.caseId, f.id, to.folderId),
+          label(
+            context,
+            'Could not move the folder. Try again.',
+            '폴더를 이동하지 못했습니다. 다시 시도해 주세요.',
           ),
-        ],
+        );
+      case FolderAction.archive:
+        if (!await confirmFolder(context, delete: false, folder: f)) return;
+        if (!mounted) return;
+        await run(
+          () => widget.repo.archiveFolder(widget.caseId, f.id),
+          label(
+            context,
+            'Could not archive the folder. Try again.',
+            '폴더를 보관하지 못했습니다. 다시 시도해 주세요.',
+          ),
+        );
+    }
+  }
+
+  Future<void> restoreFolder(CaseFolder f) => run(
+    () => widget.repo.unarchiveFolder(widget.caseId, f.id),
+    label(
+      context,
+      'Could not restore the folder. Try again.',
+      '폴더를 복구하지 못했습니다. 다시 시도해 주세요.',
+    ),
+  );
+
+  Future<void> deleteFolder(CaseFolder f) async {
+    if (!await confirmFolder(context, delete: true, folder: f)) return;
+    if (!mounted) return;
+    await run(
+      () => widget.repo.deleteFolder(widget.caseId, f.id),
+      label(
+        context,
+        'Could not delete the folder. Try again.',
+        '폴더를 삭제하지 못했습니다. 다시 시도해 주세요.',
       ),
     );
-    if (chosen == null || !mounted) return;
-    try {
-      final created = await widget.repo.createFolder(widget.caseId, chosen);
-      if (!mounted) return;
-      setState(() {
-        folder = created;
-        unfiledOnly = false;
-      });
-      await reload();
-    } catch (_) {
-      if (mounted) notice(strings.docCreateFail);
+  }
+
+  Future<void> fileAction(EvidenceFile file, _FileAction action) async {
+    switch (action) {
+      case _FileAction.open:
+        await open(file);
+      case _FileAction.move:
+        await move(file);
+      case _FileAction.retry:
+        await run(
+          () => widget.repo.retryDocument(widget.caseId, file.id),
+          label(
+            context,
+            'Could not read the file again. Try again.',
+            '파일을 다시 읽지 못했습니다. 다시 시도해 주세요.',
+          ),
+        );
+      case _FileAction.remove:
+        await remove(file);
     }
   }
 
   Future<void> move(EvidenceFile file) async {
-    final choices = <String?>[null, ...?library?.folders];
-    final index = await showModalBottomSheet<int>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                strings.docMove(file.name),
-                style: Theme.of(ctx).textTheme.titleLarge,
-              ),
-            ),
-            for (final (i, name) in choices.indexed)
-              ListTile(
-                title: Text(name ?? strings.docUnfiled),
-                trailing: name == file.folder ? const Icon(Icons.check) : null,
-                onTap: () => Navigator.pop(ctx, i),
-              ),
-          ],
-        ),
-      ),
+    final to = await pickFolder(
+      context,
+      repo: widget.repo,
+      caseId: widget.caseId,
+      title: strings.docMove(file.name),
+      start: file.folderId,
     );
-    if (index == null || !mounted || choices[index] == file.folder) return;
+    if (to == null || !mounted) return;
     try {
-      await widget.repo.move(widget.caseId, file.id, choices[index]);
-      await reload();
+      await widget.repo.moveToFolder(widget.caseId, [file.id], to.folderId);
+      if (mounted) notice(label(context, 'Moved.', '이동했습니다.'));
     } catch (_) {
       if (mounted) notice(strings.docMoveFail);
     }
+    if (mounted) await reload();
+  }
+
+  Future<void> remove(EvidenceFile file) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(file.name),
+        content: Text(
+          label(
+            ctx,
+            'Remove this document? The overview will need updating.',
+            '이 서류를 삭제할까요? 개요를 다시 업데이트해야 합니다.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            key: const ValueKey('file-remove-confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Brand.of(ctx).danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(label(ctx, 'Remove', '삭제')),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    await run(
+      () => widget.repo.deleteDocument(widget.caseId, file.id),
+      label(
+        context,
+        'Could not remove the document. Try again.',
+        '서류를 삭제하지 못했습니다. 다시 시도해 주세요.',
+      ),
+    );
   }
 
   Future<void> open(EvidenceFile file) async {
@@ -231,18 +407,18 @@ class _LibraryState extends State<_LibraryScreen> {
   void enqueue(List<XFile> files, String? destination, Set<String> paths) {
     for (final file in files) {
       if (file.path.isEmpty || paths.add(file.path)) {
-        queue.add(_Entry(PendingEvidence(file, destination)));
+        queue.add(_Entry(PendingEvidence(file, null, folderId: destination)));
       }
     }
   }
 
   Future<void> pick() async {
     if (picking) return;
-    final destination = folder;
+    final destination = folderId;
     // Include uploads that may finish while the picker is open.
     final paths = {
       for (final row in queue)
-        if (row.item.folder == destination) row.item.file.path,
+        if (row.item.folderId == destination) row.item.file.path,
     };
     setState(() => picking = true);
     try {
@@ -359,20 +535,84 @@ class _LibraryState extends State<_LibraryScreen> {
     );
   }
 
+  Widget fileRow(EvidenceFile f) {
+    final b = Brand.of(context);
+    final failed = f.status == 'FAILED';
+    return ListTile(
+      key: ValueKey('file-${f.id}'),
+      leading: Icon(
+        failed ? Icons.error_outline : Icons.insert_drive_file_outlined,
+        color: failed ? b.danger : null,
+      ),
+      title: Text(f.name),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            [
+              f.folderName ?? strings.docUnfiled,
+              statusLabel(f.status),
+              if (f.size case final size?) formatBytes(size),
+            ].where((s) => s.isNotEmpty).join(' · '),
+          ),
+          if (failed)
+            Text(
+              failureText(f),
+              style: TextStyle(fontSize: 12, color: b.danger),
+            ),
+        ],
+      ),
+      onTap: () => open(f),
+      trailing: PopupMenuButton<_FileAction>(
+        key: ValueKey('file-menu-${f.id}'),
+        tooltip: label(
+          context,
+          'File actions for ${f.name}',
+          '${f.name} 파일 작업',
+        ),
+        onSelected: (action) => fileAction(f, action),
+        itemBuilder: (ctx) => [
+          PopupMenuItem(
+            value: _FileAction.open,
+            child: Text(label(ctx, 'Open', '열기')),
+          ),
+          PopupMenuItem(
+            value: _FileAction.move,
+            child: Text(label(ctx, 'Move to folder', '폴더로 이동')),
+          ),
+          if (failed)
+            PopupMenuItem(
+              value: _FileAction.retry,
+              child: Text(label(ctx, 'Retry reading', '다시 읽기')),
+            ),
+          PopupMenuItem(
+            value: _FileAction.remove,
+            child: Text(
+              label(ctx, 'Remove', '삭제'),
+              style: TextStyle(color: Brand.of(ctx).danger),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = library;
     final term = query.trim().toLowerCase();
+    final browsing = term.isEmpty;
     final files =
         data?.files
             .where(
-              (f) =>
-                  (folder != null
-                      ? f.folder == folder
-                      : !unfiledOnly || f.folder == null) &&
-                  (term.isEmpty ||
-                      f.name.toLowerCase().contains(term) ||
-                      (f.note ?? '').toLowerCase().contains(term)),
+              (f) => browsing
+                  ? folderId == null || f.folderId == folderId
+                  : [
+                      f.name,
+                      f.note,
+                      f.folderName,
+                      f.folder,
+                    ].any((s) => (s ?? '').toLowerCase().contains(term)),
             )
             .toList() ??
         [];
@@ -382,7 +622,13 @@ class _LibraryState extends State<_LibraryScreen> {
           a.added?.millisecondsSinceEpoch ?? 0,
         ),
       );
+    final folders = level ?? const <CaseFolder>[];
     final casePath = '/cases/${Uri.encodeComponent(widget.caseId)}';
+    final listName = !browsing
+        ? label(context, 'Search results', '검색 결과')
+        : folderId == null
+        ? label(context, 'All documents', '전체 서류')
+        : (path.lastOrNull?.name ?? '…');
     return Scaffold(
       appBar: AppBar(
         title: Text(data?.title ?? strings.documents, style: display(22)),
@@ -427,228 +673,249 @@ class _LibraryState extends State<_LibraryScreen> {
         ],
       ),
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: reload,
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                sliver: SliverList.list(
-                  children: [
-                    if (widget.inCaseWorkspace) ...[
-                      FolderCover(strings.documents),
-                      const SizedBox(height: 12),
-                    ],
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            decoration: InputDecoration(
-                              prefixIcon: const Icon(Icons.search),
-                              hintText: strings.docSearch,
-                              border: const OutlineInputBorder(
-                                borderRadius: BorderRadius.all(
-                                  Radius.circular(14),
-                                ),
-                              ),
-                            ),
-                            onChanged: (v) => setState(() => query = v),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        FilledButton.icon(
-                          onPressed: picking ? null : pick,
-                          icon: const Icon(Icons.upload, size: 18),
-                          label: Text(strings.docAdd),
-                        ),
+        child: PopScope(
+          // Back goes up a folder before it leaves the Documents tab.
+          canPop: folderId == null,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped && folderId != null) {
+              final parent = path.length > 1 ? path[path.length - 2] : null;
+              openFolder(parent?.id);
+            }
+          },
+          child: RefreshIndicator(
+            onRefresh: reload,
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  sliver: SliverList.list(
+                    children: [
+                      if (widget.inCaseWorkspace) ...[
+                        FolderCover(strings.documents),
+                        const SizedBox(height: 12),
                       ],
-                    ),
-                    if (data != null &&
-                        widget.inCaseWorkspace &&
-                        query.isEmpty &&
-                        folder == null &&
-                        !unfiledOnly &&
-                        recent.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      Text(
-                        label(context, 'Recent files', '최근 파일'),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final f in recent.take(5))
-                              Card(
-                                clipBehavior: Clip.antiAlias,
-                                child: InkWell(
-                                  onTap: () => open(f),
-                                  child: SizedBox(
-                                    width: 140,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        ColoredBox(
-                                          color: Brand.of(
-                                            context,
-                                          ).danger.withValues(alpha: .14),
-                                          child: Padding(
-                                            padding: EdgeInsets.all(20),
-                                            child: Icon(
-                                              Icons.insert_drive_file_outlined,
-                                              color: Brand.of(context).danger,
-                                            ),
-                                          ),
-                                        ),
-                                        Padding(
-                                          padding: const EdgeInsets.all(8),
-                                          child: Text(
-                                            f.name,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const ValueKey('documents-search'),
+                              decoration: InputDecoration(
+                                prefixIcon: const Icon(Icons.search),
+                                hintText: strings.docSearch,
+                                border: const OutlineInputBorder(
+                                  borderRadius: BorderRadius.all(
+                                    Radius.circular(14),
                                   ),
                                 ),
                               ),
-                          ],
-                        ),
+                              onChanged: (v) => setState(() => query = v),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          FilledButton.icon(
+                            onPressed: picking ? null : pick,
+                            icon: const Icon(Icons.upload, size: 18),
+                            label: Text(strings.docAdd),
+                          ),
+                        ],
                       ),
-                    ],
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            label(context, 'Folders', '폴더'),
-                            style: Theme.of(context).textTheme.titleMedium,
+                      if (widget.inCaseWorkspace &&
+                          gmailOffered(widget.tenant)) ...[
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('documents-gmail'),
+                            onPressed: () async {
+                              final added = await importFromGmail(
+                                context,
+                                widget.repo,
+                                widget.caseId,
+                                tenant: widget.tenant!,
+                              );
+                              if (added && mounted) await reload();
+                            },
+                            icon: const Icon(Icons.mail_outline, size: 18),
+                            label: Text(
+                              label(
+                                context,
+                                'Find emails in Gmail',
+                                'Gmail에서 이메일 찾기',
+                              ),
+                            ),
                           ),
                         ),
-                        TextButton.icon(
-                          onPressed: addFolder,
-                          icon: const Icon(Icons.add),
-                          label: Text(strings.docCreateFolder),
-                        ),
                       ],
-                    ),
-                    if (data != null) ...[
-                      if (widget.inCaseWorkspace && data.folders.isNotEmpty)
+                      if (data != null &&
+                          widget.inCaseWorkspace &&
+                          browsing &&
+                          folderId == null &&
+                          recent.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          label(context, 'Recent files', '최근 파일'),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: [
-                              for (final f in data.folders)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: ChoiceChip(
-                                    label: Text(f),
-                                    avatar: const Icon(
-                                      Icons.folder_outlined,
-                                      size: 18,
+                              for (final f in recent.take(5))
+                                Card(
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: () => open(f),
+                                    child: SizedBox(
+                                      width: 140,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          ColoredBox(
+                                            color: Brand.of(
+                                              context,
+                                            ).danger.withValues(alpha: .14),
+                                            child: Padding(
+                                              padding: EdgeInsets.all(20),
+                                              child: Icon(
+                                                Icons
+                                                    .insert_drive_file_outlined,
+                                                color: Brand.of(context).danger,
+                                              ),
+                                            ),
+                                          ),
+                                          Padding(
+                                            padding: const EdgeInsets.all(8),
+                                            child: Text(
+                                              f.name,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                    selected: folder == f,
-                                    onSelected: (on) => setState(() {
-                                      folder = on ? f : null;
-                                      unfiledOnly = false;
-                                    }),
                                   ),
                                 ),
                             ],
                           ),
                         ),
-                      if (widget.inCaseWorkspace)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Text(
-                            label(context, 'All documents', '전체 서류'),
-                            style: Theme.of(context).textTheme.titleMedium,
+                      ],
+                      if (browsing && folderId != null) ...[
+                        const SizedBox(height: 8),
+                        FolderBreadcrumbs(path: path, open: openFolder),
+                      ],
+                      if (browsing) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                label(context, 'Folders', '폴더'),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            TextButton.icon(
+                              key: const ValueKey('folder-create'),
+                              onPressed: addFolder,
+                              icon: const Icon(Icons.add),
+                              label: Text(strings.docCreateFolder),
+                            ),
+                          ],
+                        ),
+                        if (levelFailed)
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  label(
+                                    context,
+                                    'Could not load folders.',
+                                    '폴더를 불러오지 못했습니다.',
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: reload,
+                                child: Text(strings.retry),
+                              ),
+                            ],
+                          ),
+                        for (final f in folders)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: FolderCard(
+                              folder: f,
+                              onOpen: () => openFolder(
+                                f.id,
+                                name: f.name,
+                                parentId: f.parentId,
+                              ),
+                              onAction: (action) => folderAction(f, action),
+                            ),
+                          ),
+                      ],
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Text(
+                          data == null
+                              ? listName
+                              : '$listName (${files.length})',
+                          key: const ValueKey('documents-list-name'),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      if (loadFailed)
+                        ListTile(
+                          title: Text(strings.docLoad),
+                          trailing: TextButton(
+                            onPressed: reload,
+                            child: Text(strings.retry),
                           ),
                         ),
-                      DropdownMenu<int>(
-                        key: ValueKey((
-                          folder,
-                          unfiledOnly,
-                          data.folders.join('\u0000'),
-                        )),
-                        expandedInsets: EdgeInsets.zero,
-                        label: Text(strings.docFolder),
-                        initialSelection: folder == null
-                            ? (unfiledOnly ? 1 : 0)
-                            : data.folders.indexOf(folder!) + 2,
-                        dropdownMenuEntries: [
-                          DropdownMenuEntry(
-                            value: 0,
-                            label: strings.docAllFiles,
-                          ),
-                          DropdownMenuEntry(
-                            value: 1,
-                            label: strings.docUnfiled,
-                          ),
-                          for (final (i, n) in data.folders.indexed)
-                            DropdownMenuEntry(value: i + 2, label: n),
-                        ],
-                        onSelected: (n) {
-                          if (n != null) {
-                            setState(() {
-                              unfiledOnly = n == 1;
-                              folder = n < 2 ? null : data.folders[n - 2];
-                            });
-                          }
-                        },
-                      ),
+                      if (data == null && !loadFailed)
+                        const LinearProgressIndicator(),
                     ],
-                    if (loadFailed)
-                      ListTile(
-                        title: Text(strings.docLoad),
-                        trailing: TextButton(
-                          onPressed: reload,
-                          child: Text(strings.retry),
-                        ),
-                      ),
-                    if (data == null && !loadFailed)
-                      const LinearProgressIndicator(),
-                  ],
-                ),
-              ),
-              SliverList.builder(
-                itemCount: queue.length,
-                itemBuilder: (_, i) => uploadRow(queue[i]),
-              ),
-              if (data != null && files.isEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      term.isEmpty ? strings.docEmpty : strings.docNoMatch,
-                    ),
                   ),
                 ),
-              SliverList.builder(
-                itemCount: files.length,
-                itemBuilder: (_, i) {
-                  final f = files[i];
-                  return ListTile(
-                    leading: const Icon(Icons.insert_drive_file_outlined),
-                    title: Text(f.name),
-                    subtitle: Text(
-                      [
-                        f.folder ?? strings.docUnfiled,
-                        statusLabel(f.status),
-                      ].where((s) => s.isNotEmpty).join(' · '),
+                SliverList.builder(
+                  itemCount: queue.length,
+                  itemBuilder: (_, i) => uploadRow(queue[i]),
+                ),
+                if (data != null && files.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        !browsing
+                            ? strings.docNoMatch
+                            : folderId != null
+                            ? label(
+                                context,
+                                'This folder is empty. Upload files here or move files into it.',
+                                '빈 폴더입니다. 파일을 업로드하거나 다른 폴더에서 옮겨 주세요.',
+                              )
+                            : strings.docEmpty,
+                      ),
                     ),
-                    onTap: () => open(f),
-                    trailing: IconButton(
-                      tooltip: strings.docMove(f.name),
-                      icon: const Icon(Icons.drive_file_move_outline),
-                      onPressed: () => move(f),
+                  ),
+                SliverList.builder(
+                  itemCount: files.length,
+                  itemBuilder: (_, i) => fileRow(files[i]),
+                ),
+                if (browsing && folderId == null)
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                    sliver: SliverToBoxAdapter(
+                      child: ArchivedFolders(
+                        folders: archived,
+                        onRestore: restoreFolder,
+                        onDelete: deleteFolder,
+                      ),
                     ),
-                  );
-                },
-              ),
-            ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),

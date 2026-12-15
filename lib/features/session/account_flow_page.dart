@@ -1,4 +1,5 @@
 import '../../design_system/theme.dart';
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,13 @@ import 'google_auth.dart';
 import 'session_controller.dart';
 
 enum _Step { signup, verify, forgot, reset, update, done }
+
+/// The API sends a new email code only once the last has expired (3 minutes), so Resend waits too.
+const resendCooldown = Duration(minutes: 3);
+
+/// A countdown as m:ss ("2:59").
+String formatCountdown(int seconds) =>
+    '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
 
 class AccountFlowPage extends StatefulWidget {
   const AccountFlowPage({
@@ -41,6 +49,10 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
   late _Step step;
   bool busy = false, terms = false, adult = false;
   String? error, message;
+
+  /// Seconds before another code can be asked for.
+  int wait = 0;
+  Timer? ticker;
   bool get kr => widget.tenant == 'KR';
   String t(String en, String ko) => kr ? ko : en;
   String get address => email.text.trim().toLowerCase();
@@ -60,6 +72,7 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
 
   @override
   void dispose() {
+    ticker?.cancel();
     for (final c in [name, email, password, current, code, resetLink]) {
       c.dispose();
     }
@@ -175,8 +188,20 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
     });
   }
 
+  void startCooldown() {
+    ticker?.cancel();
+    setState(() => wait = resendCooldown.inSeconds);
+    ticker = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return timer.cancel();
+      setState(() => wait--);
+      if (wait <= 0) timer.cancel();
+    });
+  }
+
   Future<void> resend() async {
+    if (wait > 0) return;
     await api('POST', 'send-otp', body: {'email': address});
+    if (mounted) startCooldown();
     if (mounted) {
       setState(
         () => message = t(
@@ -596,7 +621,8 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
           ),
           if (step == _Step.verify)
             TextButton(
-              onPressed: busy
+              key: const ValueKey('resend-code'),
+              onPressed: busy || wait > 0
                   ? null
                   : () {
                       if (validateEmail(address) != null) {
@@ -610,7 +636,14 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
                       }
                       run(resend);
                     },
-              child: Text(t('Resend code', '인증 코드 다시 보내기')),
+              child: Text(
+                wait > 0
+                    ? t(
+                        'Resend in ${formatCountdown(wait)}',
+                        '${formatCountdown(wait)} 후 다시 보내기',
+                      )
+                    : t('Resend code', '인증 코드 다시 보내기'),
+              ),
             ),
           if (step == _Step.signup && !kIsWeb)
             GoogleAuthSection(

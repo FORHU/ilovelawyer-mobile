@@ -14,6 +14,7 @@ import 'package:image_picker/image_picker.dart';
 import '../documents/documents_repository.dart';
 import 'chat_attachments.dart';
 import 'citation_text.dart';
+import '../voice/live_dictation.dart';
 
 class CaseInterview extends StatefulWidget {
   const CaseInterview({
@@ -28,8 +29,12 @@ class CaseInterview extends StatefulWidget {
     this.pickFiles = pickChatFiles,
     this.uploadFile,
     this.openLink = openInBrowser,
+    this.live,
   });
   final String id, tenant;
+
+  /// Live dictation, where the site has it; the app's own connector when not given.
+  final LiveDictationConnector? live;
 
   /// Uploads files attached to a message; without it the chat takes text and voice only.
   final DocumentsRepository? documents;
@@ -60,6 +65,9 @@ class _CaseInterviewState extends State<CaseInterview>
   _Mic mic = _Mic.idle;
   late bool placeKnown = widget.placeKnown;
   VoiceRecorder? recorder;
+
+  /// The words coming back while the client talks; null when this recording isn't live.
+  LiveDictation? live;
   Timer? clock;
   int seconds = 0;
   List<dynamic> messages = [];
@@ -133,6 +141,7 @@ class _CaseInterviewState extends State<CaseInterview>
     clock?.cancel();
     final r = recorder;
     if (r != null) unawaited(r.dispose());
+    live?.dispose();
     attachments?.dispose();
     text.dispose();
     super.dispose();
@@ -376,8 +385,22 @@ class _CaseInterviewState extends State<CaseInterview>
       unawaited(r.dispose());
       return;
     }
+    // Streams the recording as it's made, so the words show while the client talks.
+    final connector = widget.live ?? liveDictation;
+    final session = r is LivePcm
+        ? connector?.create(korean: korean(context))
+        : null;
+    if (session != null) {
+      unawaited(
+        session.start((r as LivePcm).pcm).then((ok) {
+          // It couldn't open: the recording is transcribed when it stops, as before.
+          if (!ok && mounted && identical(live, session)) setState(() {});
+        }),
+      );
+    }
     setState(() {
       recorder = r;
+      live = session;
       seconds = 0;
       mic = _Mic.listening;
     });
@@ -389,6 +412,8 @@ class _CaseInterviewState extends State<CaseInterview>
 
   Future<void> dropRecording() async {
     clock?.cancel();
+    live?.dispose();
+    live = null;
     final r = recorder;
     recorder = null;
     if (mounted) setState(() => mic = _Mic.idle);
@@ -409,15 +434,24 @@ class _CaseInterviewState extends State<CaseInterview>
     String spoken;
     try {
       final clip = await r.stop();
-      if (clip.isEmpty) {
-        throw const _NoWords();
+      final session = live;
+      live = null;
+      final heard = await session?.stop();
+      session?.dispose();
+      if (heard != null && heard.isNotEmpty) {
+        spoken = heard;
+      } else {
+        // Not live, or live input failed or heard nothing: the recording goes the usual way.
+        if (clip.isEmpty) {
+          throw const _NoWords();
+        }
+        spoken = await dictate(
+          widget.repo.request,
+          clip,
+          seconds: seconds,
+          alive: () => mounted,
+        );
       }
-      spoken = await dictate(
-        widget.repo.request,
-        clip,
-        seconds: seconds,
-        alive: () => mounted,
-      );
       if (spoken.isEmpty) throw const _NoWords();
     } catch (e) {
       if (!mounted) return;
@@ -857,6 +891,15 @@ class _CaseInterviewState extends State<CaseInterview>
                   starters(context),
                 if (attachments case final a? when !a.isEmpty)
                   AttachmentChips(attachments: a),
+                if (mic == _Mic.listening && (live?.failed == false))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: LiveTranscriptBox(
+                      transcript: live!.transcript,
+                      korean: korean(context),
+                      maxLines: 4,
+                    ),
+                  ),
                 if (mic != _Mic.idle && recorder != null)
                   ListeningBar(
                     levels: recorder!.inputLevels,

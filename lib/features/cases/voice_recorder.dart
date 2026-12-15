@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:record/record.dart';
+import '../voice/live_dictation.dart';
 
 abstract interface class VoiceRecorder {
   Stream<double> get inputLevels;
@@ -13,13 +14,18 @@ abstract interface class VoiceRecorder {
 
 VoiceRecorder createMicrophoneRecorder() => _MicrophoneRecorder();
 
-class _MicrophoneRecorder implements VoiceRecorder {
+class _MicrophoneRecorder implements VoiceRecorder, LivePcm {
   final recorder = AudioRecorder();
   final _levels = StreamController<double>.broadcast();
+  final _pcm = StreamController<Uint8List>.broadcast();
+
+  /// The same audio as it's recorded, for live dictation.
+  @override
+  Stream<Uint8List> get pcm => _pcm.stream;
   @override
   Stream<double> get inputLevels => _levels.stream;
   static const sampleRate = 16000;
-  BytesBuilder? pcm;
+  BytesBuilder? recorded;
   Future<void>? completed;
   Object? streamError;
 
@@ -34,12 +40,13 @@ class _MicrophoneRecorder implements VoiceRecorder {
         numChannels: 1,
       ),
     );
-    final buffer = pcm = BytesBuilder();
+    final buffer = recorded = BytesBuilder();
     streamError = null;
     final meter = PcmLevelMeter(_levels.add);
     completed = stream
         .forEach((bytes) {
           if (!_levels.isClosed) meter.add(bytes);
+          if (!_pcm.isClosed) _pcm.add(bytes);
           // Keep at most three minutes, even if the UI timer is suspended.
           final room = sampleRate * 2 * 180 - buffer.length;
           if (room > 0) {
@@ -59,8 +66,8 @@ class _MicrophoneRecorder implements VoiceRecorder {
   Future<Uint8List> stop() async {
     await recorder.stop();
     await completed;
-    final data = pcm!.takeBytes();
-    pcm = null;
+    final data = recorded!.takeBytes();
+    recorded = null;
     if (streamError != null) throw StateError('Audio capture interrupted');
     if (data.isEmpty) return Uint8List(0);
     final wav = Uint8List(data.length + 44);
@@ -92,7 +99,8 @@ class _MicrophoneRecorder implements VoiceRecorder {
     } finally {
       await recorder.dispose();
       await _levels.close();
-      pcm = null;
+      await _pcm.close();
+      recorded = null;
     }
   }
 }

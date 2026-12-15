@@ -365,6 +365,22 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
                 onPressed: busy ? null : () => google(ko),
                 onTerms: busy ? null : () => openAccount('/terms'),
               ),
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton.icon(
+                key: const ValueKey('signin-help'),
+                onPressed: busy
+                    ? null
+                    : () => context.push(
+                        Uri(
+                          path: '/contact',
+                          queryParameters: {'market': ?tenant},
+                        ).toString(),
+                      ),
+                icon: const Icon(Icons.help_outline, size: 18),
+                label: Text(tr('Need help?', '도움이 필요하신가요?')),
+              ),
+            ),
           ],
         ),
       ),

@@ -5,9 +5,9 @@ import '../features/lawyers/lawyers.dart';
 import 'package:file_selector/file_selector.dart';
 import 'client_site.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter/services.dart';
 import '../features/settings/native_settings.dart';
 import '../features/session/account_flow_page.dart';
 import '../design_system/theme.dart';
@@ -21,6 +21,11 @@ import '../features/documents/case_documents.dart';
 import '../features/landing/landing.dart';
 import '../features/session/session_controller.dart';
 import '../features/session/session_sign_in_page.dart';
+import '../features/notices/client_notices.dart';
+import '../features/support/support_engine.dart';
+import '../features/tour/client_tour.dart';
+import '../features/voice/live_dictation.dart';
+import '../features/support/support_page.dart';
 
 class ClientApp extends StatefulWidget {
   const ClientApp({super.key, this.session, this.connectAccount});
@@ -35,6 +40,7 @@ class _ClientAppState extends State<ClientApp> {
   late final EvidenceRepository evidence;
   late final GoRouter router;
   late final CaseRepository cases;
+  late final TourProgress tours;
   late final DocumentsRepository documents;
 
   IntakeDraft draft = const IntakeDraft();
@@ -79,7 +85,7 @@ class _ClientAppState extends State<ClientApp> {
       return false;
     }
     final path = target.path;
-    if (path == '/contact') {
+    if (path == '/contact' || path == '/help') {
       await router.push<void>(target.toString());
       return true;
     }
@@ -159,6 +165,7 @@ class _ClientAppState extends State<ClientApp> {
   bool protected(String path) =>
       casePath.hasMatch(path) ||
       path == '/settings' ||
+      path == '/support' ||
       RegExp(r'^/lawyers(?:/[A-Za-z0-9_-]+)?$').hasMatch(path);
   String allowed(String? raw) {
     final uri = raw == null ? null : Uri.tryParse(raw);
@@ -180,6 +187,21 @@ class _ClientAppState extends State<ClientApp> {
     session.addListener(checkAccount);
     evidence = EvidenceRepository(session);
     cases = CaseRepository(session.request);
+    if (native && !kIsWeb) {
+      liveDictation = LiveDictationConnector(
+        tenant: () => session.signedIn ? session.tenantCode : null,
+        channel: () => SocketDictationChannel(
+          session.apiOrigin,
+          () => session.socketToken,
+          // Any authorized request renews an expired access token.
+          refresh: () => session.request('GET', '/users/me'),
+        ),
+      );
+    }
+    tours = TourProgress(
+      session.request,
+      () => session.signedIn ? '${session.tenantCode}/${session.userId}' : null,
+    );
     documents = DocumentsRepository(
       request: session.request,
       currentUserId: () => session.userId,
@@ -313,32 +335,49 @@ class _ClientAppState extends State<ClientApp> {
           ),
         GoRoute(
           path: '/contact',
-          builder: (context, s) => Scaffold(
-            appBar: AppBar(),
-            body: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                const FolderCover('Contact'),
-                const SizedBox(height: 16),
-                ListTile(
-                  title: const SelectableText('ilovelawyer@forhu.ai'),
-                  trailing: IconButton(
-                    tooltip: 'Copy email address',
-                    icon: const Icon(Icons.copy),
-                    onPressed: () async {
-                      await Clipboard.setData(
-                        const ClipboardData(text: 'ilovelawyer@forhu.ai'),
-                      );
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Email address copied')),
-                        );
-                      }
-                    },
-                  ),
-                ),
-              ],
+          builder: (context, s) => Localizations.override(
+            context: context,
+            locale: pageMarket(s.uri) == 'KR'
+                ? nativePreferences.koreanLocale
+                : const Locale('en'),
+            child: ContactPage(
+              tenant: pageMarket(s.uri),
+              session: session,
+              onHelpTopics: () => router.push(
+                session.signedIn
+                    ? '/support?from=/contact'
+                    : Uri(
+                        path: '/help',
+                        queryParameters: {'market': pageMarket(s.uri)},
+                      ).toString(),
+              ),
             ),
+          ),
+        ),
+        GoRoute(
+          path: '/help',
+          builder: (context, s) => Localizations.override(
+            context: context,
+            locale: pageMarket(s.uri) == 'KR'
+                ? nativePreferences.koreanLocale
+                : const Locale('en'),
+            child: SupportPage(
+              audience: SupportAudience.signedOut,
+              tenant: pageMarket(s.uri),
+              session: session,
+              page: '/help',
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/support',
+          builder: (_, s) => SupportPage(
+            key: ValueKey('support/${session.userId}'),
+            audience: SupportAudience.signedIn,
+            tenant: session.tenantCode!,
+            session: session,
+            startFlowId: s.uri.queryParameters['flow'],
+            page: s.uri.queryParameters['from'] ?? '/settings',
           ),
         ),
         GoRoute(
@@ -463,6 +502,7 @@ class _ClientAppState extends State<ClientApp> {
                 overview: s.uri.queryParameters['tab'] == 'overview',
                 showLawyer: s.uri.queryParameters['tab'] == 'lawyer',
                 attachments: storyAttachments[s.pathParameters['id']],
+                tour: tours,
               ),
               routes: [
                 GoRoute(
@@ -529,6 +569,7 @@ class _ClientAppState extends State<ClientApp> {
                   builder: (_, s) => CaseDocuments(
                     caseId: s.pathParameters['id']!,
                     inCaseWorkspace: true,
+                    tenant: session.tenantCode,
                     repository: documents,
                     takeInitialFiles: () => takeProof(s.pathParameters['id']!),
                   ),
@@ -569,6 +610,11 @@ class _ClientAppState extends State<ClientApp> {
         themeMode: nativePreferences.mode,
         darkTheme: brandTheme(brightness: Brightness.dark),
         routerConfig: router,
+        builder: (context, child) => ClientNotices(
+          session: session,
+          openPath: (path) => router.push(path),
+          child: child ?? const SizedBox.shrink(),
+        ),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
       ),

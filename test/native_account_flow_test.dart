@@ -121,4 +121,66 @@ void main() {
       );
     },
   );
+
+  testWidgets('a sent code holds Resend back for 3 minutes, shown as m:ss', (
+    tester,
+  ) async {
+    final api = Accounts();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AccountFlowPage(
+          session: api,
+          tenant: 'UK',
+          path: Uri.parse('/verify-email?email=person@example.com'),
+          onTerms: (_, _) async {},
+          onSignIn: () {},
+        ),
+      ),
+    );
+    TextButton resend() =>
+        tester.widget<TextButton>(find.byKey(const ValueKey('resend-code')));
+    // Arriving from sign-in, no code has been sent yet.
+    expect(find.text('Resend code'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('resend-code')));
+    await tester.tap(find.byKey(const ValueKey('resend-code')));
+    await tester.pump();
+    expect(api.calls.map((x) => x.$3), ['/auth/native/send-otp']);
+    expect(find.text('Resend in 3:00'), findsOneWidget);
+    expect(resend().onPressed, isNull);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Resend in 2:59'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 178));
+    expect(find.text('Resend in 0:01'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Resend code'), findsOneWidget);
+    expect(resend().onPressed, isNotNull);
+  });
+
+  testWidgets('Korean countdown', (tester) async {
+    final api = Accounts();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AccountFlowPage(
+          session: api,
+          tenant: 'KR',
+          path: Uri.parse('/verify-email?email=person@example.com'),
+          onTerms: (_, _) async {},
+          onSignIn: () {},
+        ),
+      ),
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('resend-code')));
+    await tester.tap(find.byKey(const ValueKey('resend-code')));
+    await tester.pump(const Duration(seconds: 61));
+    expect(find.text('1:59 후 다시 보내기'), findsOneWidget);
+  });
+
+  test('formatCountdown', () {
+    expect([180, 61, 9, 0].map(formatCountdown), [
+      '3:00',
+      '1:01',
+      '0:09',
+      '0:00',
+    ]);
+  });
 }

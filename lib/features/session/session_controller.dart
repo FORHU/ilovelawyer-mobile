@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/network/api_client.dart';
 import 'session_vault.dart';
 
-export '../../core/network/api_client.dart' show ApiException;
+export '../../core/network/api_client.dart' show ApiException, BinaryDownload;
 
 class _Tokens {
   const _Tokens(
@@ -79,6 +79,9 @@ class SessionController extends ChangeNotifier {
   bool get signedIn => _current != null;
   String? get tenantCode => _current?.tenant;
   String? get userId => _current?.userId;
+
+  /// The short-lived access token, for the API's socket (live dictation): it signs in the same way.
+  String? get socketToken => _current?.access;
 
   Future<T> _store<T>(Future<T> Function() operation) {
     final run = _vaultQueue.then((_) => operation());
@@ -330,6 +333,21 @@ class SessionController extends ChangeNotifier {
       idempotencyKey: idempotencyKey,
     ),
   );
+
+  /// A file the service sends back, such as the account's data export.
+  Future<BinaryDownload> download(String method, String path, {Object? body}) =>
+      _authorized(
+        (tokens) async =>
+            await _api.send(
+                  method,
+                  path,
+                  tenant: tokens.tenant,
+                  accessToken: tokens.access,
+                  body: body,
+                  binary: true,
+                )
+                as BinaryDownload,
+      );
 
   Future<void> readFile(
     String path, {

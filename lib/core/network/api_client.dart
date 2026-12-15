@@ -23,6 +23,31 @@ class DictationUpload {
   final Uint8List wav;
 }
 
+/// A file the service answered with (a data export's ZIP), and the name it suggests.
+class BinaryDownload {
+  const BinaryDownload(this.bytes, this.filename);
+  final Uint8List bytes;
+  final String? filename;
+}
+
+/// The name in a Content-Disposition header, without any folder.
+String? dispositionFilename(String? header) {
+  if (header == null) return null;
+  final star = RegExp(
+    r"filename\*=(?:UTF-8'')?([^;]+)",
+    caseSensitive: false,
+  ).firstMatch(header);
+  final plain = RegExp(
+    r'filename="?([^";]+)"?',
+    caseSensitive: false,
+  ).firstMatch(header);
+  var name = star != null
+      ? Uri.decodeComponent(star.group(1)!.trim().replaceAll('"', ''))
+      : plain?.group(1)?.trim();
+  name = name?.split(RegExp(r'[/\\]')).last;
+  return name == null || name.isEmpty ? null : name;
+}
+
 class ApiClient {
   ApiClient({required this.origin, required http.Client transport})
     : _transport = transport;
@@ -114,6 +139,7 @@ class ApiClient {
     String? accessToken,
     Object? body,
     String? idempotencyKey,
+    bool binary = false,
   }) async {
     final uri = _uri(path, tenant);
     final http.BaseRequest request;
@@ -137,7 +163,7 @@ class ApiClient {
     }
     request.followRedirects = false;
     request.headers.addAll({
-      'Accept': 'application/json',
+      'Accept': binary ? '*/*' : 'application/json',
       ..._headers(tenant, accessToken),
       'Idempotency-Key': ?idempotencyKey,
     });
@@ -151,6 +177,12 @@ class ApiClient {
       throw const ApiException(
         0,
         'The service could not be reached. Check your connection and try again.',
+      );
+    }
+    if (binary && response.statusCode >= 200 && response.statusCode < 300) {
+      return BinaryDownload(
+        response.bodyBytes,
+        dispositionFilename(response.headers['content-disposition']),
       );
     }
     dynamic data;
