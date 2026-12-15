@@ -16,6 +16,16 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // A web page in the browser, such as the source an AI reply cites. Web addresses only.
+    let browser = FlutterMethodChannel(name: "ilovelawyer/browser",
+                                       binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    browser.setMethodCallHandler { call, result in
+      guard call.method == "open" else { result(FlutterMethodNotImplemented); return }
+      guard let text = (call.arguments as? [String: Any])?["url"] as? String,
+            let url = URL(string: text), url.scheme == "https" || url.scheme == "http"
+      else { result(false); return }
+      UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
+    }
     // The system share sheet for a line of text, such as a lawyer invite link.
     let share = FlutterMethodChannel(name: "ilovelawyer/share",
                                      binaryMessenger: engineBridge.applicationRegistrar.messenger())

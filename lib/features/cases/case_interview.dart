@@ -13,6 +13,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:image_picker/image_picker.dart';
 import '../documents/documents_repository.dart';
 import 'chat_attachments.dart';
+import 'citation_text.dart';
 
 class CaseInterview extends StatefulWidget {
   const CaseInterview({
@@ -26,6 +27,7 @@ class CaseInterview extends StatefulWidget {
     this.documents,
     this.pickFiles = pickChatFiles,
     this.uploadFile,
+    this.openLink = openInBrowser,
   });
   final String id, tenant;
 
@@ -35,6 +37,9 @@ class CaseInterview extends StatefulWidget {
 
   /// Stands in for [documents]' upload (tests).
   final UploadToCase? uploadFile;
+
+  /// Opens a citation's source page.
+  final Future<bool> Function(Uri) openLink;
 
   /// Whether the case already answers the interview's jurisdiction or province question.
   final bool placeKnown;
@@ -61,6 +66,11 @@ class _CaseInterviewState extends State<CaseInterview>
   bool loading = true, waiting = false, sending = false, failed = false;
   Timer? poll;
   ChatAttachments? attachments;
+
+  /// The intake's questions still to cover (the Overview's "Still needed"), and whether they're
+  /// showing as chips.
+  List<String> gaps = const [];
+  bool showGaps = false;
 
   /// Document ids on sent messages whose names were looked up already.
   final _named = <String>{};
@@ -148,6 +158,7 @@ class _CaseInterviewState extends State<CaseInterview>
       });
       if (waiting) poll = Timer(const Duration(seconds: 4), load);
       nameSentFiles();
+      if (!waiting) unawaited(loadGaps());
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -156,6 +167,98 @@ class _CaseInterviewState extends State<CaseInterview>
         });
       }
     }
+  }
+
+  /// What's still to cover, from the intake. Held back while the case's questions are under way,
+  /// so only one count shows (as on the web).
+  Future<void> loadGaps() async {
+    if (widget.tenant != 'UK' && widget.tenant != 'KR') return;
+    final base = '/client/cases/${Uri.encodeComponent(widget.id)}';
+    try {
+      final results = await Future.wait([
+        widget.repo.request('GET', '$base/intake'),
+        widget.repo
+            .request('GET', '$base/questions')
+            .then<Object?>((v) => v, onError: (_) => null),
+      ]);
+      final intake = results[0];
+      final questions = results[1];
+      final underway = questions is Map && questions['status'] == 'OPEN';
+      final missing = intake is Map && intake['missing'] is List
+          ? [
+              for (final g in (intake['missing'] as List).whereType<Map>())
+                if (g['question'] is String &&
+                    (g['question'] as String).trim().isNotEmpty)
+                  (g['question'] as String).trim(),
+            ]
+          : const <String>[];
+      if (mounted) setState(() => gaps = underway ? const [] : missing);
+    } catch (_) {
+      // Nothing to suggest.
+    }
+  }
+
+  Widget stillToCover(BuildContext context) {
+    final b = Brand.of(context);
+    final n = gaps.length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        children: [
+          ActionChip(
+            key: const Key('chat-gaps'),
+            backgroundColor: b.panel,
+            side: BorderSide(color: b.line),
+            shape: const StadiumBorder(),
+            label: Text(
+              n == 1
+                  ? label(
+                      context,
+                      '1 thing still to cover. See the Overview tab, or tap to ask here',
+                      '아직 다룰 내용이 1개 있어요. 개요 탭을 보거나, 눌러서 여기서 물어보세요',
+                    )
+                  : label(
+                      context,
+                      '$n things still to cover. See the Overview tab, or tap to ask here',
+                      '아직 다룰 내용이 $n개 있어요. 개요 탭을 보거나, 눌러서 여기서 물어보세요',
+                    ),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, color: b.muted),
+            ),
+            onPressed: () => setState(() => showGaps = !showGaps),
+          ),
+          if (showGaps)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                container: true,
+                label: label(context, 'Still to cover', '아직 다룰 내용'),
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final (i, question) in gaps.indexed)
+                      ActionChip(
+                        key: ValueKey('chat-gap-$i'),
+                        label: Text(question),
+                        backgroundColor: b.canvas,
+                        side: BorderSide(color: b.line),
+                        shape: const StadiumBorder(),
+                        onPressed: sending || waiting
+                            ? null
+                            : () {
+                                setState(() => showGaps = false);
+                                send(question);
+                              },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   /// Looks up the names of files on sent messages, once each.
@@ -519,14 +622,16 @@ class _CaseInterviewState extends State<CaseInterview>
           bottomRight: Radius.circular(mine ? 6 : 18),
         ),
       ),
-      child: SelectableText(
-        message['text'] as String? ?? '',
-        style: TextStyle(
-          fontSize: 15,
-          height: 1.45,
-          color: mine ? b.onInverse : b.text,
-        ),
-      ),
+      child: mine
+          ? SelectableText(
+              message['text'] as String? ?? '',
+              style: TextStyle(fontSize: 15, height: 1.45, color: b.onInverse),
+            )
+          : CitationText(
+              message['text'] as String? ?? '',
+              open: widget.openLink,
+              style: TextStyle(fontSize: 15, height: 1.45, color: b.text),
+            ),
     );
     final failed = mine && message['replyStatus'] == 'FAILED';
     final voice = message['audioUrl'] != null;
@@ -716,6 +821,8 @@ class _CaseInterviewState extends State<CaseInterview>
           child: ListView(
             padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
             children: [
+              if (gaps.isNotEmpty && !waiting && !sending)
+                stillToCover(context),
               bubble(context, {
                 'role': 'ai',
                 'text': label(

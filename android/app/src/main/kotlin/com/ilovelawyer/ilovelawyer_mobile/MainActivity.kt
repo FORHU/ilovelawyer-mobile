@@ -29,6 +29,24 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         messenger = flutterEngine.dartExecutor.binaryMessenger
+        // A web page in the browser, such as the source an AI reply cites. Web addresses only.
+        MethodChannel(messenger, "ilovelawyer/browser").setMethodCallHandler { call, result ->
+            val url = Uri.parse(call.argument<String>("url") ?: "")
+            if (call.method != "open") {
+                result.notImplemented()
+            } else if (url.scheme != "https" && url.scheme != "http") {
+                result.success(false)
+            } else {
+                try {
+                    startActivity(
+                        Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE),
+                    )
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.success(false)
+                }
+            }
+        }
         // The system share sheet for a line of text, such as a lawyer invite link.
         MethodChannel(messenger, "ilovelawyer/share").setMethodCallHandler { call, result ->
             val text = call.argument<String>("text")
