@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:mime/mime.dart';
 import 'original_web.dart' if (dart.library.io) 'original_native.dart';
 
 typedef DocumentsRequest =
@@ -65,7 +66,8 @@ class PendingEvidence {
   final String? folder;
   String? _uploadedKey;
   int? _length;
-  String get contentType => file.mimeType ?? 'application/octet-stream';
+  String get contentType =>
+      file.mimeType ?? lookupMimeType(file.name) ?? 'application/octet-stream';
   bool get needsConfirmation => _uploadedKey != null;
 }
 
@@ -255,6 +257,46 @@ class DocumentsRepository {
     final path = stageDraft
         ? '${_case(caseId)}/evidence/drafts'
         : '${_case(caseId)}/documents';
+    await _upload(
+      path,
+      item,
+      control,
+      progress: progress,
+      confirming: confirming,
+      stageDraft: stageDraft,
+      suggestionId: suggestionId,
+      confirmPath: path,
+    );
+  }
+
+  Future<Map<String, dynamic>> uploadConversationFile(
+    String conversationId,
+    PendingEvidence item,
+    UploadControl control,
+  ) async {
+    final path =
+        '/client/conversations/${Uri.encodeComponent(conversationId)}/uploads';
+    return await _upload(
+          path,
+          item,
+          control,
+          progress: (_, _) {},
+          confirming: () {},
+          confirmPath: '$path/confirm',
+        )
+        as Map<String, dynamic>;
+  }
+
+  Future<dynamic> _upload(
+    String path,
+    PendingEvidence item,
+    UploadControl control, {
+    required String confirmPath,
+    required void Function(int, int) progress,
+    required void Function() confirming,
+    bool stageDraft = false,
+    String? suggestionId,
+  }) async {
     final file = item.file;
     final size = item._length ??= await file.length();
     control.ensureActive();
@@ -319,9 +361,9 @@ class DocumentsRepository {
       return;
     }
     // A lost confirmation response must not create a second grant for the same file.
-    await request(
+    return request(
       'POST',
-      path,
+      confirmPath,
       body: {
         'key': item._uploadedKey,
         'name': file.name,

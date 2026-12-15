@@ -67,14 +67,23 @@ class WebStartPage extends StatelessWidget {
     final ko = market == Market.kr;
     final rows = ko
         ? [
-            ('말하기', '말하거나 쓰고, 몇 가지 질문에 답해 주세요'),
-            ('증거 더하기', '사진, 파일, 음성 메모, 이메일'),
-            ('변호사 찾기', '사건이 검토할 준비가 된 상태로 전달됩니다'),
+            ('대화 시작', '지금 겪는 일이나 앞으로 대비할 일을 물어보세요'),
+            ('자료 공유', '글이나 음성, 파일만으로도 시작할 수 있어요'),
+            ('이어서 준비하기', '계정에서 대화와 초안, 관련 자료를 다시 열어보세요'),
           ]
         : [
-            ('Tell us', 'Talk or type, then answer a few questions'),
-            ('Add proof', 'Photos, files, voice memos and emails'),
-            ('Get a lawyer', 'Your case arrives ready to review'),
+            (
+              'Start a conversation',
+              'Ask about a situation today or something you want to prepare for',
+            ),
+            (
+              'Share what you have',
+              'Start with a message, a voice note or just a file',
+            ),
+            (
+              'Pick up later',
+              'Return to your conversation, drafts and sources in your account',
+            ),
           ];
     final b = Brand.of(context);
     return Scaffold(
@@ -153,9 +162,7 @@ class WebStartPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 26),
                 FolderCover(
-                  ko
-                      ? '있었던 일을 말씀해 주세요.\n서류 작업은 저희가 할게요.'
-                      : 'Tell us what happened.\nWe’ll do the paperwork.',
+                  ko ? '무엇을 도와드릴까요?' : 'What would you like help with?',
                   contextLabel: ko ? '쉬워진 법률 도움' : 'Legal help, made simple',
                 ),
                 const SizedBox(height: 10),

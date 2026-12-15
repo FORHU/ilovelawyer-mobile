@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:ilovelawyer_mobile/features/cases/after_answer.dart';
+import 'package:go_router/go_router.dart';
 import 'package:ilovelawyer_mobile/app/client_app.dart';
 import 'package:ilovelawyer_mobile/core/network/api_client.dart';
 import 'package:ilovelawyer_mobile/features/session/session_controller.dart';
@@ -20,30 +20,27 @@ class _Vault implements SessionVault {
 
 void main() {
   testWidgets(
-    'a location saved during Questions reaches the UK case and Interview on return',
+    'old case and Questions links reopen filed history and accept a correction and a practical question',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      var started = false, answered = false, outside = false;
-      const terms = {
-        'id': 'terms',
-        'question': 'How much was the deposit?',
-        'chips': [],
-      };
-      const goal = {
-        'id': 'goal',
-        'question': 'What outcome do you want?',
-        'chips': [],
-      };
-      Map<String, dynamic> caseRecord() => {
-        'id': 'uk1',
+      final turns = <String>[];
+      final messages = <Map<String, dynamic>>[
+        {
+          'id': 'earlier',
+          'role': 'user',
+          'text': 'The customer paid in Leeds.',
+        },
+      ];
+      final record = {'id': 'uk1', 'title': 'Deposit dispute', 'documents': []};
+      Map<String, dynamic> thread() => {
+        'id': 'owned-thread',
+        'caseId': 'uk1',
         'title': 'Deposit dispute',
         'documents': [],
-        'where': started && !outside ? 'Leeds' : '',
-        'ukJurisdiction': started && !outside ? 'England and Wales' : null,
-        'outsideUk': outside,
+        'messages': messages,
       };
       final api = MockClient((r) async {
         final path = r.url.path;
@@ -57,34 +54,31 @@ void main() {
             'remember': false,
           };
         } else if (path.endsWith('/cases')) {
-          result = [caseRecord()];
+          result = [record];
         } else if (path.endsWith('/cases/uk1')) {
-          result = caseRecord();
-        } else if (path.endsWith('/questions') ||
-            path.endsWith('/questions/answer')) {
-          if (r.method == 'POST') started = true;
-          if (path.endsWith('/answer')) answered = true;
-          result = {
-            'status': 'OPEN',
-            'total': 2,
-            'answered': answered ? 1 : 0,
-            'skipped': 0,
-            'current': answered ? goal : terms,
-            'history': [
-              if (answered) {...terms, 'answer': '£700', 'value': '£700'},
-            ],
-          };
-        } else if (path.endsWith('/messages')) {
-          result = {
-            'messages': [
-              {
-                'id': 'prior',
-                'role': 'ai',
-                'text': 'Where was the tenancy?',
-                'suggestions': ukParts,
-              },
-            ],
-          };
+          result = record;
+        } else if (path.endsWith('/conversations')) {
+          expect(jsonDecode(r.body)['caseId'], 'uk1');
+          result = thread();
+        } else if (path.endsWith('/owned-thread/turns')) {
+          expect(r.url.queryParameters['viewCaseId'], 'uk1');
+          final input = jsonDecode(r.body);
+          turns.add(input['text']);
+          messages.add({
+            'id': input['id'],
+            'role': 'user',
+            'text': input['text'],
+          });
+          messages.add({
+            'id': 'reply',
+            'role': 'assistant',
+            'text': 'Subject: April invoice',
+          });
+          result = thread();
+        } else if (path.endsWith('/consents')) {
+          result = [
+            {'purpose': 'SENSITIVE_INFO', 'status': 'granted'},
+          ];
         } else if (path.endsWith('/overview')) {
           result = {'timeline': []};
         } else {
@@ -121,31 +115,36 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.text('Deposit dispute'));
-      expect(find.byType(PlacePicker), findsOneWidget);
-      await tap(find.text('2 questions left to finish your case.'));
-      expect(find.text('How much was the deposit?'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '£700');
-      await tap(find.byTooltip('Send answer'));
-      await tap(find.text('Case details'));
-      await tap(find.text('Case overview'));
-      expect(find.text('Timeline'), findsOneWidget);
-      expect(find.textContaining('Leeds, England and Wales'), findsOneWidget);
-      expect(find.text('1 question left to finish your case.'), findsOneWidget);
-      await tap(find.text('Interview'));
-      expect(find.byType(PlacePicker), findsNothing);
-      expect(find.widgetWithText(ActionChip, 'Scotland'), findsNothing);
-      outside = true;
-      await tap(find.text('1 question left to finish your case.'));
-      await tap(find.text('Your case'));
-      expect(find.textContaining('Outside the UK'), findsOneWidget);
-      expect(find.byType(PlacePicker), findsNothing);
-      expect(find.widgetWithText(ActionChip, 'Scotland'), findsNothing);
+      final router = GoRouter.of(tester.element(find.text('Your cases')));
+      for (final path in [
+        '/cases/uk1',
+        '/cases/uk1?tab=chat',
+        '/cases/uk1/questions',
+      ]) {
+        router.go(path);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('The customer paid in Leeds.'),
+          findsOneWidget,
+          reason: path,
+        );
+        expect(find.byKey(const Key('conversation-input')), findsOneWidget);
+        expect(find.textContaining('questions left'), findsNothing);
+      }
+      const correction = 'It was York. What subject should I use?';
+      await tester.enterText(
+        find.byKey(const Key('conversation-input')),
+        correction,
+      );
+      await tester.pumpAndSettle();
+      await tap(find.byKey(const Key('conversation-send')));
+      expect(turns, [correction]);
+      expect(find.text('Subject: April invoice'), findsOneWidget);
     },
   );
 
   testWidgets(
-    'PH case wizard creates a case, renders interview availability and retains case navigation',
+    'PH case wizard creates a case, opens its conversation and retains case navigation',
     (tester) async {
       final saved = <Map<String, dynamic>>[];
       final api = MockClient((r) async {
@@ -185,6 +184,22 @@ void main() {
             saved.add(result as Map<String, dynamic>);
           } else if (path == '/api/client/cases') {
             result = saved;
+          } else if (path == '/api/client/conversations' &&
+              r.method == 'POST') {
+            expect(jsonDecode(r.body)['caseId'], 'abc-1');
+            result = {
+              'id': 'ph-thread',
+              'caseId': 'abc-1',
+              'title': 'Tenant case',
+              'documents': [],
+              'messages': [
+                {
+                  'id': 'reply-ph',
+                  'role': 'assistant',
+                  'text': 'Naitala ang deposito.',
+                },
+              ],
+            };
           } else if (path == '/api/client/cases/abc-1') {
             result = saved.single;
           } else if (path.endsWith('/overview')) {
@@ -230,6 +245,11 @@ void main() {
       expect(find.text('Your cases'), findsOneWidget);
       await tester.tap(find.text('New case'));
       await tester.pumpAndSettle();
+      final form = find.text('Prefer a form? Fill it in instead');
+      await tester.ensureVisible(form);
+      await tester.pumpAndSettle();
+      await tester.tap(form);
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('case-title')),
         'Tenant case',
@@ -251,9 +271,9 @@ void main() {
       await act('case-continue');
       await act('case-continue');
       await act('case-save');
-      expect(find.text('The AI chat is coming soon'), findsOneWidget);
+      expect(find.text('Naitala ang deposito.'), findsOneWidget);
       expect(find.text('Tenant case'), findsOneWidget);
-      await tester.tap(find.text('Overview'));
+      await tester.tap(find.text('Open case file'));
       await tester.pumpAndSettle();
       expect(find.text('Timeline'), findsOneWidget);
       await tester.tap(find.byKey(const Key('case-back')));

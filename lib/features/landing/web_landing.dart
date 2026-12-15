@@ -17,11 +17,13 @@ class WebLanding extends StatefulWidget {
     this.initialMarket,
     required this.onMarket,
     required this.onSignIn,
+    this.onStartSignIn,
     required this.openClient,
     required this.onSearch,
   });
   final Market? initialMarket;
   final ValueChanged<Market> onMarket, onSignIn;
+  final ValueChanged<Market>? onStartSignIn;
   final ValueChanged<String> onSearch;
   final Future<bool> Function(Uri) openClient;
   @override
@@ -141,10 +143,6 @@ class _WebLandingState extends State<WebLanding> {
   void start() {
     focus.unfocus();
     widget.onSearch(search.text.trim());
-    if (market == Market.ph) {
-      page('/signup');
-      return;
-    }
     Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -153,7 +151,7 @@ class _WebLandingState extends State<WebLanding> {
           signUp: () => page('/signup?flow=start'),
           signIn: () {
             Navigator.pop(c);
-            widget.onSignIn(market);
+            (widget.onStartSignIn ?? widget.onSignIn)(market);
           },
         ),
       ),

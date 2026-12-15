@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
+import 'conversation_repository.dart';
+import 'package:uuid/uuid.dart';
 
 class StoryReview extends StatefulWidget {
   const StoryReview({
@@ -38,7 +40,7 @@ class _StoryReviewState extends State<StoryReview> {
       editing = false,
       saving = false;
   int? documents, events, questions;
-  int answeredOrSkipped = 0;
+  String? lastCorrection, correctionId;
   String? summary, error;
   List<String> lines = [];
   Json intake = {}, questionState = {};
@@ -76,7 +78,6 @@ class _StoryReviewState extends State<StoryReview> {
     final run = ++generation;
     ready = documentError = intakeError = questionError = timedOut = false;
     documents = events = questions = null;
-    answeredOrSkipped = 0;
     summary = error = null;
     lines = [];
     intake = {};
@@ -129,19 +130,11 @@ class _StoryReviewState extends State<StoryReview> {
         ];
         events = (data['timeline'] as List?)?.length;
       });
-      final questionSet = await widget.repo.request(
-        'POST',
-        '$path/questions',
-        body: {'mode': 'conversation'},
-      );
+      final questionSet = await widget.repo.request('GET', '$path/questions');
       if (current(run)) {
         setState(() {
-          questionState = questionSet as Json;
-          questions = questionSet['total'] as int;
-          answeredOrSkipped = questionSet['status'] == 'DONE'
-              ? questions!
-              : (questionSet['answered'] as int? ?? 0) +
-                    (questionSet['skipped'] as int? ?? 0);
+          questionState = questionSet is Json ? questionSet : {};
+          questions = questionState['total'] as int? ?? 0;
         });
         widget.repo.refresh();
       }
@@ -218,7 +211,14 @@ class _StoryReviewState extends State<StoryReview> {
     final edits = questionState['correctedDetails'] as Map? ?? const {};
     for (final entry in edits.entries) {
       if (entry.key is String && entry.value is String) {
-        details[entry.key] = entry.value;
+        details[entry.key] =
+            entry.key == 'place' &&
+                region != null &&
+                entry.value == region &&
+                saved?.outsideUk != true &&
+                place.isNotEmpty
+            ? place
+            : entry.value;
       }
     }
     final labels = {
@@ -252,19 +252,24 @@ class _StoryReviewState extends State<StoryReview> {
       error = null;
     });
     try {
-      final messages = questionState['messages'] as List?;
-      if (messages == null) {
-        await widget.repo.request('POST', '$path/story', body: {'text': text});
-      } else {
-        await widget.repo.request(
-          'POST',
-          '$path/questions/conversation',
-          body: {
-            'after': messages.isEmpty ? null : messages.last['id'],
-            'text': text,
-          },
-        );
+      final conversations = ConversationRepository(widget.repo.request);
+      final thread = await conversations.create(
+        const Uuid().v4(),
+        caseId: widget.caseId,
+      );
+      if (lastCorrection != text) {
+        lastCorrection = text;
+        correctionId = const Uuid().v4();
       }
+      await conversations.send(
+        thread.id,
+        correctionId!,
+        text,
+        [],
+        viewCaseId: widget.caseId,
+        language: widget.korean ? 'ko' : null,
+      );
+      lastCorrection = correctionId = null;
       if (!mounted) return;
       correction.clear();
       setState(() {
@@ -297,12 +302,7 @@ class _StoryReviewState extends State<StoryReview> {
         : !ready
         ? t('We are preparing your case summary.', '사건 요약을 준비하고 있습니다.')
         : null;
-    final remaining = ((questions ?? 0) - answeredOrSkipped).clamp(
-      0,
-      questions ?? 0,
-    );
-    final conversational = questionState['messages'] is List;
-    final ask = widget.onQuestions != null && (conversational || remaining > 0);
+    final ask = widget.onQuestions != null;
     final proof = ready && !ask && widget.onEvidence != null;
     final open = !ask && !proof;
     final facts = questions == null ? const <String>[] : reviewFacts();
@@ -333,7 +333,23 @@ class _StoryReviewState extends State<StoryReview> {
       onTap: saving ? null : action,
     );
     return Scaffold(
-      appBar: AppBar(title: Text(t('Your case', '내 사건'))),
+      appBar: AppBar(
+        title: Text(t('Your case', '내 사건')),
+        actions: [
+          if (widget.onRequestLawyer != null)
+            PopupMenuButton<String>(
+              tooltip: t('More actions', '추가 작업'),
+              onSelected: (_) => widget.onRequestLawyer!(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  key: const Key('story-request-lawyer'),
+                  value: 'lawyer',
+                  child: Text(t('Request a lawyer', '변호사 상담 요청')),
+                ),
+              ],
+            ),
+        ],
+      ),
       bottomNavigationBar: editing
           ? null
           : SafeArea(
@@ -350,11 +366,7 @@ class _StoryReviewState extends State<StoryReview> {
                     : widget.onOpen,
                 child: Text(
                   ask
-                      ? (conversational
-                            ? t('Continue conversation', '대화 계속하기')
-                            : answeredOrSkipped > 0
-                            ? t('Continue questions', '질문 계속하기')
-                            : t('Start questions', '질문 시작'))
+                      ? t('Continue conversation', '대화 계속하기')
                       : proof
                       ? t('Add your proof', '증거 추가하기')
                       : t('Open your case', '내 사건 열기'),
@@ -474,22 +486,6 @@ class _StoryReviewState extends State<StoryReview> {
                   ),
               ],
             ),
-            if (conversational &&
-                (questionState['messages'] as List).isNotEmpty &&
-                (questionState['messages'] as List).last['role'] == 'assistant')
-              Text((questionState['messages'] as List).last['text'] as String),
-            if (ask && !conversational) ...[
-              const SizedBox(height: 20),
-              Text(t('Follow-up questions', '추가 질문'), style: text.titleMedium),
-              const SizedBox(height: 4),
-              Text(
-                t(
-                  '$remaining ${remaining == 1 ? 'question' : 'questions'} remaining',
-                  '남은 질문 $remaining개',
-                ),
-                style: text.bodyMedium?.copyWith(color: brand.muted),
-              ),
-            ],
             const SizedBox(height: 16),
             const Divider(height: 1),
             if (!proof && widget.onEvidence != null)
@@ -504,13 +500,6 @@ class _StoryReviewState extends State<StoryReview> {
                 t('Open your case', '내 사건 열기'),
                 widget.onOpen,
                 key: const Key('story-open'),
-              ),
-            if (widget.onRequestLawyer != null)
-              link(
-                Icons.person_outline,
-                t('Request a lawyer', '변호사 상담 요청'),
-                widget.onRequestLawyer,
-                key: const Key('story-request-lawyer'),
               ),
           ],
         ),

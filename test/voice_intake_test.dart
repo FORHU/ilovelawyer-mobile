@@ -247,7 +247,7 @@ void main() {
       );
     },
   );
-  for (final tenant in ['KR', 'UK']) {
+  for (final tenant in ['KR', 'UK', 'PH']) {
     testWidgets(
       '$tenant voice records, reviews, edits and saves inside the native case wizard',
       (tester) async {
@@ -286,7 +286,7 @@ void main() {
         if (tenant == 'UK') await tap(tester, find.text('Scotland'));
         await tap(tester, key('case-continue'));
         await tap(tester, key('case-continue'));
-        if (tenant == 'UK') await tap(tester, key('case-continue'));
+        if (tenant != 'KR') await tap(tester, key('case-continue'));
         await tap(tester, key('case-save'));
         expect(
           scenario.saved.single['notes'],
@@ -375,17 +375,6 @@ void main() {
       await tap(tester, key('voice-cancel'));
       await waitFor(tester, key('voice-start'));
       expect(scenario.saved, isEmpty);
-      expect(scenario.launched, isEmpty);
-    },
-  );
-  testWidgets(
-    'PH starts the available native form without advertising unavailable dictation',
-    (tester) async {
-      final scenario = _Scenario();
-      await scenario.open(tester, 'PH');
-      expect(key('case-title'), findsOneWidget);
-      expect(key('voice-start'), findsNothing);
-      expect(scenario.recorder.starts, 0);
       expect(scenario.launched, isEmpty);
     },
   );

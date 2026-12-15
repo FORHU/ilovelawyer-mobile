@@ -8,10 +8,13 @@ import 'package:ilovelawyer_mobile/features/cases/story_review.dart';
 import 'package:ilovelawyer_mobile/features/landing/intake_draft.dart';
 
 void main() {
+  for (final market in ['UK', 'PH']) {
   testWidgets(
-    'existing draft requires consent and creates once using the story route',
+    '$market existing draft requires consent and creates once using the story route',
     (tester) async {
-      const text = 'The deposit was never returned.';
+      final text = market == 'PH'
+          ? 'Ako ang tenant sa Cebu City. Wala pang reklamo. Gusto kong maghanda.'
+          : 'The deposit was never returned.';
       var allow = false;
       final pending = Completer<void>();
       final created = <String>[];
@@ -20,8 +23,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: CreateCase(
-            tenant: 'UK',
-            initialDraft: const IntakeDraft(story: text),
+            tenant: market,
+            initialDraft: IntakeDraft(story: text),
             openClient: (_) async => true,
             confirmConsent: (_) async => allow,
             onCreated: (_, _) => fail('form callback'),
@@ -68,6 +71,7 @@ void main() {
       expect(attachments, ['sample.txt']);
     },
   );
+  }
   testWidgets(
     'completed empty collections are ready and correction uses the same case',
     (tester) async {
@@ -92,11 +96,24 @@ void main() {
             };
           case '/client/cases/c1/questions':
             return {'status': 'DONE', 'total': 0};
-          case '/client/cases/c1/story':
-            expect(body, {'text': 'The amount withheld was £720.'});
+          case '/client/conversations':
+            expect((body as Map)['caseId'], 'c1');
+            return {
+              'id': 'thread',
+              'caseId': 'c1',
+              'documents': [],
+              'messages': [],
+            };
+          case '/client/conversations/thread/turns?viewCaseId=c1':
+            expect((body as Map)['text'], 'The amount withheld was £720.');
             revision++;
             readingStale = true;
-            return {};
+            return {
+              'id': 'thread',
+              'caseId': 'c1',
+              'documents': [],
+              'messages': [],
+            };
           default:
             fail(path);
         }
@@ -119,7 +136,11 @@ void main() {
       expect(find.text('£820 withheld'), findsOneWidget);
       expect(find.text('No timeline events yet'), findsOneWidget);
       expect(find.byIcon(Icons.check_circle_outline), findsNothing);
+      expect(find.text('Request a lawyer'), findsNothing);
+      await tester.tap(find.byTooltip('More actions'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Request a lawyer'));
+      await tester.pumpAndSettle();
       expect(choseLawyer, isTrue);
       await tester.ensureVisible(find.text('Correct the story'));
       await tester.tap(find.text('Correct the story'));
@@ -154,7 +175,12 @@ void main() {
       await tester.tap(find.text('Open your case'));
       expect(opened, isTrue);
       expect(
-        actions.where((a) => a == 'POST /client/cases/c1/story').length,
+        actions
+            .where(
+              (a) =>
+                  a == 'POST /client/conversations/thread/turns?viewCaseId=c1',
+            )
+            .length,
         1,
       );
       await tester.pumpWidget(const SizedBox());
@@ -217,7 +243,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.tap(find.text('Start questions'));
+      await tester.tap(find.text('Continue conversation'));
       questionState.addAll({
         'answered': 1,
         'history': [
@@ -247,8 +273,7 @@ void main() {
       expect(find.text('Where: Leeds, England and Wales'), findsOneWidget);
       expect(find.textContaining('£900'), findsNothing);
       expect(find.textContaining('I am Ada.'), findsNothing);
-      await tester.scrollUntilVisible(find.text('2 questions remaining'), 150);
-      expect(find.text('2 questions remaining'), findsOneWidget);
+      expect(find.text('2 questions remaining'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
   );

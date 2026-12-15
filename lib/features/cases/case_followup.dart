@@ -256,7 +256,7 @@ class _QuestionsState extends State<CaseQuestions> {
             : {'questionId': id, 'text': value.trim(), if (!skip) 'via': via},
       );
       if (mounted) {
-        text.clear();
+        if (via != 'tap') text.clear();
         dictated = null;
         showQuestions(response!);
       }
@@ -371,7 +371,16 @@ class _QuestionsState extends State<CaseQuestions> {
   @override
   Widget build(BuildContext context) {
     final data = state, current = data?['current'] as Json?;
-    final conversational = data?['messages'] is List;
+    final messages = data?['messages'] as List?;
+    final conversational = messages != null;
+    final last = messages?.lastOrNull;
+    final suggestions =
+        (conversational
+                ? (last is Map && last['role'] == 'assistant'
+                      ? last['suggestions']
+                      : null)
+                : current?['chips'])
+            as List?;
     final done = !conversational && data?['status'] == 'DONE',
         total = (data?['total'] as int?) ?? 0;
     final completed =
@@ -430,13 +439,13 @@ class _QuestionsState extends State<CaseQuestions> {
                             )
                       else
                         ...thread(_rows(data['history']), current),
-                      if (current != null) ...[
+                      if (!busy &&
+                          suggestions != null &&
+                          suggestions.isNotEmpty) ...[
                         Wrap(
                           spacing: 6,
                           children: [
-                            for (final chip
-                                in (current['chips'] as List? ?? const [])
-                                    .cast<String>())
+                            for (final chip in suggestions.whereType<String>())
                               ActionChip(
                                 label: Text(chip),
                                 onPressed: busy
@@ -489,9 +498,7 @@ class _QuestionsState extends State<CaseQuestions> {
                     hintText: conversational
                         ? t('Message', '메시지')
                         : t('Type your answer', '답변을 입력하세요'),
-                    prefixIcon: widget.tenant == 'PH'
-                        ? null
-                        : IconButton(
+                    prefixIcon: IconButton(
                             tooltip: t('Dictate answer', '음성으로 답변'),
                             icon: const Icon(Icons.mic_none),
                             onPressed: busy
