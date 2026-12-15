@@ -16,6 +16,7 @@ import 'case_edit.dart';
 import 'case_removal.dart';
 import 'case_timeline.dart';
 import 'intake_overview.dart';
+import 'lawyer_invite.dart';
 import 'timeline_events.dart';
 import 'case_repository.dart';
 
@@ -1051,6 +1052,13 @@ class CaseDetails extends StatelessWidget {
                                 ),
                               ),
                             ),
+                          const SizedBox(height: 26),
+                          // A lawyer the client already has, invited by email or link.
+                          InviteOwnLawyerCard(
+                            request: repo.request,
+                            caseId: id,
+                            tenant: tenant,
+                          ),
                           const SizedBox(height: 26),
                           _CaseActions(
                             addProof: () async {
