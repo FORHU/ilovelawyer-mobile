@@ -55,6 +55,42 @@ void main() {
     },
   );
 
+  for (final status in [
+    'INTAKE_STALE',
+    'INTAKE_RUNNING',
+    'INTAKE_FAILED',
+    'INTAKE_EMPTY',
+  ]) {
+    test(
+      'case summary surfaces the authenticated export status $status',
+      () async {
+        final api = ApiClient(
+          origin: 'https://fixture.invalid',
+          transport: MockClient.streaming(
+            (_, _) async => http.StreamedResponse(
+              Stream.value(utf8.encode(jsonEncode({'code': status}))),
+              409,
+            ),
+          ),
+        );
+        final stop = Completer<void>();
+        await expectLater(
+          api.sendStream(
+            '/client/cases/c/export',
+            tenant: 'UK',
+            accessToken: 'test',
+            abort: stop.future,
+          ),
+          throwsA(
+            isA<ApiException>().having((error) => error.code, 'code', status),
+          ),
+        );
+        stop.complete();
+        api.close();
+      },
+    );
+  }
+
   for (final scenario in [
     'refresh',
     'redirect',
