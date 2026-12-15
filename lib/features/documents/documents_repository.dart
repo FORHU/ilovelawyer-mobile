@@ -242,7 +242,9 @@ class DocumentsRepository {
     );
   }
 
-  Future<void> upload(
+  /// Uploads [item] and adds it to the case. Returns the case document it became (its id and
+  /// reading status), or null for an evidence draft, which isn't a case document yet.
+  Future<Map<String, dynamic>?> upload(
     String caseId,
     PendingEvidence item,
     UploadControl control, {
@@ -316,10 +318,10 @@ class DocumentsRepository {
         'POST',
         '$path/${Uri.encodeComponent(item._uploadedKey!)}/uploaded',
       );
-      return;
+      return null;
     }
     // A lost confirmation response must not create a second grant for the same file.
-    await request(
+    final created = await request(
       'POST',
       path,
       body: {
@@ -330,5 +332,6 @@ class DocumentsRepository {
         if (item.folder != null) 'category': item.folder,
       },
     );
+    return created is Map ? created.cast<String, dynamic>() : null;
   }
 }

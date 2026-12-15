@@ -981,6 +981,7 @@ class CaseDetails extends StatelessWidget {
                         tenant: tenant,
                         repo: repo,
                         onReviewConsent: onReviewConsent,
+                        documents: docs,
                         placeKnown: tenant == 'UK'
                             ? c.outsideUk ||
                                   (c.ukJurisdiction?.isNotEmpty ?? false)
