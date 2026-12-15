@@ -15,6 +15,7 @@ import '../documents/case_documents.dart';
 import 'case_edit.dart';
 import 'case_removal.dart';
 import 'case_timeline.dart';
+import 'intake_overview.dart';
 import 'timeline_events.dart';
 import 'case_repository.dart';
 
@@ -824,6 +825,8 @@ class CaseDetails extends StatelessWidget {
           final place = c.placeLabel(korean: ko);
           final b = Brand.of(context);
           final path = '/cases/${Uri.encodeComponent(id)}';
+          // The intake overview is the AI's work: not where the AI isn't open (PH today).
+          final aiOpen = tenant != 'PH';
           return Column(
             children: [
               Padding(
@@ -1005,27 +1008,49 @@ class CaseDetails extends StatelessWidget {
                               label: Text(ko ? '정보 수정' : 'Edit details'),
                             ),
                           ),
+                          // What the AI understood from the intake, where the AI is open.
+                          if (aiOpen) ...[
+                            IntakeOverview(
+                              repo: repo,
+                              caseId: id,
+                              tenant: tenant,
+                              onOpenChat: () => context.go(path),
+                              onOpenDocument: (doc, name) =>
+                                  _openOriginal(context, docs, id, doc, name),
+                              // The timeline the client keeps, with the intake's events to suggest.
+                              timeline: (generated) => CaseTimeline(
+                                api: TimelineApi(repo.request),
+                                caseId: id,
+                                docs: docs,
+                                generated: generated,
+                              ),
+                            ),
+                            const SizedBox(height: 26),
+                          ],
                           if (c.notes.isNotEmpty) ...[
                             Eyebrow(AppLocalizations.of(context)!.yourNotes),
                             const SizedBox(height: 10),
                             ClientNote(c.notes),
                             const SizedBox(height: 30),
                           ],
-                          CaseLoad<CaseOverview>(
-                            load: () => repo.overview(id),
-                            render: (o) => _CaseChronology(
-                              overview: o,
-                              docs: docs,
-                              caseId: id,
-                              documentPath: '$path/documents',
-                              // The timeline the client keeps: the AI's events are in it too.
-                              timeline: CaseTimeline(
-                                api: TimelineApi(repo.request),
-                                caseId: id,
+                          if (!aiOpen)
+                            CaseLoad<CaseOverview>(
+                              load: () => repo.overview(id),
+                              render: (o) => _CaseChronology(
+                                overview: o,
                                 docs: docs,
+                                caseId: id,
+                                documentPath: '$path/documents',
+                                // The timeline the client keeps: the AI's events are in it too.
+                                timeline: CaseTimeline(
+                                  api: TimelineApi(repo.request),
+                                  caseId: id,
+                                  docs: docs,
+                                  // No AI intake here, so nothing to suggest.
+                                  generated: const [],
+                                ),
                               ),
                             ),
-                          ),
                           const SizedBox(height: 26),
                           _CaseActions(
                             addProof: () async {
@@ -1042,6 +1067,10 @@ class CaseDetails extends StatelessWidget {
                             caseId: id,
                             lawyers: tenant != 'PH',
                           ),
+                          if (aiOpen) ...[
+                            const SizedBox(height: 22),
+                            overviewDisclaimer(context),
+                          ],
                         ],
                       ),
               ),
@@ -1051,6 +1080,25 @@ class CaseDetails extends StatelessWidget {
       ),
     ),
   );
+}
+
+Future<void> _openOriginal(
+  BuildContext context,
+  DocumentsRepository docs,
+  String caseId,
+  String documentId,
+  String name,
+) async {
+  final strings = AppLocalizations.of(context)!;
+  try {
+    await showCaseOriginal(context, docs, caseId, documentId, name);
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(strings.openFailed)));
+    }
+  }
 }
 
 /// Ivory card that points to the next thing to do on a case.

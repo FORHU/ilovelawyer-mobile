@@ -22,9 +22,13 @@ class CaseTimeline extends StatefulWidget {
     required this.api,
     required this.caseId,
     this.docs,
+    this.generated,
   });
   final TimelineApi api;
   final String caseId;
+
+  /// The intake's events, when the page already has them; otherwise they're fetched here.
+  final List<IntakeEvent>? generated;
 
   /// Opens a linked case file; without it a file shows as its name.
   final DocumentsRepository? docs;
@@ -48,9 +52,11 @@ class _CaseTimelineState extends State<CaseTimeline> {
   Future<void> load() async {
     final current = ++run;
     setState(() => failed = false);
-    final suggestions = widget.api
-        .suggestions(widget.caseId)
-        .then<List<IntakeEvent>>((v) => v, onError: (_) => const []);
+    final suggestions = widget.generated != null
+        ? Future.value(const <IntakeEvent>[])
+        : widget.api
+              .suggestions(widget.caseId)
+              .then<List<IntakeEvent>>((v) => v, onError: (_) => const []);
     final evidence = widget.api
         .evidence(widget.caseId)
         .then<List<EvidenceChoice>>((v) => v, onError: (_) => const []);
@@ -120,7 +126,7 @@ class _CaseTimelineState extends State<CaseTimeline> {
     final byLink = {for (final c in choices) c.link: c};
     final suggestions = rows == null
         ? const <({IntakeEvent item, bool unique})>[]
-        : intakeSuggestions(generated, rows);
+        : intakeSuggestions(widget.generated ?? generated, rows);
     final documentIds = [
       for (final c in choices)
         if (c.link.kind == 'DOCUMENT') c.link.itemId,
