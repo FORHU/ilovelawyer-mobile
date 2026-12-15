@@ -494,20 +494,25 @@ class _ClientAppState extends State<ClientApp> {
             ),
             GoRoute(
               path: ':id',
-              builder: (_, s) => CaseDetails(
-                session: session,
-                key: ValueKey(s.pathParameters['id']),
-                onReviewConsent: (context) =>
-                    reviewVoiceConsent(context, session),
-                repo: cases,
-                docs: documents,
-                tenant: session.tenantCode!,
-                openClient: openDestination,
-                id: s.pathParameters['id']!,
-                overview: s.uri.queryParameters['tab'] == 'overview',
-                showLawyer: s.uri.queryParameters['tab'] == 'lawyer',
-                attachments: storyAttachments[s.pathParameters['id']],
-              ),
+              builder: (_, s) {
+                final id = s.pathParameters['id']!;
+                final tab = s.uri.queryParameters['tab'];
+                final overview = tab == 'overview' || tab == 'lawyer';
+                if (s.uri.pathSegments.length == 2 && !overview) {
+                  return conversationPage(caseId: id);
+                }
+                return CaseDetails(
+                  session: session,
+                  key: ValueKey(id),
+                  repo: cases,
+                  docs: documents,
+                  tenant: session.tenantCode!,
+                  openClient: openDestination,
+                  id: id,
+                  showLawyer: tab == 'lawyer',
+                  attachments: storyAttachments[id],
+                );
+              },
               routes: [
                 GoRoute(
                   path: 'conversation',
@@ -536,7 +541,7 @@ class _ClientAppState extends State<ClientApp> {
                           session.tenantCode == 'KR' &&
                           Localizations.localeOf(ctx).languageCode == 'ko',
                       onQuestions: () => router.push(
-                        '/cases/${Uri.encodeComponent(id)}/questions',
+                        '/cases/${Uri.encodeComponent(id)}/conversation',
                       ),
                       onEvidence: () => router.push(
                         '/cases/${Uri.encodeComponent(id)}/evidence',
@@ -554,19 +559,8 @@ class _ClientAppState extends State<ClientApp> {
                 ),
                 GoRoute(
                   path: 'questions',
-                  builder: (_, s) => CaseQuestions(
-                    onCaseChanged: () {
-                      if (mounted) cases.refresh();
-                    },
-                    confirmRecording: (ctx) =>
-                        confirmStoryConsent(ctx, session, recording: true),
-                    onReviewConsent: (context) =>
-                        reviewVoiceConsent(context, session),
-                    caseId: s.pathParameters['id']!,
-                    tenant: session.tenantCode!,
-                    request: session.request,
-                    openClient: openDestination,
-                  ),
+                  builder: (_, s) =>
+                      conversationPage(caseId: s.pathParameters['id']),
                 ),
                 GoRoute(
                   path: 'evidence',

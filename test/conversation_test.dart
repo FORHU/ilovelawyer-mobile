@@ -62,8 +62,9 @@ class _Account {
     'documents': documents,
     'updatedAt': '2026-12-10',
   };
-  Future<dynamic> request(String method, String path, {Object? body}) async {
-    requests.add('$method $path');
+  Future<dynamic> request(String method, String url, {Object? body}) async {
+    final path = Uri.parse(url).path;
+    requests.add('$method $url');
     if (path == '/client/dictations') {
       expect(body, isA<DictationUpload>());
       return {'id': 'voice-1'};
@@ -144,6 +145,14 @@ class _Account {
         (m) => m['id'] == payload['turnId'],
       )['filingPending'] = false;
       return state;
+    }
+    if (path.startsWith('/client/cases/case-1/intake-sources/')) {
+      return {
+        'id': messages.first['id'],
+        'role': 'user',
+        'text': 'Only the filed portion.',
+        'documentIds': [],
+      };
     }
     if (path.endsWith('/intake-map')) {
       return {
@@ -228,6 +237,41 @@ void main() {
     await tap(t, send);
   }
 
+  testWidgets(
+    'retry on a reopened case reuses original turn and attachment IDs',
+    (tester) async {
+      final account = _Account();
+      account.messages.addAll([
+        {
+          'id': 'old',
+          'role': 'user',
+          'text': 'Please read this.',
+          'documentIds': ['old-file'],
+        },
+        {
+          'id': 'reply-old',
+          'role': 'assistant',
+          'text': 'Reply unavailable.',
+          'replyToId': 'old',
+          'replyNeedsRetry': true,
+        },
+      ]);
+      await tester.pumpWidget(account.page('UK', caseId: 'case-1'));
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Retry reply'));
+      expect(account.turns.single, {
+        'id': 'old',
+        'text': 'Please read this.',
+        'documentIds': ['old-file'],
+      });
+      expect(
+        account.requests,
+        contains(
+          'POST /client/conversations/account-thread/turns?viewCaseId=case-1',
+        ),
+      );
+    },
+  );
   testWidgets(
     'a second signed-in app resumes the account thread from My conversations',
     (t) async {
@@ -388,7 +432,16 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(AlertDialog),
-          matching: find.text('Lease?'),
+          matching: find.text('Only the filed portion.'),
+        ),
+        findsOneWidget,
+      );
+      await tap(t, find.text('Close'));
+      await tap(t, find.textContaining('p. 2'));
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Two years'),
         ),
         findsOneWidget,
       );

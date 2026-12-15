@@ -235,21 +235,24 @@ class _ConsentSheetState extends State<_ConsentSheet> {
                 ),
               ],
               const SizedBox(height: 4),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: available ? b.text : b.faint,
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: available ? b.text : b.faint,
+                    ),
                   ),
+                  value: checked,
+                  onChanged: saving || !available || row == null
+                      ? null
+                      : (v) => choose(purpose, v!),
+                  controlAffinity: ListTileControlAffinity.leading,
                 ),
-                value: checked,
-                onChanged: saving || !available || row == null
-                    ? null
-                    : (v) => choose(purpose, v!),
-                controlAffinity: ListTileControlAffinity.leading,
               ),
               if (previous && !checked)
                 Padding(

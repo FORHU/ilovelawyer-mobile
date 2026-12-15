@@ -145,9 +145,13 @@ class _ConversationPageState extends State<ConversationPage>
     for (final f in widget.initialDraft.files) PendingEvidence(f, null),
   ];
   final uploaded = <PendingEvidence, String>{}, attached = <String>{};
+  final sentDocuments = <String, ConversationDocument>{};
+  final retryTurns =
+      <String, ({String text, List<String> documents, String? language})>{};
   final unsavedDrafts = <String, String>{};
   final uploadControl = UploadControl(), scroll = ScrollController();
   Conversation? thread;
+  List<ConversationMessage> accountMessages = [];
   Timer? poll;
   late String? language = widget.initialLanguage;
   String? error, lastSubmission, lastTurnId;
@@ -183,7 +187,10 @@ class _ConversationPageState extends State<ConversationPage>
   }
 
   void accept(Conversation value) {
-    setState(() => thread = value);
+    setState(() {
+      thread = value;
+      accountMessages = value.accountMessages;
+    });
     poll?.cancel();
     if (value.documents.values.any((d) => d.ragStatus == 'PENDING')) {
       poll = Timer(const Duration(seconds: 8), () {
@@ -208,7 +215,7 @@ class _ConversationPageState extends State<ConversationPage>
     try {
       final state = id == null
           ? await widget.repo.create(creationId, caseId: widget.caseId)
-          : await widget.repo.load(id);
+          : await widget.repo.load(id, viewCaseId: widget.caseId);
       if (mounted) {
         accept(state);
         if (opening) scrollToLatest();
@@ -332,6 +339,10 @@ class _ConversationPageState extends State<ConversationPage>
       );
       if (!mounted) return;
       uploaded[item] = doc['id'] as String;
+      sentDocuments[uploaded[item]!] = ConversationDocument.from({
+        ...doc,
+        'name': doc['name'] ?? item.file.name,
+      });
     }
     final documentIds = {
       ...attached,
@@ -342,20 +353,32 @@ class _ConversationPageState extends State<ConversationPage>
       lastSubmission = signature;
       lastTurnId = uuid.v4();
     }
+    final replyLanguage =
+        language ??
+        (widget.tenant == 'PH'
+            ? null
+            : korean(context)
+            ? 'ko'
+            : 'en');
     final state = await widget.repo.send(
       active.id,
       lastTurnId!,
       text,
       documentIds,
-      language:
-          language ??
-          (widget.tenant == 'PH'
-              ? null
-              : korean(context)
-              ? 'ko'
-              : 'en'),
+      viewCaseId: widget.caseId,
+      language: replyLanguage,
     );
     if (!mounted) return;
+    if ([
+      ...state.messages,
+      ...state.accountMessages,
+    ].any((m) => m.replyNeedsRetry && m.replyToId == lastTurnId)) {
+      retryTurns[lastTurnId!] = (
+        text: text,
+        documents: documentIds,
+        language: replyLanguage,
+      );
+    }
     input.clear();
     files.clear();
     attached.clear();
@@ -408,6 +431,7 @@ class _ConversationPageState extends State<ConversationPage>
           message.id,
           destination,
           caseId: caseId,
+          viewCaseId: widget.caseId,
         );
         if (mounted) {
           accept(state);
@@ -430,10 +454,30 @@ class _ConversationPageState extends State<ConversationPage>
       return;
     }
     unsavedDrafts[message.id] = revised;
-    final state = await widget.repo.editDraft(thread!.id, message.id, revised);
+    final private =
+        widget.caseId != null && accountMessages.any((m) => m.id == message.id);
+    final state = await widget.repo.editDraft(
+      thread!.id,
+      message.id,
+      revised,
+      viewCaseId: private ? null : widget.caseId,
+    );
     if (mounted) {
       unsavedDrafts.remove(message.id);
-      accept(state);
+      if (private) {
+        final updated = state.messages
+            .where((m) => m.id == message.id)
+            .firstOrNull;
+        if (updated != null) {
+          setState(() {
+            accountMessages = [
+              for (final m in accountMessages) m.id == message.id ? updated : m,
+            ];
+          });
+        }
+      } else {
+        accept(state);
+      }
     }
   });
 
@@ -443,7 +487,65 @@ class _ConversationPageState extends State<ConversationPage>
     _ => t('Awaiting analysis', '분석 대기 중', 'Naghihintay ng pagsusuri'),
   };
 
-  Widget messageCard(ConversationMessage m) {
+  Widget retryReply(ConversationMessage reply, bool accountOnly) {
+    final turnId = reply.replyToId;
+    final original = (accountOnly ? accountMessages : thread!.messages)
+        .where((m) => m.user && m.id == turnId)
+        .firstOrNull;
+    final payload =
+        retryTurns[turnId] ??
+        (original == null
+            ? null
+            : (
+                text: original.text,
+                documents: original.documentIds,
+                language: null,
+              ));
+    if (turnId == null || payload == null) {
+      if (widget.caseId == null) return const SizedBox.shrink();
+      return TextButton(
+        onPressed: busy
+            ? null
+            : () => context.push(
+                '/conversations/${Uri.encodeComponent(thread!.id)}',
+              ),
+        child: Text(
+          t(
+            'Open account conversation to retry',
+            '계정 대화에서 다시 시도하기',
+            'Buksan ang usapan sa account para subukang muli',
+          ),
+        ),
+      );
+    }
+    return TextButton(
+      onPressed: busy
+          ? null
+          : () => run(() async {
+              if (!await ensureConsent() || !mounted) return;
+              final updated = await widget.repo.send(
+                thread!.id,
+                turnId,
+                payload.text,
+                payload.documents,
+                language: payload.language,
+                viewCaseId: widget.caseId,
+              );
+              if (!mounted) return;
+              if (![
+                ...updated.messages,
+                ...updated.accountMessages,
+              ].any((m) => m.replyNeedsRetry && m.replyToId == turnId)) {
+                retryTurns.remove(turnId);
+              }
+              accept(updated);
+              widget.cases.refresh();
+            }),
+      child: Text(t('Retry reply', '답변 다시 받기', 'Subukang muli ang sagot')),
+    );
+  }
+
+  Widget messageCard(ConversationMessage m, {bool accountOnly = false}) {
     final b = Brand.of(context);
     return Padding(
       key: ValueKey(m.id),
@@ -466,7 +568,9 @@ class _ConversationPageState extends State<ConversationPage>
               SelectableText(m.text),
             ],
             for (final id in m.documentIds)
-              if (thread?.documents[id] case final doc?)
+              if ((thread?.documents[id] ??
+                      (accountOnly ? sentDocuments[id] : null))
+                  case final doc?)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.description_outlined),
@@ -487,6 +591,7 @@ class _ConversationPageState extends State<ConversationPage>
                           ),
                         ),
                 ),
+            if (m.replyNeedsRetry) retryReply(m, accountOnly),
             if (m.draft != null) ...[
               const Divider(),
               SelectableText(m.draft!),
@@ -641,7 +746,9 @@ class _ConversationPageState extends State<ConversationPage>
                     padding: const EdgeInsets.all(16),
                     children: [
                       if ((state == null && !existing) ||
-                          (state != null && state.messages.isEmpty)) ...[
+                          (state != null &&
+                              state.messages.isEmpty &&
+                              accountMessages.isEmpty)) ...[
                         Text(
                           t(
                             'What would you like help with?',
@@ -702,8 +809,31 @@ class _ConversationPageState extends State<ConversationPage>
                       for (final m
                           in state?.messages ?? <ConversationMessage>[])
                         messageCard(m),
-                      for (final m
-                          in state?.messages ?? <ConversationMessage>[])
+                      if (accountMessages.isNotEmpty) ...[
+                        const Divider(),
+                        Text(
+                          t(
+                            'Only in your account conversation',
+                            '계정 대화에만 표시됨',
+                            'Sa usapan lang ng iyong account',
+                          ),
+                        ),
+                        for (final m in accountMessages)
+                          messageCard(m, accountOnly: true),
+                        TextButton(
+                          onPressed: () => context.push(
+                            '/conversations/${Uri.encodeComponent(state!.id)}',
+                          ),
+                          child: Text(
+                            t(
+                              'Open account conversation',
+                              '계정 대화 열기',
+                              'Buksan ang usapan sa account',
+                            ),
+                          ),
+                        ),
+                      ],
+                      for (final m in [...?state?.messages, ...accountMessages])
                         if (m.filingPending) filingChoices(m),
                       if (state != null)
                         for (final d in state.documents.values.where(

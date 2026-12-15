@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
 import '../documents/documents_repository.dart';
 import '../documents/original_preview.dart';
 import 'case_pages.dart';
@@ -26,35 +25,69 @@ class ConversationMapPage extends StatelessWidget {
 
   Future<void> openSource(BuildContext context, Json source) async {
     try {
-      final sourceConversationId = source['conversationId'] as String?;
-      final thread =
-          sourceConversationId != null &&
-              conversation?.id != sourceConversationId
-          ? await repo.load(sourceConversationId)
-          : conversation ??
-                await repo.create(const Uuid().v4(), caseId: caseId);
-      if (!context.mounted) return;
       final documentId = source['documentId'] as String?;
-      if (documentId != null) {
-        final name =
-            thread.documents[documentId]?.name ??
-            source['name'] as String? ??
-            documentId;
-        await showCaseOriginal(context, documents, caseId, documentId, name);
+      final messageId = source['messageId'] as String?;
+      final name =
+          conversation?.documents[documentId]?.name ??
+          source['name'] as String? ??
+          documentId;
+      final quote = source['quote'] as String?;
+      if (documentId != null && (quote == null || quote.isEmpty)) {
+        await showCaseOriginal(context, documents, caseId, documentId, name!);
         return;
       }
-      final message = thread.messages
-          .where((m) => m.id == source['messageId'])
-          .firstOrNull;
-      if (message == null) throw StateError('Missing source');
+      final filed = messageId == null
+          ? null
+          : await repo.filedSource(caseId, messageId);
+      if (!context.mounted) return;
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(
-            t(ctx, 'Original message', '원래 메시지', 'Orihinal na mensahe'),
+            documentId == null
+                ? t(ctx, 'Filed message', '사건에 저장한 메시지', 'Naka-file na mensahe')
+                : name!,
           ),
-          content: SingleChildScrollView(child: SelectableText(message.text)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (source['page'] case final int page)
+                  Text(t(ctx, 'Page $page', '$page쪽', 'Pahina $page')),
+                SelectableText((filed?['text'] as String?) ?? quote ?? ''),
+                for (final id
+                    in (filed?['documentIds'] as List? ?? []).cast<String>())
+                  TextButton(
+                    onPressed: () => showCaseOriginal(
+                      ctx,
+                      documents,
+                      caseId,
+                      id,
+                      conversation?.documents[id]?.name ?? id,
+                    ),
+                    child: Text(
+                      conversation?.documents[id]?.name ??
+                          t(
+                            ctx,
+                            'Open document',
+                            '문서 열기',
+                            'Buksan ang dokumento',
+                          ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           actions: [
+            if (documentId != null)
+              TextButton(
+                onPressed: () =>
+                    showCaseOriginal(ctx, documents, caseId, documentId, name!),
+                child: Text(
+                  t(ctx, 'Open original', '원본 열기', 'Buksan ang orihinal'),
+                ),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: Text(t(ctx, 'Close', '닫기', 'Isara')),
