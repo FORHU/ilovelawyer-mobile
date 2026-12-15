@@ -92,6 +92,35 @@ class CaseProgress {
   final String? nextEvidence, nextEvidenceId, nextStep;
 }
 
+/// A lawyer request in one of these is over.
+const closedRequestStatuses = {'CLOSED', 'EXPIRED', 'WITHDRAWN'};
+
+/// A deleted case still inside its restore period, from GET /client/cases/pending-deletion.
+class PendingCase {
+  const PendingCase(
+    this.id,
+    this.name,
+    this.purgeAt, {
+    this.purgeStarted = false,
+  });
+  factory PendingCase.from(Json json) => PendingCase(
+    json['id'] as String,
+    json['caseName'] as String? ?? '',
+    DateTime.tryParse(json['clientPurgeAt'] as String? ?? ''),
+    purgeStarted: json['clientPurgeStarted'] == true,
+  );
+  final String id, name;
+
+  /// When the case is deleted for good; it can be restored until then.
+  final DateTime? purgeAt;
+
+  /// The final deletion is already running: nothing can be done with it.
+  final bool purgeStarted;
+
+  bool restorable(DateTime now) =>
+      !purgeStarted && purgeAt != null && purgeAt!.isAfter(now);
+}
+
 class CaseArea {
   const CaseArea(this.code, this.name);
   final String code, name;
@@ -142,6 +171,64 @@ class CaseRepository extends ChangeNotifier {
   Future<ClientCase> get(String id) async => ClientCase.from(
     await request('GET', '/client/cases/${Uri.encodeComponent(id)}') as Json,
   );
+  String _case(String id) => '/client/cases/${Uri.encodeComponent(id)}';
+
+  /// Sets the case aside. On KR refused (409 CASE_HAS_OPEN_REQUEST or
+  /// CASE_HAS_ACTIVE_ENGAGEMENT) while the case has an open lawyer request;
+  /// elsewhere an open request nobody accepted is withdrawn.
+  Future<void> archive(String id) async {
+    await request('POST', '${_case(id)}/archive');
+    refresh();
+  }
+
+  Future<void> unarchive(String id) async {
+    await request('POST', '${_case(id)}/unarchive');
+    refresh();
+  }
+
+  /// Deletes the case: after the 30-day restore period, or at once with [now].
+  /// KR deletes an archived case at once either way, and refuses an active one
+  /// (409 CASE_NOT_ARCHIVED).
+  Future<void> delete(String id, {bool now = false}) async {
+    await request(
+      'DELETE',
+      now ? '${_case(id)}?now=true' : _case(id),
+      body: now ? const {'confirm': true} : null,
+    );
+    refresh();
+  }
+
+  Future<List<PendingCase>> pendingDeletion() async =>
+      ((await request('GET', '/client/cases/pending-deletion') as List?) ??
+              const [])
+          .whereType<Map>()
+          .map((e) => PendingCase.from(e.cast<String, dynamic>()))
+          .toList();
+
+  Future<void> restoreDeletion(String id) async {
+    await request('POST', '${_case(id)}/restore-deletion');
+    refresh();
+  }
+
+  /// The case's lawyer request that is still open (waiting for a lawyer, or
+  /// accepted), or null. The status only: what archiving on KR checks first.
+  Future<String?> openRequestStatus(String id) async {
+    final page = await request(
+      'GET',
+      '/client/lawyer-requests?caseId=${Uri.encodeQueryComponent(id)}&limit=5',
+    );
+    final rows = page is Map && page['data'] is List
+        ? (page['data'] as List).whereType<Map>()
+        : const <Map>[];
+    for (final row in rows) {
+      final status = row['status'];
+      if (status is String && !closedRequestStatuses.contains(status)) {
+        return status;
+      }
+    }
+    return null;
+  }
+
   Future<CaseOverview> overview(String id) async => CaseOverview.from(
     await request('GET', '/client/cases/${Uri.encodeComponent(id)}/overview')
         as Json,

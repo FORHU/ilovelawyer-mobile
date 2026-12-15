@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../documents/case_documents.dart';
+import 'case_removal.dart';
 import 'case_repository.dart';
 
 /// A case's date as the design writes it: "5 Dec 2026", or "2026년 12월 5일" in Korean.
@@ -255,10 +256,22 @@ class _FolderPainter extends CustomPainter {
 }
 
 class _CaseFolder extends StatelessWidget {
-  const _CaseFolder(this.item, {this.archived = false, this.addProof});
+  const _CaseFolder(
+    this.item, {
+    this.archived = false,
+    this.addProof,
+    this.menu,
+    this.onTap,
+  });
   final VoidCallback? addProof;
   final ClientCase item;
   final bool archived;
+
+  /// The case's ⋯ menu (archive, restore, delete).
+  final Widget? menu;
+
+  /// In place of opening the case: an archived case can't be opened until it's restored.
+  final VoidCallback? onTap;
 
   static String _plural(int n, String one, String many) =>
       '$n ${n == 1 ? one : many}';
@@ -338,9 +351,12 @@ class _CaseFolder extends StatelessWidget {
       button: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () => context.push('/cases/${Uri.encodeComponent(item.id)}'),
+        onTap:
+            onTap ??
+            () => context.push('/cases/${Uri.encodeComponent(item.id)}'),
         child: FolderCover(
           item.title,
+          menu: menu,
           contextLabel: [
             ...item.areas,
             if (place.isNotEmpty) place,
@@ -687,8 +703,8 @@ class _MyCasesState extends State<MyCases> {
                           Text(
                             label(
                               context,
-                              'Cases you archive move here. You can still open them.',
-                              '보관한 사건은 여기로 옮겨집니다. 계속 열어볼 수 있습니다.',
+                              'Cases you archive move here. Restore one to open it again.',
+                              '보관한 사건은 여기로 옮겨집니다. 다시 열려면 복원하세요.',
                             ),
                             textAlign: TextAlign.center,
                             style: TextStyle(
@@ -712,6 +728,26 @@ class _MyCasesState extends State<MyCases> {
                         child: _CaseFolder(
                           c,
                           archived: archived,
+                          menu: CaseActionsMenu(
+                            repo: widget.repo,
+                            tenant: widget.tenant,
+                            caseId: c.id,
+                            title: c.title,
+                            archived: archived,
+                            onOpenLawyerTab: () => context.go(
+                              '/cases/${Uri.encodeComponent(c.id)}?tab=lawyer',
+                            ),
+                          ),
+                          onTap: archived
+                              ? () => showCaseActionsSheet(
+                                  context,
+                                  repo: widget.repo,
+                                  tenant: widget.tenant,
+                                  caseId: c.id,
+                                  title: c.title,
+                                  archived: true,
+                                )
+                              : null,
                           addProof: widget.documents == null
                               ? null
                               : () async {
@@ -730,6 +766,12 @@ class _MyCasesState extends State<MyCases> {
                 );
               },
             ),
+            if (!archived)
+              PendingDeletion(
+                key: ValueKey(('pending', revision)),
+                repo: widget.repo,
+                tenant: widget.tenant,
+              ),
           ],
         ),
       ),
@@ -796,6 +838,22 @@ class CaseDetails extends StatelessWidget {
                       onSelected: (action) {
                         if (action == 'lawyer') {
                           context.go('$path?tab=lawyer');
+                        } else if (const {
+                          'archive',
+                          'delete',
+                        }.contains(action)) {
+                          runCaseAction(
+                            context,
+                            action,
+                            repo: repo,
+                            tenant: tenant,
+                            caseId: id,
+                            title: c.title,
+                            // The case page shows an active case; it's gone from here now.
+                            onRemoved: () => context.go('/cases'),
+                            onOpenLawyerTab: () =>
+                                context.go('$path?tab=lawyer'),
+                          );
                         } else {
                           context.push('$path/$action');
                         }
@@ -812,6 +870,12 @@ class CaseDetails extends StatelessWidget {
                         PopupMenuItem(
                           value: 'lawyer',
                           child: Text(ko ? '상담 요청' : 'Consultation request'),
+                        ),
+                        const PopupMenuDivider(),
+                        ...caseActionItems(
+                          context,
+                          tenant: tenant,
+                          archived: false,
                         ),
                       ],
                     ),
