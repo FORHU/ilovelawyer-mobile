@@ -20,6 +20,7 @@ class Landing extends StatefulWidget {
     required this.openClient,
     this.onAccount,
     this.onNativeSignIn,
+    this.onNativeStart,
     this.initialMarket,
     this.onSaveDraft,
     this.onDraftChanged,
@@ -32,6 +33,7 @@ class Landing extends StatefulWidget {
   final ValueChanged<bool>? onAccount;
   final Market? initialMarket;
   final ValueChanged<Market>? onNativeSignIn;
+  final ValueChanged<Market>? onNativeStart;
   final ValueChanged<IntakeDraft>? onSaveDraft, onDraftChanged;
   final IntakeDraft? initialDraft;
   final bool resumeDraft, startIntake;
@@ -152,6 +154,7 @@ class _LandingState extends State<Landing> {
         openClient: widget.openClient,
         onMarket: (next) => market = next,
         onSignIn: signIn,
+        onStartSignIn: widget.onNativeStart ?? signIn,
         onSearch: (text) {
           update(draft.copyWith(story: text));
           story.text = text;

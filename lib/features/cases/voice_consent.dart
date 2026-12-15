@@ -19,6 +19,7 @@ Future<bool> confirmStoryConsent(
   BuildContext context,
   SessionController session, {
   bool recording = false,
+  bool conversation = false,
 }) async {
   return await showModalBottomSheet<bool>(
         context: context,
@@ -29,9 +30,39 @@ Future<bool> confirmStoryConsent(
           source: 'case_step',
           sendingStory: true,
           recording: recording,
+          conversation: conversation,
         ),
       ) ??
       false;
+}
+
+bool _canSend(Map<String, Map> answers, {required bool kr, Map? notice}) =>
+    answers['SENSITIVE_INFO']?['status'] == 'granted' &&
+    answers['SENSITIVE_INFO']?['outdated'] != true &&
+    answers['AI_PROCESSING']?['status'] != 'withdrawn' &&
+    answers['AI_PROCESSING']?['outdated'] != true &&
+    (!kr ||
+        (notice?['version'] is String &&
+            answers['OVERSEAS_TRANSFER_AI']?['status'] == 'granted' &&
+            answers['OVERSEAS_TRANSFER_AI']?['outdated'] != true &&
+            answers['OVERSEAS_TRANSFER_AI']?['version'] == notice?['version']));
+
+Future<bool> ensureConversationConsent(
+  BuildContext context,
+  SessionController session,
+) async {
+  final kr = session.tenantCode == 'KR';
+  final rows = await session.request('GET', '/consents') as List;
+  final notice = kr
+      ? await session.request('GET', '/client/kr-ai-transfer-notice') as Map?
+      : null;
+  if (!context.mounted) return false;
+  final answers = {
+    for (final row in rows.whereType<Map>())
+      if (row['purpose'] is String) row['purpose'] as String: row,
+  };
+  if (_canSend(answers, kr: kr, notice: notice)) return true;
+  return confirmStoryConsent(context, session, conversation: true);
 }
 
 class _ConsentSheet extends StatefulWidget {
@@ -40,8 +71,9 @@ class _ConsentSheet extends StatefulWidget {
     required this.source,
     this.sendingStory = false,
     this.recording = false,
+    this.conversation = false,
   });
-  final bool sendingStory, recording;
+  final bool sendingStory, recording, conversation;
   final String source;
   final SessionController session;
   @override
@@ -377,23 +409,15 @@ class _ConsentSheetState extends State<_ConsentSheet> {
                       !loading &&
                           !saving &&
                           error == null &&
-                          answers['SENSITIVE_INFO']?['status'] == 'granted' &&
-                          answers['SENSITIVE_INFO']?['outdated'] != true &&
-                          answers['AI_PROCESSING']?['status'] != 'withdrawn' &&
-                          answers['AI_PROCESSING']?['outdated'] != true &&
-                          (!kr ||
-                              (transferAvailable &&
-                                  answers['OVERSEAS_TRANSFER_AI']?['status'] ==
-                                      'granted' &&
-                                  answers['OVERSEAS_TRANSFER_AI']?['outdated'] !=
-                                      true &&
-                                  answers['OVERSEAS_TRANSFER_AI']?['version'] ==
-                                      notice?['version']))
+                          (!kr || transferAvailable) &&
+                          _canSend(answers, kr: kr, notice: notice)
                       ? () => Navigator.pop(context, true)
                       : null,
                   child: Text(
                     widget.recording
                         ? t('Continue to microphone', '마이크로 계속')
+                        : widget.conversation
+                        ? t('Send message', '메시지 보내기')
                         : t('Send my story', '이야기 보내기'),
                   ),
                 ),

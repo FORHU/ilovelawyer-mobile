@@ -15,6 +15,9 @@ import '../features/cases/case_pages.dart';
 import '../features/cases/client_shell.dart';
 import '../features/cases/case_repository.dart';
 import '../features/cases/create_case.dart';
+import '../features/cases/conversation_repository.dart';
+import '../features/cases/conversation_page.dart';
+import '../features/cases/conversation_map.dart';
 import '../features/cases/story_review.dart';
 import '../features/cases/story_attachments.dart';
 import '../features/documents/case_documents.dart';
@@ -35,10 +38,12 @@ class _ClientAppState extends State<ClientApp> {
   late final EvidenceRepository evidence;
   late final GoRouter router;
   late final CaseRepository cases;
+  late final ConversationRepository conversations;
   late final DocumentsRepository documents;
 
   IntakeDraft draft = const IntakeDraft();
   String? previousAccount, draftMarket;
+  String? replyLanguage;
   bool resumeReview = false;
   final storyAttachments = <String, StoryAttachments>{};
   String? queuedCase;
@@ -106,6 +111,7 @@ class _ClientAppState extends State<ClientApp> {
     draft = const IntakeDraft();
     resumeReview = false;
     draftMarket = null;
+    replyLanguage = null;
     queuedCase = null;
     queuedFiles = const [];
   }
@@ -154,10 +160,11 @@ class _ClientAppState extends State<ClientApp> {
 
   bool get native => widget.connectAccount ?? session.supportsNativeAuth;
   static final casePath = RegExp(
-    r'^/cases(?:/(?:new|[A-Za-z0-9_-]+)(?:/(?:documents|questions|evidence))?)?$',
+    r'^/cases(?:/(?:new|[A-Za-z0-9_-]+)(?:/(?:documents|questions|evidence|story|conversation|map))?)?$',
   );
   bool protected(String path) =>
       casePath.hasMatch(path) ||
+      RegExp(r'^/conversations(?:/[A-Za-z0-9_-]+)?$').hasMatch(path) ||
       path == '/settings' ||
       RegExp(r'^/lawyers(?:/[A-Za-z0-9_-]+)?$').hasMatch(path);
   String allowed(String? raw) {
@@ -180,6 +187,7 @@ class _ClientAppState extends State<ClientApp> {
     session.addListener(checkAccount);
     evidence = EvidenceRepository(session);
     cases = CaseRepository(session.request);
+    conversations = ConversationRepository(session.request);
     documents = DocumentsRepository(
       request: session.request,
       currentUserId: () => session.userId,
@@ -257,6 +265,20 @@ class _ClientAppState extends State<ClientApp> {
             onAccount: native
                 ? (signIn) =>
                       c.go(signIn ? '/signin' : '/signin?next=/cases/new')
+                : null,
+            onNativeStart: native
+                ? (market) {
+                    draftMarket = market.code;
+                    c.go(
+                      Uri(
+                        path: '/signin',
+                        queryParameters: {
+                          'market': market.code,
+                          'next': '/cases/new',
+                        },
+                      ).toString(),
+                    );
+                  }
                 : null,
           ),
           routes: [
@@ -399,6 +421,21 @@ class _ClientAppState extends State<ClientApp> {
                 ),
         ),
         GoRoute(
+          path: '/conversations',
+          builder: (_, _) => ConversationListPage(
+            repo: conversations,
+            filipino: replyLanguage == 'tl',
+          ),
+          routes: [
+            GoRoute(
+              path: ':conversationId',
+              builder: (_, s) => conversationPage(
+                conversationId: s.pathParameters['conversationId'],
+              ),
+            ),
+          ],
+        ),
+        GoRoute(
           path: '/cases',
           builder: (_, s) => MyCases(
             documents: documents,
@@ -421,30 +458,39 @@ class _ClientAppState extends State<ClientApp> {
             ),
             GoRoute(
               path: 'new',
-              builder: (_, s) => CreateCase(
-                initialDraft: draft,
-                onReviewConsent: (context) =>
-                    reviewVoiceConsent(context, session),
-                confirmConsent: (ctx) => confirmStoryConsent(ctx, session),
-                confirmRecording: (ctx) =>
-                    confirmStoryConsent(ctx, session, recording: true),
-                onStoryCreated: (id, files) {
-                  if (files.isNotEmpty) {
-                    storyAttachments.putIfAbsent(
-                      id,
-                      () => StoryAttachments(id, documents, files),
-                    );
-                  }
-                  draft = const IntakeDraft();
-                  resumeReview = false;
-                  router.replace('/cases/${Uri.encodeComponent(id)}/story');
-                },
-                onCreated: caseCreated,
-                preferForm: s.uri.queryParameters['mode'] == 'form',
-                repo: cases,
-                tenant: session.tenantCode!,
-                openClient: openDestination,
-              ),
+              builder: (_, s) =>
+                  !const {
+                    'form',
+                    'story',
+                  }.contains(s.uri.queryParameters['mode'])
+                  ? conversationPage()
+                  : CreateCase(
+                      initialDraft: draft,
+                      onReviewConsent: (context) =>
+                          reviewVoiceConsent(context, session),
+                      confirmConsent: (ctx) =>
+                          confirmStoryConsent(ctx, session),
+                      confirmRecording: (ctx) =>
+                          confirmStoryConsent(ctx, session, recording: true),
+                      onStoryCreated: (id, files) {
+                        if (files.isNotEmpty) {
+                          storyAttachments.putIfAbsent(
+                            id,
+                            () => StoryAttachments(id, documents, files),
+                          );
+                        }
+                        draft = const IntakeDraft();
+                        resumeReview = false;
+                        router.replace(
+                          '/cases/${Uri.encodeComponent(id)}/story',
+                        );
+                      },
+                      onCreated: caseCreated,
+                      preferForm: s.uri.queryParameters['mode'] == 'form',
+                      repo: cases,
+                      tenant: session.tenantCode!,
+                      openClient: openDestination,
+                    ),
             ),
             GoRoute(
               path: ':id',
@@ -463,6 +509,20 @@ class _ClientAppState extends State<ClientApp> {
                 attachments: storyAttachments[s.pathParameters['id']],
               ),
               routes: [
+                GoRoute(
+                  path: 'conversation',
+                  builder: (_, s) =>
+                      conversationPage(caseId: s.pathParameters['id']),
+                ),
+                GoRoute(
+                  path: 'map',
+                  builder: (_, s) => ConversationMapPage(
+                    repo: conversations,
+                    filipino: replyLanguage == 'tl',
+                    documents: documents,
+                    caseId: s.pathParameters['id']!,
+                  ),
+                ),
                 GoRoute(
                   path: 'story',
                   builder: (ctx, s) {
@@ -536,6 +596,44 @@ class _ClientAppState extends State<ClientApp> {
           ],
         ),
       ],
+    );
+  }
+
+  Widget conversationPage({String? caseId, String? conversationId}) {
+    final fresh = caseId == null && conversationId == null;
+    return ConversationPage(
+      key: ValueKey((
+        session.tenantCode,
+        session.userId,
+        caseId,
+        conversationId,
+      )),
+      repo: conversations,
+      cases: cases,
+      documents: documents,
+      tenant: session.tenantCode!,
+      caseId: caseId,
+      conversationId: conversationId,
+      initialLanguage: session.tenantCode == 'PH' ? replyLanguage : null,
+      onLanguageChanged: (value) => replyLanguage = value,
+      initialDraft: fresh ? draft : const IntakeDraft(),
+      onStarted: fresh
+          ? (id) {
+              draft = const IntakeDraft();
+              resumeReview = false;
+              router.replace('/conversations/${Uri.encodeComponent(id)}');
+            }
+          : null,
+      onManual: fresh
+          ? (value) {
+              draft = value;
+              router.push('/cases/new?mode=form');
+            }
+          : null,
+      confirmConsent: (ctx) => ensureConversationConsent(ctx, session),
+      confirmRecording: (ctx) =>
+          confirmStoryConsent(ctx, session, recording: true),
+      reviewConsent: (ctx) => reviewVoiceConsent(ctx, session),
     );
   }
 

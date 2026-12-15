@@ -609,6 +609,14 @@ class _MyCasesState extends State<MyCases> {
                 );
               },
             ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () => context.push('/conversations'),
+                icon: const Icon(Icons.forum_outlined),
+                label: Text(label(context, 'My conversations', '내 대화')),
+              ),
+            ),
             const SizedBox(height: 18),
             TextField(
               decoration: InputDecoration(
@@ -808,6 +816,14 @@ class CaseDetails extends StatelessWidget {
                       },
                       itemBuilder: (_) => [
                         PopupMenuItem(
+                          value: 'conversation',
+                          child: Text(ko ? '대화 계속하기' : 'Continue conversation'),
+                        ),
+                        PopupMenuItem(
+                          value: 'map',
+                          child: Text(ko ? '사건 관계도' : 'Case map'),
+                        ),
+                        PopupMenuItem(
                           value: 'questions',
                           child: Text(ko ? '추가 질문' : 'Follow-up questions'),
                         ),
@@ -864,6 +880,7 @@ class CaseDetails extends StatelessWidget {
               const SizedBox(height: 8),
               _CaseTabs(
                 items: [
+                  (ko ? '대화' : 'Conversation', false, '$path/conversation'),
                   (ko ? '인터뷰' : 'Interview', !overview && !showLawyer, path),
                   (ko ? '개요' : 'Overview', overview, '$path?tab=overview'),
                   (
