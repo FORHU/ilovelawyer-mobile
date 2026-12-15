@@ -222,7 +222,9 @@ void main() {
   }
 
   Future<void> post(WidgetTester t, String text) async {
+    await tap(t, field);
     await t.enterText(field, text);
+    expect(t.widget<TextField>(field).controller!.text, text);
     await tap(t, send);
   }
 
