@@ -5,10 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
-  const ApiException(this.statusCode, this.message, {this.code});
+  const ApiException(this.statusCode, this.message, {this.code, this.details});
   final int statusCode;
   final String message;
   final String? code;
+
+  /// The service's error body, for the steps that need more than the code, such as the
+  /// account email a GOOGLE_LINK_REQUIRED 409 names.
+  final Map<String, dynamic>? details;
   @override
   String toString() => message;
 }
@@ -193,7 +197,12 @@ class ApiClient {
         429 => 'Too many attempts. Try again later.',
         _ => 'The service could not complete the request. Please try again.',
       };
-      throw ApiException(response.statusCode, message, code: code);
+      throw ApiException(
+        response.statusCode,
+        message,
+        code: code,
+        details: data is Map ? Map<String, dynamic>.from(data) : null,
+      );
     }
     return data;
   }

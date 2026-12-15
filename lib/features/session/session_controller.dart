@@ -180,6 +180,55 @@ class SessionController extends ChangeNotifier {
     required String password,
     required bool remember,
   }) async {
+    await _begin(tenant, '/auth/native/login', {
+      'email': email.trim(),
+      'password': password,
+      'remember': remember,
+    }, remember);
+  }
+
+  /// Google sign-in or sign-up from the native Google SDK's ID token. Returns whether this
+  /// call created the account. A 409 GOOGLE_LINK_REQUIRED (an existing password account owns
+  /// the email, named in [ApiException.details]) is finished with [linkGoogle]; a 428
+  /// AGE_CONFIRMATION_REQUIRED (a new KR account) is retried with [confirmedAdult] and the
+  /// same token. The app has no separate Terms step for Google: the screen shows the Terms
+  /// beside the button, as the web does.
+  Future<bool> signInWithGoogle({
+    required String tenant,
+    required String idToken,
+    required bool remember,
+    bool confirmedAdult = false,
+  }) async {
+    final data = await _begin(tenant, '/auth/native/google', {
+      'idToken': idToken,
+      'remember': remember,
+      'acceptedTerms': true,
+      if (confirmedAdult) 'confirmedAdult': true,
+    }, remember);
+    return data is Map && data['isNewAccount'] == true;
+  }
+
+  /// Connects Google to the existing password account after a GOOGLE_LINK_REQUIRED 409,
+  /// once the client proves the account is theirs with its password.
+  Future<void> linkGoogle({
+    required String tenant,
+    required String idToken,
+    required String password,
+    required bool remember,
+  }) async {
+    await _begin(tenant, '/auth/native/google/link', {
+      'idToken': idToken,
+      'password': password,
+      'remember': remember,
+    }, remember);
+  }
+
+  Future<dynamic> _begin(
+    String tenant,
+    String path,
+    Map<String, Object?> body,
+    bool remember,
+  ) async {
     if (!supportsNativeAuth) {
       throw const ApiException(
         0,
@@ -192,17 +241,13 @@ class SessionController extends ChangeNotifier {
     final generation = ++_generation;
     restoring = false;
     restoreError = null;
-    final data = await _api.send(
-      'POST',
-      '/auth/native/login',
-      tenant: tenant,
-      body: {'email': email.trim(), 'password': password, 'remember': remember},
-    );
+    final data = await _api.send('POST', path, tenant: tenant, body: body);
     final tokens = _Tokens.fromJson(data, tenant);
     if (tokens.remember != remember) {
       throw const ApiException(401, 'Unexpected session persistence setting.');
     }
     await _accept(tokens, generation);
+    return data;
   }
 
   Future<void> _erase(int generation) async {

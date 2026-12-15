@@ -1,7 +1,9 @@
 import '../../design_system/theme.dart';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../design_system/auth_frame.dart';
+import 'google_auth.dart';
 import 'session_controller.dart';
 
 enum _Step { signup, verify, forgot, reset, update, done }
@@ -14,12 +16,16 @@ class AccountFlowPage extends StatefulWidget {
     required this.path,
     required this.onTerms,
     required this.onSignIn,
+    this.googleIdToken,
   });
   final SessionController session;
   final String tenant;
   final Uri path;
   final Future<void> Function(BuildContext, String) onTerms;
   final VoidCallback onSignIn;
+
+  /// Where the Google ID token comes from; the native Google SDK unless a test supplies one.
+  final GoogleIdTokenSource? googleIdToken;
   @override
   State<AccountFlowPage> createState() => _AccountFlowPageState();
 }
@@ -125,6 +131,36 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  /// Sign-up with Google. A ticked 18+ box goes with the token, so a new KR account needs no
+  /// extra step; otherwise the API's 428 asks for it in a dialog.
+  Future<void> google() async {
+    if (busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      busy = true;
+      error = null;
+      message = null;
+    });
+    try {
+      final failure = await continueWithGoogle(
+        context,
+        session: widget.session,
+        tenant: widget.tenant,
+        remember: true,
+        ko: kr,
+        confirmedAdult: kr && adult,
+        idToken: widget.googleIdToken,
+        onPasswordUpdate: (address) {
+          email.text = address;
+          advance(_Step.update);
+        },
+      );
+      if (mounted && failure != null) setState(() => error = failure);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -575,6 +611,14 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
                       run(resend);
                     },
               child: Text(t('Resend code', '인증 코드 다시 보내기')),
+            ),
+          if (step == _Step.signup && !kIsWeb)
+            GoogleAuthSection(
+              ko: kr,
+              onPressed: busy ? null : google,
+              onTerms: busy
+                  ? null
+                  : () => widget.onTerms(context, widget.tenant),
             ),
           if (step == _Step.signup)
             TextButton(

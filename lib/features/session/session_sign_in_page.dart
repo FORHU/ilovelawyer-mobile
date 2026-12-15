@@ -1,8 +1,10 @@
 import '../../design_system/theme.dart';
 import '../../l10n/app_localizations.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../design_system/auth_frame.dart';
 import 'package:go_router/go_router.dart';
+import 'google_auth.dart';
 import 'session_controller.dart';
 
 class SessionSignInPage extends StatefulWidget {
@@ -11,10 +13,14 @@ class SessionSignInPage extends StatefulWidget {
     required this.session,
     this.initialTenant,
     this.onAccount,
+    this.googleIdToken,
   });
   final SessionController session;
   final String? initialTenant;
   final Future<void> Function(String tenant, Uri target)? onAccount;
+
+  /// Where the Google ID token comes from; the native Google SDK unless a test supplies one.
+  final GoogleIdTokenSource? googleIdToken;
   @override
   State<SessionSignInPage> createState() => _SessionSignInPageState();
 }
@@ -70,17 +76,46 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
     }
   }
 
-  Future<void> openAccount(String path) async {
+  Future<void> google(bool ko) async {
+    if (busy) return;
     final market = tenant;
     if (market == null) {
       setState(() => error = AppLocalizations.of(context)!.chooseMarket);
       return;
     }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final failure = await continueWithGoogle(
+        context,
+        session: widget.session,
+        tenant: market,
+        remember: remember,
+        ko: ko,
+        idToken: widget.googleIdToken,
+        onPasswordUpdate: (address) =>
+            openAccount('/update-required-password', email: address),
+      );
+      if (mounted && failure != null) setState(() => error = failure);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> openAccount(String path, {String? email}) async {
+    final market = tenant;
+    if (market == null) {
+      setState(() => error = AppLocalizations.of(context)!.chooseMarket);
+      return;
+    }
+    final address = email ?? this.email.text.trim();
     final uri = Uri(
       path: path,
       queryParameters: {
         'market': market,
-        if (email.text.trim().isNotEmpty) 'email': email.text.trim(),
+        if (address.isNotEmpty) 'email': address,
       },
     );
     if (widget.onAccount != null) {
@@ -324,6 +359,12 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
                 ],
               ),
             ),
+            if (!kIsWeb)
+              GoogleAuthSection(
+                ko: ko,
+                onPressed: busy ? null : () => google(ko),
+                onTerms: busy ? null : () => openAccount('/terms'),
+              ),
           ],
         ),
       ),

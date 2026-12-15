@@ -206,7 +206,10 @@ class _ClientAppState extends State<ClientApp> {
                 ).toString();
         }
         if (session.signedIn) {
-          if (['/', '/signin', '/restore'].contains(path)) return next;
+          // '/signup': a Google sign-up there signs the client straight in.
+          if (['/', '/signin', '/restore', '/signup'].contains(path)) {
+            return next;
+          }
           if (casePath.hasMatch(path) &&
               s.uri.queryParameters['tab'] == 'docs' &&
               RegExp(r'^/cases/[^/]+$').hasMatch(path)) {

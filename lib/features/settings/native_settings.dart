@@ -2,9 +2,9 @@ import '../../design_system/theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import 'package:uuid/uuid.dart';
 import '../cases/voice_consent.dart';
+import '../session/google_auth.dart';
 import '../session/session_controller.dart';
 import 'native_policy.dart';
 import 'native_preferences.dart';
@@ -244,11 +244,6 @@ class _SettingsState extends State<NativeSettingsPage> {
     await widget.session.signOut();
   }
 
-  static Future<void>? googleReady;
-  static const googleId = String.fromEnvironment(
-    'MOBILE_GOOGLE_SERVER_CLIENT_ID',
-  );
-  static const iosId = String.fromEnvironment('MOBILE_GOOGLE_IOS_CLIENT_ID');
   Future<void> gmail() async {
     if (user?['gmailConnected'] == true) {
       if (!await confirm(
@@ -261,10 +256,10 @@ class _SettingsState extends State<NativeSettingsPage> {
       if (mounted) user = data as Map;
       return;
     }
-    if (googleId.isEmpty ||
+    if (NativeGoogle.serverClientId.isEmpty ||
         (!kIsWeb &&
             defaultTargetPlatform == TargetPlatform.iOS &&
-            iosId.isEmpty)) {
+            NativeGoogle.iosClientId.isEmpty)) {
       error =
           'Google account linking requires a configured mobile OAuth client for this build.';
       return;
@@ -289,16 +284,7 @@ class _SettingsState extends State<NativeSettingsPage> {
         body: {'granted': true, 'source': 'gmail'},
       );
     }
-    final google = GoogleSignIn.instance;
-    try {
-      await (googleReady ??= google.initialize(
-        serverClientId: googleId,
-        clientId: iosId.isEmpty ? null : iosId,
-      ));
-    } catch (_) {
-      googleReady = null;
-      rethrow;
-    }
+    final google = await NativeGoogle.ready();
     if (!google.supportsAuthenticate()) {
       error =
           'Google account selection is available in the Android and iOS app.';
