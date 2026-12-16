@@ -623,7 +623,7 @@ class _CloseState extends State<CloseAccountPanel> {
   }
 }
 
-/// What an action found, under the assistant's message: payments, credits, lawyer requests, or
+/// What an action found, under the assistant's message: payments, lawyer requests, or
 /// the open requests that stop the account being closed.
 class SupportCardView extends StatelessWidget {
   const SupportCardView({
@@ -682,7 +682,7 @@ class SupportCardView extends StatelessWidget {
               Text(
                 r['kind'] == 'CASE'
                     ? t('New case', '새 사건')
-                    : t('Chat Credits top-up', '채팅 크레딧 충전'),
+                    : t('Earlier purchase', '이전 구매'),
                 style: muted,
               ),
               Text(
@@ -714,13 +714,6 @@ class SupportCardView extends StatelessWidget {
                 ),
               if (r['status'] == 'FAILED' && r['failureReason'] != null)
                 Text('${r['failureReason']}', style: muted),
-            ]),
-            'CREDITS' => row([
-              link('${r['title'] ?? ''}', '/cases/${caseOf(r)}'),
-              Text(
-                t('${r['credits']} credits', '크레딧 ${r['credits']}개'),
-                style: muted,
-              ),
             ]),
             'REQUESTS' => row([
               link('${r['caseTitle'] ?? ''}', '/cases/${caseOf(r)}?tab=lawyer'),

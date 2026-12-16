@@ -151,7 +151,6 @@ class SupportApi extends Fake implements SessionController {
       return {
         'blocking': blocking,
         'hasPassword': hasPassword,
-        'creditsRemaining': 0,
       };
     }
     return {};

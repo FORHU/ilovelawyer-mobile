@@ -229,8 +229,8 @@ class _ArchiveDialogState extends State<_ArchiveDialog> {
         : _hasLawyerRequests(widget.tenant)
         ? label(
             context,
-            'The case moves out of your list and stays safe, with its chat, documents and credits. An open lawyer request is withdrawn. You can restore it any time.',
-            '사건이 목록에서 빠지고 채팅, 서류, 크레딧은 안전하게 보관됩니다. 진행 중인 변호사 요청은 철회됩니다. 언제든 복원할 수 있습니다.',
+            'The case moves out of your list and stays safe, with its chat and documents. An open lawyer request is withdrawn. You can restore it any time.',
+            '사건이 목록에서 빠지고 채팅과 서류는 안전하게 보관됩니다. 진행 중인 변호사 요청은 철회됩니다. 언제든 복원할 수 있습니다.',
           )
         : label(
             context,

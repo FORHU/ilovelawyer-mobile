@@ -171,7 +171,7 @@ class SupportContent {
   final Map<String, SupportFlow> flows;
 }
 
-/// An action's result card, as the API answers it: PAYMENTS, CREDITS, REQUESTS or BLOCKING, with
+/// An action's result card, as the API answers it: PAYMENTS, REQUESTS or BLOCKING, with
 /// the rows it found.
 class SupportCard {
   const SupportCard(this.kind, this.rows);

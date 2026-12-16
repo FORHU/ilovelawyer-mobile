@@ -31,7 +31,6 @@ Widget casePage(TourApi api, {int cases = 1, String tenant = 'UK'}) =>
                 ko: false,
                 ai: tenant != 'PH',
                 lawyers: tenant != 'PH',
-                credits: tenant != 'KR',
               );
               host.firstVisit(
                 steps: steps,
@@ -144,15 +143,8 @@ void main() {
       ko: false,
       ai: tenant != 'PH',
       lawyers: tenant != 'PH',
-      credits: tenant != 'KR',
     ).map((s) => s.id).toList();
-    expect(ids('UK'), [
-      'composer',
-      'tab-overview',
-      'tab-docs',
-      'case-credits',
-      'get-lawyer',
-    ]);
+    expect(ids('UK'), ['composer', 'tab-overview', 'tab-docs', 'get-lawyer']);
     expect(ids('KR'), ['composer', 'tab-overview', 'tab-docs', 'get-lawyer']);
     expect(ids('PH'), ['tab-overview', 'tab-docs']);
     expect(
@@ -160,7 +152,6 @@ void main() {
         ko: true,
         ai: true,
         lawyers: true,
-        credits: false,
       ).first.title,
       '인터뷰',
     );
@@ -173,7 +164,7 @@ void main() {
       await t.pumpWidget(casePage(api));
       await settle(t);
       expect(find.text('The interview'), findsOneWidget);
-      expect(find.text('Your case · 1 / 5'), findsOneWidget);
+      expect(find.text('Your case · 1 / 4'), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('tour-next')));
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('tour-title')), findsOneWidget);
@@ -181,7 +172,7 @@ void main() {
       await t.tap(find.byKey(const ValueKey('tour-back')));
       await t.pumpAndSettle();
       expect(find.text('The interview'), findsOneWidget);
-      for (var i = 0; i < 4; i++) {
+      for (var i = 0; i < 3; i++) {
         await t.tap(find.byKey(const ValueKey('tour-next')));
         await t.pumpAndSettle();
       }
@@ -202,7 +193,6 @@ void main() {
         'composer',
         'tab-overview',
         'tab-docs',
-        'case-credits',
         'get-lawyer',
       ]);
       await t.pumpAndSettle(const Duration(seconds: 4));
@@ -233,7 +223,7 @@ void main() {
 
       await t.tap(find.byIcon(Icons.more_horiz));
       await t.pumpAndSettle();
-      expect(find.text('How many credits do I have?'), findsOneWidget);
+      expect(find.text('How many credits do I have?'), findsNothing);
       await t.tap(find.byKey(const ValueKey('guide-question-0')));
       await t.pumpAndSettle();
       expect(find.text('Documents').evaluate().length, 2);

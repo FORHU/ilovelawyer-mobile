@@ -495,7 +495,7 @@ class _CaseInterviewState extends State<CaseInterview>
     await send(spoken);
   }
 
-  /// A message whose answer never came: removes it (its credit was given back when it failed) and
+  /// A message whose answer never came: removes it and
   /// sends its words again. A voice message has no words to resend, so it is only removed.
   Future<void> retry(Map message) async {
     if (sending || waiting) return;

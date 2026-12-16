@@ -11,7 +11,6 @@ class ClientCase {
     this.notes,
     this.location, {
     this.updatedAt,
-    this.credits,
     this.documentCount,
     this.areas = const [],
     this.progress,
@@ -36,7 +35,7 @@ class ClientCase {
   final String? ukJurisdiction;
   final bool outsideUk;
   final DateTime? updatedAt;
-  final int? credits, documentCount;
+  final int? documentCount;
   final List<String> areas;
   final String id, title, notes, location;
 
@@ -54,7 +53,6 @@ class ClientCase {
     json['notes'] as String? ?? '',
     json['where'] as String? ?? '',
     updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
-    credits: json['credits'] as int?,
     documentCount: (json['documents'] as List?)?.length,
     areas: ((json['areas'] as List?) ?? const [])
         .whereType<Map>()
@@ -192,13 +190,6 @@ class CaseRepository extends ChangeNotifier {
   CaseRepository(this.request);
   void refresh() => notifyListeners();
   final CaseRequest request;
-  Future<int?> caseCredits() async {
-    final pricing = await request('GET', '/client/pricing');
-    return pricing is Map && pricing['case'] is Map
-        ? pricing['case']['credits'] as int?
-        : null;
-  }
-
   Future<List<ClientCase>> list({bool archived = false}) async =>
       (await request(
                 'GET',

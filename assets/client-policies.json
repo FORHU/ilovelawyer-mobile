@@ -32,9 +32,9 @@
           ]
         },
         {
-          "title": "사건, 결제 및 크레딧",
+          "title": "사건 및 결제",
           "blocks": [
-            "사건은 무료로 만들 수 있으며, 새 사건마다 무료 채팅 크레딧 50개가 제공됩니다. AI에게 하는 질문 하나에 크레딧 하나가 사용됩니다. 한국에서는 의뢰인용 유료 크레딧을 판매하지 않습니다. 채팅 크레딧을 모두 사용한 후에도 서류 첨부와 변호사 요청은 무료입니다.",
+            "사건은 무료로 만들 수 있습니다. 사건에 관해 AI에게 질문하는 것도 무료입니다. 모든 이용자가 원활하게 서비스를 이용할 수 있도록 짧은 시간에 보낼 수 있는 메시지 수를 일시적으로 제한할 수 있습니다. 서류 첨부와 변호사 요청은 무료입니다.",
             "이전에 구매한 크레딧은 구매한 사건에 속합니다. 해당 구매에는 환불 정책, 제9조 및 소비자 관련 법령에 따른 이용자의 권리가 계속 적용됩니다."
           ]
         },
@@ -269,9 +269,9 @@
           ]
         },
         {
-          "title": "Cases, Payment and Credits",
+          "title": "Cases and Payment",
           "blocks": [
-            "Creating a case is free. Each new case includes 50 free chat credits. Each question you ask the AI uses one credit. Paid client credit packs are unavailable in Korea. Attaching documents and requesting a lawyer are free, including when you have used all your chat credits.",
+            "Creating a case is free. Asking the AI about your case is also free. To keep the service running smoothly for everyone, we may briefly limit how many messages you can send in a short time. Attaching documents and requesting a lawyer are free.",
             "Previously purchased credits remain tied to the case they were bought for. The Refunds Policy, Section 09 and your rights under consumer law continue to apply to those purchases."
           ]
         },
@@ -506,11 +506,10 @@
           ]
         },
         {
-          "title": "Cases, Payment and Credits",
+          "title": "Cases and Payment",
           "blocks": [
-            "Creating a case is free, and each new case includes a number of chat credits, shown before you create it. Each question you ask the AI uses one credit. You can buy more credits for a case at any time, at the price shown before you pay. Prices may change, but never for a payment you have already made.",
-            "Credits belong to the case they were bought for and can't be moved to another case or exchanged for cash. Attaching documents and requesting a lawyer don't use credits.",
-            "Refunds follow the refund policy shown at checkout and any rights you have under consumer law."
+            "Creating a case is free, and so is asking the AI about it. To keep the service running smoothly for everyone, we may briefly limit how many messages you can send in a short time. Attaching documents and requesting a lawyer are free too.",
+            "If you bought chat credits in the past, the Refunds Policy and your rights under consumer law continue to apply to that purchase."
           ]
         },
         {
@@ -551,7 +550,7 @@
           "title": "Suspension and Closing Your Account",
           "blocks": [
             "You can close your account at any time from your account settings. We may suspend or close an account that breaks these Terms. Where we can, we will tell you why first.",
-            "When an account closes, we delete its cases and documents after the grace period described in the Privacy Notice, except for records the law requires us to keep. Credits that haven't been used don't carry over."
+            "When an account closes, we delete its cases and documents after the grace period described in the Privacy Notice, except for records the law requires us to keep."
           ]
         },
         {
@@ -614,12 +613,12 @@
     "refunds": {
       "title": "Refunds Policy",
       "updated": "Last updated: [date]",
-      "description": "When and how ilovelawyer refunds chat credit top-ups.",
+      "description": "When and how ilovelawyer refunds chat credits bought in the past.",
       "sections": [
         {
           "title": "1. Who this covers",
           "blocks": [
-            "Creating a case and requesting a solicitor are free. This policy covers AI credit purchases. You pay your solicitor directly for their services."
+            "Creating a case and requesting a solicitor are free. ilovelawyer no longer sells AI credits: this policy covers AI credits bought in the past. You pay your solicitor directly for their services."
           ]
         },
         {
@@ -631,11 +630,11 @@
         {
           "title": "3. If you have already started using the service",
           "blocks": [
-            "You can ask us to start the service straight away. If you then cancel within the 14 days, we may keep a fair amount for what you have already used, and we will refund the rest. [DECISION: define the amount. Typical option: refund the top-up minus the value of AI credits already used.]"
+            "You can ask us to start the service straight away. If you then cancel within the 14 days, we may keep a fair amount for what you have already used, and we will refund the rest. [DECISION: define the amount. Typical option: refund the amount paid minus the value of AI credits already used.]"
           ]
         },
         {
-          "title": "4. AI credit top-ups",
+          "title": "4. AI credits bought in the past",
           "blocks": [
             "Unused credits can be refunded within 14 days of purchase. Credits that have been used cannot be refunded. [DECISION: whether credits expire and when.]"
           ]
@@ -700,11 +699,10 @@
           ]
         },
         {
-          "title": "Cases, Payment and Credits",
+          "title": "Cases and Payment",
           "blocks": [
-            "Creating a case is free, and each new case includes a number of chat credits, shown before you create it. Each question you ask the AI uses one credit. You can buy more credits for a case at any time, at the price shown before you pay. Prices may change, but never for a payment you have already made.",
-            "Credits belong to the case they were bought for and can't be moved to another case or exchanged for cash. Attaching documents and requesting a lawyer don't use credits.",
-            "Refunds follow the refund policy shown at checkout and any rights you have under consumer law."
+            "Creating a case is free, and so is asking the AI about it. To keep the service running smoothly for everyone, we may briefly limit how many messages you can send in a short time. Attaching documents and requesting a lawyer are free too.",
+            "If you bought chat credits in the past, the Refunds Policy and your rights under consumer law continue to apply to that purchase."
           ]
         },
         {
@@ -745,7 +743,7 @@
           "title": "Suspension and Closing Your Account",
           "blocks": [
             "You can close your account at any time from your account settings. We may suspend or close an account that breaks these Terms. Where we can, we will tell you why first.",
-            "When an account closes, we delete its cases and documents after the grace period described in the Privacy Notice, except for records the law requires us to keep. Credits that haven't been used don't carry over."
+            "When an account closes, we delete its cases and documents after the grace period described in the Privacy Notice, except for records the law requires us to keep."
           ]
         },
         {
@@ -823,12 +821,12 @@
     "refunds": {
       "title": "Refunds Policy",
       "updated": "Last updated: [date]",
-      "description": "When and how ilovelawyer refunds chat credit top-ups.",
+      "description": "When and how ilovelawyer refunds chat credits bought in the past.",
       "sections": [
         {
           "title": "1. Who this covers",
           "blocks": [
-            "Creating a case and requesting a solicitor are free. This policy covers AI credit purchases. You pay your solicitor directly for their services."
+            "Creating a case and requesting a solicitor are free. ilovelawyer no longer sells AI credits: this policy covers AI credits bought in the past. You pay your solicitor directly for their services."
           ]
         },
         {
@@ -840,11 +838,11 @@
         {
           "title": "3. If you have already started using the service",
           "blocks": [
-            "You can ask us to start the service straight away. If you then cancel within the 14 days, we may keep a fair amount for what you have already used, and we will refund the rest. [DECISION: define the amount. Typical option: refund the top-up minus the value of AI credits already used.]"
+            "You can ask us to start the service straight away. If you then cancel within the 14 days, we may keep a fair amount for what you have already used, and we will refund the rest. [DECISION: define the amount. Typical option: refund the amount paid minus the value of AI credits already used.]"
           ]
         },
         {
-          "title": "4. AI credit top-ups",
+          "title": "4. AI credits bought in the past",
           "blocks": [
             "Unused credits can be refunded within 14 days of purchase. Credits that have been used cannot be refunded. [DECISION: whether credits expire and when.]"
           ]
