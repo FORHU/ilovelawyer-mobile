@@ -270,8 +270,9 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
     }
   }
 
-  /// Sign-up with Google. The form's ticked 18+ box goes with the token, so a new account needs
-  /// no extra step; otherwise the API's 428 (a new KR account) asks for it in a dialog.
+  /// Sign-up with Google. The form's ticked Terms and 18+ boxes go with the token, so a new
+  /// account needs no extra step; otherwise the API's 428s ask for them: the Terms to read and
+  /// agree to, then (a new KR account) the 18+ dialog.
   Future<void> google() async {
     if (busy) return;
     FocusScope.of(context).unfocus();
@@ -287,6 +288,8 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
         tenant: widget.tenant,
         remember: true,
         ko: kr,
+        acceptedTerms: !choosing && terms,
+        reviewTerms: agreeToTerms,
         confirmedAdult: !choosing && adult,
         idToken: widget.googleIdToken,
         onPasswordUpdate: (address) {
@@ -303,6 +306,11 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
   /// The Terms, read to the end: agreeing there ticks the box, as the web's Terms dialog does.
   Future<void> reviewTerms() async {
     if (busy) return;
+    await agreeToTerms();
+  }
+
+  /// Shows the Terms and returns whether the client agreed; also Google's Terms step.
+  Future<bool> agreeToTerms() async {
     final agreed = await widget.onTerms(context, widget.tenant);
     if (agreed && mounted) {
       setState(() {
@@ -311,6 +319,7 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
         if (error != null) error = null;
       });
     }
+    return agreed;
   }
 
   void advance(_Step next, {String? notice}) {
@@ -430,8 +439,8 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
           advance(
             _Step.reset,
             notice: t(
-              'If the account exists, a reset email is on its way. Paste the one-time code from that email below.',
-              '가입한 이메일이라면 비밀번호 재설정 메일을 보내드립니다. 메일의 일회용 코드를 아래에 붙여넣어 주세요.',
+              'If the account exists, a reset email is on its way. Copy the reset link from that email and paste it below.',
+              '가입한 이메일이라면 비밀번호 재설정 메일을 보내드립니다. 메일의 재설정 링크를 복사해 아래에 붙여넣어 주세요.',
             ),
           );
           break;
@@ -790,7 +799,7 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
             if (step == _Step.reset)
               field(
                 resetLink,
-                t('Reset code or link from your email', '이메일의 재설정 코드 또는 링크'),
+                t('Reset link from your email', '이메일의 재설정 링크'),
                 validate: (_) => token.isEmpty
                     ? t('Paste the reset link.', '재설정 링크를 붙여넣어 주세요.')
                     : null,

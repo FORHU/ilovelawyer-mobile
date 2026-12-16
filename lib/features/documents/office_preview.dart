@@ -35,6 +35,62 @@ class OfficePreviewException implements Exception {
 /// No part of a file is unzipped past this, so a small zip can't expand into gigabytes.
 const _partLimit = 40 * 1024 * 1024;
 
+/// An in-memory sink that stops at [limit] bytes. The sizes a zip states for a part (central
+/// directory, local header, data descriptor) are the file's own claims, so the limit is held on
+/// the bytes actually unzipped, not on [ArchiveFile.size].
+class _CappedOutput extends OutputMemoryStream {
+  _CappedOutput(this.limit) : super(size: 64 * 1024);
+  final int limit;
+  bool exceeded = false;
+
+  void _room(int count) {
+    if (length + count > limit) {
+      exceeded = true;
+      throw const OfficePreviewException('part too large');
+    }
+  }
+
+  @override
+  void reserve(int total) => super.reserve(total < limit ? total : limit);
+
+  @override
+  void writeByte(int value) {
+    _room(1);
+    super.writeByte(value);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    _room(length ?? bytes.length);
+    super.writeBytes(bytes, length: length);
+  }
+
+  @override
+  void writeStream(InputStream stream) {
+    _room(stream.length);
+    super.writeStream(stream);
+  }
+
+  @override
+  void writeBackReference(int distance, int count) {
+    _room(count);
+    super.writeBackReference(distance, count);
+  }
+}
+
+/// The part's bytes, or null when it unzips past [_partLimit].
+Uint8List? _read(ArchiveFile file) {
+  if (file.size > _partLimit) return null;
+  final out = _CappedOutput(_partLimit);
+  try {
+    file.writeContent(out);
+  } catch (_) {
+    if (!out.exceeded) rethrow;
+  }
+  // Checked here too: a decoder may catch the throw above and just stop.
+  return out.exceeded ? null : out.getBytes();
+}
+
 Archive _unzip(Uint8List bytes) {
   try {
     return ZipDecoder().decodeBytes(bytes);
@@ -46,11 +102,10 @@ Archive _unzip(Uint8List bytes) {
 XmlDocument? _xml(Archive zip, String path) {
   final file = zip.findFile(path);
   if (file == null) return null;
-  if (file.size > _partLimit) {
-    throw const OfficePreviewException('part too large');
-  }
+  final bytes = _read(file);
+  if (bytes == null) throw const OfficePreviewException('part too large');
   try {
-    return XmlDocument.parse(utf8.decode(file.content, allowMalformed: true));
+    return XmlDocument.parse(utf8.decode(bytes, allowMalformed: true));
   } catch (_) {
     throw OfficePreviewException('bad xml in $path');
   }
@@ -58,8 +113,7 @@ XmlDocument? _xml(Archive zip, String path) {
 
 Uint8List? _bytes(Archive zip, String path) {
   final file = zip.findFile(path);
-  if (file == null || file.size > _partLimit) return null;
-  return file.content;
+  return file == null ? null : _read(file);
 }
 
 String? _attr(XmlElement e, String local) {

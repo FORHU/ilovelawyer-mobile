@@ -63,10 +63,11 @@ class GoogleUnavailable implements Exception {
 
 typedef GoogleIdTokenSource = Future<String?> Function();
 
-/// Google sign-in and sign-up on one market, with the API's extra steps handled the way the
-/// web client does: an existing password account is connected after the client enters its
-/// password (GOOGLE_LINK_REQUIRED), and a new KR account confirms 18+ first
-/// (AGE_CONFIRMATION_REQUIRED), each retried with the same token.
+/// Google sign-in and sign-up on one market, with the API's extra steps: an existing password
+/// account is connected after the client enters its password (GOOGLE_LINK_REQUIRED), a new
+/// account agrees to the Terms through [reviewTerms] unless [acceptedTerms] says it already did
+/// (TERMS_ACCEPTANCE_REQUIRED), and a new KR account confirms 18+ (AGE_CONFIRMATION_REQUIRED),
+/// each retried with the same token.
 ///
 /// Returns the text to show the client, or null when they are signed in or stopped.
 Future<String?> continueWithGoogle(
@@ -75,6 +76,8 @@ Future<String?> continueWithGoogle(
   required String tenant,
   required bool remember,
   required bool ko,
+  bool acceptedTerms = false,
+  Future<bool> Function()? reviewTerms,
   bool confirmedAdult = false,
   GoogleIdTokenSource? idToken,
   void Function(String email)? onPasswordUpdate,
@@ -97,18 +100,33 @@ Future<String?> continueWithGoogle(
     );
   }
   if (token == null) return null;
-  var adult = confirmedAdult;
+  var adult = confirmedAdult, terms = acceptedTerms;
   while (true) {
     try {
       await session.signInWithGoogle(
         tenant: tenant,
         idToken: token,
         remember: remember,
+        acceptedTerms: terms,
         confirmedAdult: adult,
       );
       return null;
     } on ApiException catch (e) {
       if (!context.mounted) return null;
+      if (e.statusCode == 428 &&
+          e.code == 'TERMS_ACCEPTANCE_REQUIRED' &&
+          !terms) {
+        if (reviewTerms == null) {
+          return tr(
+            'Agree to the Terms of Service to create an account.',
+            '계정을 만들려면 이용약관에 동의해 주세요.',
+          );
+        }
+        // Closing the Terms without agreeing stops here, with nothing created.
+        if (await reviewTerms() != true || !context.mounted) return null;
+        terms = true;
+        continue;
+      }
       if (e.statusCode == 428 &&
           e.code == 'AGE_CONFIRMATION_REQUIRED' &&
           !adult) {
@@ -456,8 +474,8 @@ class GoogleAuthSection extends StatelessWidget {
           onPressed: onTerms,
           child: Text(
             tr(
-              'By continuing with Google, you agree to the Terms of Service.',
-              'Google로 계속하면 이용약관에 동의하는 것으로 간주됩니다.',
+              'A new account asks you to agree to the Terms of Service first.',
+              '새 계정은 먼저 이용약관에 동의해야 만들어집니다.',
             ),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12.5, color: b.muted),

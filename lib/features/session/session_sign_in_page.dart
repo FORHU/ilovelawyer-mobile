@@ -13,11 +13,16 @@ class SessionSignInPage extends StatefulWidget {
     required this.session,
     this.initialTenant,
     this.onAccount,
+    this.onTerms,
     this.googleIdToken,
   });
   final SessionController session;
   final String? initialTenant;
   final Future<void> Function(String tenant, Uri target)? onAccount;
+
+  /// Shows the market's Terms to be read to the end; true when the client agreed there. Asked
+  /// when Google would create a new account (TERMS_ACCEPTANCE_REQUIRED).
+  final Future<bool> Function(String tenant)? onTerms;
 
   /// Where the Google ID token comes from; the native Google SDK unless a test supplies one.
   final GoogleIdTokenSource? googleIdToken;
@@ -96,6 +101,9 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
         tenant: market,
         remember: remember,
         ko: ko,
+        reviewTerms: widget.onTerms == null
+            ? null
+            : () => widget.onTerms!(market),
         idToken: widget.googleIdToken,
         onPasswordUpdate: (address) =>
             openAccount('/update-required-password', email: address),

@@ -13,13 +13,18 @@ class GoogleAccounts extends Fake implements SessionController {
   final googleCalls = <Map<String, Object?>>[];
   final linkCalls = <Map<String, Object?>>[];
 
+  /// The acceptedTerms of each Google call, in order.
+  final termsSent = <bool>[];
+
   @override
   Future<bool> signInWithGoogle({
     required String tenant,
     required String idToken,
     required bool remember,
+    bool acceptedTerms = false,
     bool confirmedAdult = false,
   }) async {
+    termsSent.add(acceptedTerms);
     googleCalls.add({
       'tenant': tenant,
       'idToken': idToken,
@@ -56,6 +61,11 @@ const linkRequired = ApiException(
   details: {'code': 'GOOGLE_LINK_REQUIRED', 'email': 'client@example.com'},
 );
 const ageRequired = ApiException(428, 'age', code: 'AGE_CONFIRMATION_REQUIRED');
+const termsRequired = ApiException(
+  428,
+  'terms',
+  code: 'TERMS_ACCEPTANCE_REQUIRED',
+);
 
 Widget app(Widget home) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -219,6 +229,89 @@ void main() {
         'confirmedAdult': true,
       });
       expect(find.byType(AlertDialog), findsNothing);
+      // The Terms box wasn't ticked, so a new account would be asked for them first.
+      expect(session.termsSent, [false]);
+    },
+  );
+
+  testWidgets(
+    'sign-in asks a new Google account to agree to the Terms, then retries the same token',
+    (tester) async {
+      final session = GoogleAccounts([termsRequired, ageRequired, true]);
+      final shown = <String>[];
+      await tester.pumpWidget(
+        app(
+          SessionSignInPage(
+            session: session,
+            initialTenant: 'KR',
+            onTerms: (market) async {
+              shown.add(market);
+              return true;
+            },
+            googleIdToken: () async => 'kr-token',
+          ),
+        ),
+      );
+      await tap(tester, googleButton);
+      expect(shown, ['KR']);
+      expect(session.termsSent, [false, true]);
+      // Then the 18+ step, keeping the Terms already agreed.
+      await tap(tester, find.text('본인은 만 18세 이상임을 확인합니다.'));
+      await tap(tester, find.widgetWithText(FilledButton, '계속'));
+      expect(session.termsSent, [false, true, true]);
+      expect(session.googleCalls.map((c) => c['idToken']).toSet(), {
+        'kr-token',
+      });
+    },
+  );
+
+  testWidgets('closing the Terms without agreeing creates nothing', (
+    tester,
+  ) async {
+    final session = GoogleAccounts([termsRequired]);
+    await tester.pumpWidget(
+      app(
+        SessionSignInPage(
+          session: session,
+          initialTenant: 'UK',
+          onTerms: (_) async => false,
+          googleIdToken: () async => 'uk-token',
+        ),
+      ),
+    );
+    await tap(tester, googleButton);
+    expect(session.termsSent, [false]);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(
+      find.text('Agree to the Terms of Service to create an account.'),
+      findsNothing,
+    );
+  });
+
+  testWidgets(
+    'sign-up sends the Terms already agreed on the form with the token',
+    (tester) async {
+      final session = GoogleAccounts([true]);
+      var shown = 0;
+      await tester.pumpWidget(
+        app(
+          AccountFlowPage(
+            session: session,
+            tenant: 'UK',
+            path: Uri.parse('/signup'),
+            onTerms: (_, _) async {
+              shown++;
+              return true;
+            },
+            onSignIn: () {},
+            googleIdToken: () async => 'uk-token',
+          ),
+        ),
+      );
+      await tap(tester, find.text('I agree to the Terms of Service.'));
+      expect(shown, 1);
+      await tap(tester, googleButton);
+      expect(session.termsSent, [true]);
     },
   );
 
@@ -250,7 +343,7 @@ void main() {
     await tap(
       tester,
       find.text(
-        'By continuing with Google, you agree to the Terms of Service.',
+        'A new account asks you to agree to the Terms of Service first.',
       ),
     );
     expect(terms, true);

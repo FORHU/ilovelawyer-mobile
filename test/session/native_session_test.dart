@@ -273,6 +273,7 @@ void main() {
           tenant: market,
           idToken: 'google-id-token',
           remember: false,
+          acceptedTerms: true,
           confirmedAdult: market == 'KR',
         );
         expect(created, true);
@@ -333,6 +334,32 @@ void main() {
       );
       expect(c.signedIn, true);
       expect(vault.saved?.tenant, 'PH');
+    },
+  );
+
+  test(
+    'Google sign-in sends acceptedTerms only once the Terms were agreed',
+    () async {
+      final bodies = <Map<String, dynamic>>[];
+      final c = create((r) async {
+        bodies.add(jsonDecode(r.body) as Map<String, dynamic>);
+        return http.Response(
+          jsonEncode({'message': 'Terms', 'code': 'TERMS_ACCEPTANCE_REQUIRED'}),
+          428,
+        );
+      });
+      await expectLater(
+        c.signInWithGoogle(tenant: 'UK', idToken: 't', remember: true),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.code,
+            'code',
+            'TERMS_ACCEPTANCE_REQUIRED',
+          ),
+        ),
+      );
+      expect(bodies.single.containsKey('acceptedTerms'), false);
+      expect(c.signedIn, false);
     },
   );
 

@@ -339,6 +339,7 @@ class _ClientAppState extends State<ClientApp> {
                 session: session,
                 initialTenant: s.uri.queryParameters['market'],
                 onAccount: openAccount,
+                onTerms: reviewTerms,
               ),
             ),
           ],

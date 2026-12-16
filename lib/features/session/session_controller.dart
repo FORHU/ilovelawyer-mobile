@@ -209,18 +209,20 @@ class SessionController extends ChangeNotifier {
   /// call created the account. A 409 GOOGLE_LINK_REQUIRED (an existing password account owns
   /// the email, named in [ApiException.details]) is finished with [linkGoogle]; a 428
   /// AGE_CONFIRMATION_REQUIRED (a new KR account) is retried with [confirmedAdult] and the
-  /// same token. The app has no separate Terms step for Google: the screen shows the Terms
-  /// beside the button, as the web does.
+  /// same token. [acceptedTerms] is sent only once the client agreed to the Terms: without it,
+  /// a new account gets 428 TERMS_ACCEPTANCE_REQUIRED and nothing is created (a returning
+  /// account is never asked).
   Future<bool> signInWithGoogle({
     required String tenant,
     required String idToken,
     required bool remember,
+    bool acceptedTerms = false,
     bool confirmedAdult = false,
   }) async {
     final data = await _begin(tenant, '/auth/native/google', {
       'idToken': idToken,
       'remember': remember,
-      'acceptedTerms': true,
+      if (acceptedTerms) 'acceptedTerms': true,
       if (confirmedAdult) 'confirmedAdult': true,
     }, remember);
     return data is Map && data['isNewAccount'] == true;

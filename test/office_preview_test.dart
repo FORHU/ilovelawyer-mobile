@@ -22,6 +22,34 @@ Uint8List zip(Map<String, Object> parts) {
   return ZipEncoder().encodeBytes(archive);
 }
 
+/// [bytes] (a zip of one part) rewritten so the part's size, given in a zip64 field, is
+/// 0xFFFFFFFFFFFFFFFF: read as -1, it passes a `size > limit` check and turns off the archive
+/// package's own limit, so only a cap on the bytes actually unzipped stops it.
+Uint8List unsizedZip64(Uint8List bytes) {
+  const le = Endian.little;
+  final data = ByteData.sublistView(bytes);
+  final eocd = bytes.length - 22;
+  expect(data.getUint32(eocd, le), 0x06054b50);
+  final central = data.getUint32(eocd + 16, le);
+  final at = central + 46 + data.getUint16(central + 28, le);
+  final zip64 = ByteData(12)
+    ..setUint16(0, 1, le)
+    ..setUint16(2, 8, le)
+    ..setUint32(4, 0xffffffff, le)
+    ..setUint32(8, 0xffffffff, le);
+  final out = Uint8List.fromList([
+    ...bytes.sublist(0, at),
+    ...zip64.buffer.asUint8List(),
+    ...bytes.sublist(at),
+  ]);
+  final o = ByteData.sublistView(out);
+  o.setUint32(central + 24, 0xffffffff, le);
+  o.setUint16(central + 30, o.getUint16(central + 30, le) + 12, le);
+  final size = out.length - 22 + 12;
+  o.setUint32(size, o.getUint32(size, le) + 12, le);
+  return out;
+}
+
 const w =
     'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
     'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
@@ -156,6 +184,19 @@ void main() {
         throwsA(isA<OfficePreviewException>()),
       );
     });
+
+    test(
+      'a part that unzips past the limit is refused, whatever size the zip claims',
+      () {
+        // 41 MB of XML that deflates to a few KB, with its size rewritten to read as -1.
+        final big =
+            '<w:document $w><w:body>${' ' * (41 * 1024 * 1024)}</w:body></w:document>';
+        expect(
+          () => parseDocx(unsizedZip64(zip({'word/document.xml': big}))),
+          throwsA(isA<OfficePreviewException>()),
+        );
+      },
+    );
   });
 
   group('Excel', () {
