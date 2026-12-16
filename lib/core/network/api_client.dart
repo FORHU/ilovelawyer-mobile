@@ -218,24 +218,14 @@ class ApiClient {
       }
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final serviceCode = data is Map && data['code'] is String
+      final code = data is Map && data['code'] is String
           ? data['code'] as String
           : null;
-      final code =
-          serviceCode ??
-          (path == '/auth/native/login' &&
-                  response.statusCode == 403 &&
-                  data is Map &&
-                  data['message'] == 'Email not verified'
-              ? 'EMAIL_NOT_VERIFIED'
-              : null);
       final message = switch (response.statusCode) {
         400 || 422 => 'Check the information and try again.',
         401 => 'Sign-in details are incorrect or the session has expired.',
         403 =>
-          path == '/auth/native/login' &&
-                  data is Map &&
-                  data['message'] == 'Email not verified'
+          code == 'EMAIL_NOT_VERIFIED'
               ? 'Verify your email to sign in.'
               : 'This account does not have access to this action.',
         428 => 'Update your password to sign in.',
