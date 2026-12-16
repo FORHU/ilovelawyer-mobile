@@ -30,12 +30,14 @@ void main() {
         t.widget<AccountFlowPage>(find.byType(AccountFlowPage)).tenant,
         'KR',
       );
+      // From the Welcome, sign-up opens on the one-tap choices.
+      expect(find.byType(TextFormField), findsNothing);
+      await tap(find.text('이메일로 계속하기'));
       await t.enterText(find.byType(TextFormField).first, 'Test surname');
       await tap(find.text('이용약관 보기'));
-      expect(
-        t.widget<NativePolicyPage>(find.byType(NativePolicyPage)).path,
-        '/terms',
-      );
+      final policy = t.widget<NativePolicyPage>(find.byType(NativePolicyPage));
+      expect(policy.path, '/terms');
+      expect(policy.agree, true);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(find.text('Test surname'), findsOneWidget);

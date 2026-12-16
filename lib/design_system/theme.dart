@@ -423,10 +423,14 @@ class FolderCover extends StatelessWidget {
     this.compact = false,
     this.status,
     this.footer,
+    this.menu,
   });
   final String title;
   final String? contextLabel, detail;
   final Widget? trailing;
+
+  /// Optional button at the end of the title row, e.g. a case's ⋯ menu.
+  final Widget? menu;
   final bool compact;
 
   /// Optional row under a hairline at the foot of the folder, e.g. a case's next step.
@@ -548,6 +552,11 @@ class FolderCover extends StatelessWidget {
                             ],
                           ),
                         ),
+                        if (menu != null)
+                          IconTheme(
+                            data: IconThemeData(color: b.onRaised),
+                            child: menu!,
+                          ),
                         if (trailing != null)
                           IconTheme(
                             data: IconThemeData(color: b.onRaised),

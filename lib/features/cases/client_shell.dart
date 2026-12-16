@@ -120,6 +120,13 @@ class ClientSettings extends StatelessWidget {
           ('connected-accounts', 'Connected accounts', Icons.link),
         ('account', label(context, 'Account', '계정'), Icons.key_outlined),
       ],
+      label(context, 'Help', '도움말'): [
+        (
+          'support',
+          label(context, 'Help and support', '도움말 및 고객지원'),
+          Icons.support_agent,
+        ),
+      ],
     };
     return Scaffold(
       appBar: ClientHeader(
@@ -172,8 +179,11 @@ class ClientSettings extends StatelessWidget {
                           size: 18,
                           color: Brand.of(context).muted,
                         ),
-                        onTap: () =>
-                            context.push('/settings?section=${item.$1}'),
+                        onTap: () => context.push(
+                          item.$1 == 'support'
+                              ? '/support?from=/settings'
+                              : '/settings?section=${item.$1}',
+                        ),
                       ),
                     ],
                   ],

@@ -17,8 +17,20 @@ class ClientCase {
     this.progress,
     this.ukJurisdiction,
     this.outsideUk = false,
+    this.areaCodes = const [],
+    this.side,
+    this.others = const [],
   });
   final CaseProgress? progress;
+
+  /// The codes of [areas], in the same order: what an edit sends back.
+  final List<String> areaCodes;
+
+  /// CLAIMANT or RESPONDENT; null when the client isn't sure yet.
+  final String? side;
+
+  /// The other people or companies in the case.
+  final List<CaseParty> others;
 
   /// The part of the UK a UK case is in; null when not known (or not a UK case).
   final String? ukJurisdiction;
@@ -49,12 +61,40 @@ class ClientCase {
         .map((area) => area['name'])
         .whereType<String>()
         .toList(),
+    areaCodes: ((json['areas'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((area) => area['code'])
+        .whereType<String>()
+        .toList(),
+    side: json['side'] as String?,
+    others: ((json['others'] as List?) ?? const [])
+        .whereType<Map>()
+        .where((p) => p['name'] is String)
+        .map(
+          (p) => CaseParty(
+            p['name'] as String,
+            p['role'] as String? ?? 'Opposing party',
+          ),
+        )
+        .toList(),
     ukJurisdiction: json['ukJurisdiction'] as String?,
     outsideUk: json['outsideUk'] == true,
     progress: json['progress'] is Map
         ? CaseProgress.from((json['progress'] as Map).cast<String, dynamic>())
         : null,
   );
+}
+
+/// Another person or company in a case, and their role: Opposing party, Witness or Other.
+class CaseParty {
+  const CaseParty(this.name, this.role);
+  final String name, role;
+  Json toJson() => {'name': name, 'role': role};
+  @override
+  bool operator ==(Object other) =>
+      other is CaseParty && other.name == name && other.role == role;
+  @override
+  int get hashCode => Object.hash(name, role);
 }
 
 /// The case card's preparation progress, from GET /client/cases (null from an older API).
@@ -90,6 +130,35 @@ class CaseProgress {
 
   /// A piece of proof to add next, by name; else [nextStep]: story, area, place, proof or questions.
   final String? nextEvidence, nextEvidenceId, nextStep;
+}
+
+/// A lawyer request in one of these is over.
+const closedRequestStatuses = {'CLOSED', 'EXPIRED', 'WITHDRAWN'};
+
+/// A deleted case still inside its restore period, from GET /client/cases/pending-deletion.
+class PendingCase {
+  const PendingCase(
+    this.id,
+    this.name,
+    this.purgeAt, {
+    this.purgeStarted = false,
+  });
+  factory PendingCase.from(Json json) => PendingCase(
+    json['id'] as String,
+    json['caseName'] as String? ?? '',
+    DateTime.tryParse(json['clientPurgeAt'] as String? ?? ''),
+    purgeStarted: json['clientPurgeStarted'] == true,
+  );
+  final String id, name;
+
+  /// When the case is deleted for good; it can be restored until then.
+  final DateTime? purgeAt;
+
+  /// The final deletion is already running: nothing can be done with it.
+  final bool purgeStarted;
+
+  bool restorable(DateTime now) =>
+      !purgeStarted && purgeAt != null && purgeAt!.isAfter(now);
 }
 
 class CaseArea {
@@ -142,6 +211,75 @@ class CaseRepository extends ChangeNotifier {
   Future<ClientCase> get(String id) async => ClientCase.from(
     await request('GET', '/client/cases/${Uri.encodeComponent(id)}') as Json,
   );
+  String _case(String id) => '/client/cases/${Uri.encodeComponent(id)}';
+
+  /// Changes some of the case's details (PATCH takes any of them). Refused with 409
+  /// CASE_LOCKED_BY_REQUEST when a lawyer holds the request and the type of issue, the part of
+  /// the UK or the people would change.
+  Future<ClientCase> update(String id, Json changes) async {
+    final saved = ClientCase.from(
+      await request('PATCH', _case(id), body: changes) as Json,
+    );
+    refresh();
+    return saved;
+  }
+
+  /// Sets the case aside. On KR refused (409 CASE_HAS_OPEN_REQUEST or
+  /// CASE_HAS_ACTIVE_ENGAGEMENT) while the case has an open lawyer request;
+  /// elsewhere an open request nobody accepted is withdrawn.
+  Future<void> archive(String id) async {
+    await request('POST', '${_case(id)}/archive');
+    refresh();
+  }
+
+  Future<void> unarchive(String id) async {
+    await request('POST', '${_case(id)}/unarchive');
+    refresh();
+  }
+
+  /// Deletes the case: after the 30-day restore period, or at once with [now].
+  /// KR deletes an archived case at once either way, and refuses an active one
+  /// (409 CASE_NOT_ARCHIVED).
+  Future<void> delete(String id, {bool now = false}) async {
+    await request(
+      'DELETE',
+      now ? '${_case(id)}?now=true' : _case(id),
+      body: now ? const {'confirm': true} : null,
+    );
+    refresh();
+  }
+
+  Future<List<PendingCase>> pendingDeletion() async =>
+      ((await request('GET', '/client/cases/pending-deletion') as List?) ??
+              const [])
+          .whereType<Map>()
+          .map((e) => PendingCase.from(e.cast<String, dynamic>()))
+          .toList();
+
+  Future<void> restoreDeletion(String id) async {
+    await request('POST', '${_case(id)}/restore-deletion');
+    refresh();
+  }
+
+  /// The case's lawyer request that is still open (waiting for a lawyer, or
+  /// accepted), or null. The status only: what archiving on KR checks first.
+  Future<String?> openRequestStatus(String id) async {
+    final page = await request(
+      'GET',
+      '/client/lawyer-requests?caseId=${Uri.encodeQueryComponent(id)}&limit=5',
+    );
+    final rows = page is Map && page['data'] is List
+        ? (page['data'] as List).whereType<Map>()
+        : const <Map>[];
+    for (final row in rows) {
+      final status = row['status'];
+      if (status is String && !closedRequestStatuses.contains(status)) {
+        return status;
+      }
+    }
+    return null;
+  }
+
   Future<CaseOverview> overview(String id) async => CaseOverview.from(
     await request('GET', '/client/cases/${Uri.encodeComponent(id)}/overview')
         as Json,

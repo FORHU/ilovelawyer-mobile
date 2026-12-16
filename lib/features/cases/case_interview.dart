@@ -8,6 +8,12 @@ import '../../core/network/api_client.dart';
 import 'after_answer.dart';
 import 'listening_bar.dart';
 import 'voice_intake.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:image_picker/image_picker.dart';
+import '../documents/documents_repository.dart';
+import 'chat_attachments.dart';
+import 'citation_text.dart';
+import '../voice/live_dictation.dart';
 
 class CaseInterview extends StatefulWidget {
   const CaseInterview({
@@ -18,8 +24,26 @@ class CaseInterview extends StatefulWidget {
     this.createRecorder = createMicrophoneRecorder,
     this.onReviewConsent,
     this.placeKnown = false,
+    this.documents,
+    this.pickFiles = pickChatFiles,
+    this.uploadFile,
+    this.openLink = openInBrowser,
+    this.live,
   });
   final String id, tenant;
+
+  /// Live dictation, where the site has it; the app's own connector when not given.
+  final LiveDictationConnector? live;
+
+  /// Uploads files attached to a message; without it the chat takes text and voice only.
+  final DocumentsRepository? documents;
+  final Future<List<XFile>> Function(AttachSource source) pickFiles;
+
+  /// Stands in for [documents]' upload (tests).
+  final UploadToCase? uploadFile;
+
+  /// Opens a citation's source page.
+  final Future<bool> Function(Uri) openLink;
 
   /// Whether the case already answers the interview's jurisdiction or province question.
   final bool placeKnown;
@@ -40,17 +64,56 @@ class _CaseInterviewState extends State<CaseInterview>
   _Mic mic = _Mic.idle;
   late bool placeKnown = widget.placeKnown;
   VoiceRecorder? recorder;
+
+  /// The words coming back while the client talks; null when this recording isn't live.
+  LiveDictation? live;
   Timer? clock;
   int seconds = 0;
   List<dynamic> messages = [];
   bool loading = true, waiting = false, sending = false, failed = false;
   Timer? poll;
+  ChatAttachments? attachments;
+
+  /// The intake's questions still to cover (the Overview's "Still needed"), and whether they're
+  /// showing as chips.
+  List<String> gaps = const [];
+  bool showGaps = false;
+
+  /// Document ids on sent messages whose names were looked up already.
+  final _named = <String>{};
   String get path => '/client/cases/${Uri.encodeComponent(widget.id)}/messages';
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final documents = widget.documents;
+    final upload =
+        widget.uploadFile ??
+        (documents == null
+            ? null
+            : (
+                PendingEvidence item,
+                UploadControl control,
+                void Function(int, int) progress,
+              ) => documents.upload(
+                widget.id,
+                item,
+                control,
+                progress: progress,
+                confirming: () {},
+              ));
+    if (upload != null && widget.tenant != 'PH') {
+      attachments = ChatAttachments(
+        caseId: widget.id,
+        request: widget.repo.request,
+        upload: upload,
+      )..addListener(_attachmentsChanged);
+    }
     load();
+  }
+
+  void _attachmentsChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -77,6 +140,8 @@ class _CaseInterviewState extends State<CaseInterview>
     clock?.cancel();
     final r = recorder;
     if (r != null) unawaited(r.dispose());
+    live?.dispose();
+    attachments?.dispose();
     text.dispose();
     super.dispose();
   }
@@ -100,6 +165,8 @@ class _CaseInterviewState extends State<CaseInterview>
         failed = false;
       });
       if (waiting) poll = Timer(const Duration(seconds: 4), load);
+      nameSentFiles();
+      if (!waiting) unawaited(loadGaps());
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -110,14 +177,158 @@ class _CaseInterviewState extends State<CaseInterview>
     }
   }
 
+  /// What's still to cover, from the intake. Held back while the case's questions are under way,
+  /// so only one count shows (as on the web).
+  Future<void> loadGaps() async {
+    if (widget.tenant != 'UK' && widget.tenant != 'KR') return;
+    final base = '/client/cases/${Uri.encodeComponent(widget.id)}';
+    try {
+      final results = await Future.wait([
+        widget.repo.request('GET', '$base/intake'),
+        widget.repo
+            .request('GET', '$base/questions')
+            .then<Object?>((v) => v, onError: (_) => null),
+      ]);
+      final intake = results[0];
+      final questions = results[1];
+      final underway = questions is Map && questions['status'] == 'OPEN';
+      final missing = intake is Map && intake['missing'] is List
+          ? [
+              for (final g in (intake['missing'] as List).whereType<Map>())
+                if (g['question'] is String &&
+                    (g['question'] as String).trim().isNotEmpty)
+                  (g['question'] as String).trim(),
+            ]
+          : const <String>[];
+      if (mounted) setState(() => gaps = underway ? const [] : missing);
+    } catch (_) {
+      // Nothing to suggest.
+    }
+  }
+
+  Widget stillToCover(BuildContext context) {
+    final b = Brand.of(context);
+    final n = gaps.length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        children: [
+          ActionChip(
+            key: const Key('chat-gaps'),
+            backgroundColor: b.panel,
+            side: BorderSide(color: b.line),
+            shape: const StadiumBorder(),
+            label: Text(
+              n == 1
+                  ? label(
+                      context,
+                      '1 thing still to cover. See the Overview tab, or tap to ask here',
+                      '아직 다룰 내용이 1개 있어요. 개요 탭을 보거나, 눌러서 여기서 물어보세요',
+                    )
+                  : label(
+                      context,
+                      '$n things still to cover. See the Overview tab, or tap to ask here',
+                      '아직 다룰 내용이 $n개 있어요. 개요 탭을 보거나, 눌러서 여기서 물어보세요',
+                    ),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, color: b.muted),
+            ),
+            onPressed: () => setState(() => showGaps = !showGaps),
+          ),
+          if (showGaps)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                container: true,
+                label: label(context, 'Still to cover', '아직 다룰 내용'),
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final (i, question) in gaps.indexed)
+                      ActionChip(
+                        key: ValueKey('chat-gap-$i'),
+                        label: Text(question),
+                        backgroundColor: b.canvas,
+                        side: BorderSide(color: b.line),
+                        shape: const StadiumBorder(),
+                        onPressed: sending || waiting
+                            ? null
+                            : () {
+                                setState(() => showGaps = false);
+                                send(question);
+                              },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Looks up the names of files on sent messages, once each.
+  void nameSentFiles() {
+    final a = attachments;
+    if (a == null) return;
+    final unknown = {
+      for (final m in messages.whereType<Map>())
+        for (final id in (m['documentIds'] as List? ?? const []))
+          if (id is String && !a.names.containsKey(id) && !_named.contains(id))
+            id,
+    };
+    if (unknown.isEmpty) return;
+    _named.addAll(unknown);
+    unawaited(a.refresh());
+  }
+
   Future<void> send([String? typed]) async {
     final value = (typed ?? text.text).trim();
-    if (value.isEmpty || sending || waiting) return;
+    final files = attachments?.sendable ?? const <ChatAttachment>[];
+    if ((value.isEmpty && files.isEmpty) || sending || waiting) return;
+    if (attachments?.busy ?? false) return;
     setState(() => sending = true);
     try {
-      await widget.repo.request('POST', path, body: {'text': value});
+      await widget.repo.request(
+        'POST',
+        path,
+        body: {
+          // Files alone still need words for the AI: their names, never the client's voice.
+          'text': value.isEmpty ? attachedOnlyText(files) : value,
+          if (files.isNotEmpty) 'documentIds': [for (final f in files) f.id],
+        },
+      );
       if (!mounted) return;
       if (typed == null) text.clear();
+      attachments?.sent();
+      await load();
+    } on ApiException catch (e) {
+      if (mounted && e.code == 'DOCUMENTS_NOT_READY') {
+        notice(
+          label(
+            context,
+            'A file is still being read. Try again in a moment.',
+            '아직 파일을 읽는 중입니다. 잠시 후 다시 시도하세요.',
+          ),
+        );
+        unawaited(attachments?.refresh());
+        return;
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              label(
+                context,
+                'Message could not be confirmed. Check the conversation before retrying.',
+                '전송 여부를 확인할 수 없습니다. 다시 보내기 전에 대화를 확인하세요.',
+              ),
+            ),
+          ),
+        );
+      }
       await load();
     } catch (_) {
       if (mounted) {
@@ -173,8 +384,22 @@ class _CaseInterviewState extends State<CaseInterview>
       unawaited(r.dispose());
       return;
     }
+    // Streams the recording as it's made, so the words show while the client talks.
+    final connector = widget.live ?? liveDictation;
+    final session = r is LivePcm
+        ? connector?.create(korean: korean(context))
+        : null;
+    if (session != null) {
+      unawaited(
+        session.start((r as LivePcm).pcm).then((ok) {
+          // It couldn't open: the recording is transcribed when it stops, as before.
+          if (!ok && mounted && identical(live, session)) setState(() {});
+        }),
+      );
+    }
     setState(() {
       recorder = r;
+      live = session;
       seconds = 0;
       mic = _Mic.listening;
     });
@@ -186,6 +411,8 @@ class _CaseInterviewState extends State<CaseInterview>
 
   Future<void> dropRecording() async {
     clock?.cancel();
+    live?.dispose();
+    live = null;
     final r = recorder;
     recorder = null;
     if (mounted) setState(() => mic = _Mic.idle);
@@ -206,15 +433,24 @@ class _CaseInterviewState extends State<CaseInterview>
     String spoken;
     try {
       final clip = await r.stop();
-      if (clip.isEmpty) {
-        throw const _NoWords();
+      final session = live;
+      live = null;
+      final heard = await session?.stop();
+      session?.dispose();
+      if (heard != null && heard.isNotEmpty) {
+        spoken = heard;
+      } else {
+        // Not live, or live input failed or heard nothing: the recording goes the usual way.
+        if (clip.isEmpty) {
+          throw const _NoWords();
+        }
+        spoken = await dictate(
+          widget.repo.request,
+          clip,
+          seconds: seconds,
+          alive: () => mounted,
+        );
       }
-      spoken = await dictate(
-        widget.repo.request,
-        clip,
-        seconds: seconds,
-        alive: () => mounted,
-      );
       if (spoken.isEmpty) throw const _NoWords();
     } catch (e) {
       if (!mounted) return;
@@ -314,14 +550,16 @@ class _CaseInterviewState extends State<CaseInterview>
           bottomRight: Radius.circular(mine ? 6 : 18),
         ),
       ),
-      child: SelectableText(
-        message['text'] as String? ?? '',
-        style: TextStyle(
-          fontSize: 15,
-          height: 1.45,
-          color: mine ? b.onInverse : b.text,
-        ),
-      ),
+      child: mine
+          ? SelectableText(
+              message['text'] as String? ?? '',
+              style: TextStyle(fontSize: 15, height: 1.45, color: b.onInverse),
+            )
+          : CitationText(
+              message['text'] as String? ?? '',
+              open: widget.openLink,
+              style: TextStyle(fontSize: 15, height: 1.45, color: b.text),
+            ),
     );
     final failed = mine && message['replyStatus'] == 'FAILED';
     final voice = message['audioUrl'] != null;
@@ -342,6 +580,11 @@ class _CaseInterviewState extends State<CaseInterview>
               Flexible(child: body),
             ],
           ),
+          if (mine && (message['documentIds'] as List? ?? const []).isNotEmpty)
+            SentFiles(
+              ids: [...(message['documentIds'] as List).whereType<String>()],
+              names: attachments?.names ?? const {},
+            ),
           if (failed)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -505,6 +748,8 @@ class _CaseInterviewState extends State<CaseInterview>
           child: ListView(
             padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
             children: [
+              if (gaps.isNotEmpty && !waiting && !sending)
+                stillToCover(context),
               bubble(context, {
                 'role': 'ai',
                 'text': label(
@@ -537,6 +782,17 @@ class _CaseInterviewState extends State<CaseInterview>
               children: [
                 if (messages.isEmpty && !waiting && mic == _Mic.idle)
                   starters(context),
+                if (attachments case final a? when !a.isEmpty)
+                  AttachmentChips(attachments: a),
+                if (mic == _Mic.listening && (live?.failed == false))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: LiveTranscriptBox(
+                      transcript: live!.transcript,
+                      korean: korean(context),
+                      maxLines: 4,
+                    ),
+                  ),
                 if (mic != _Mic.idle && recorder != null)
                   ListeningBar(
                     levels: recorder!.inputLevels,
@@ -578,6 +834,25 @@ class _CaseInterviewState extends State<CaseInterview>
                             ),
                           ),
                         ),
+                        if (attachments case final a?) ...[
+                          IconButton(
+                            key: const Key('chat-attach'),
+                            onPressed: sending || waiting
+                                ? null
+                                : () => showAttachSheet(
+                                    context,
+                                    attachments: a,
+                                    pickFiles: widget.pickFiles,
+                                  ),
+                            tooltip: label(context, 'Attach files', '파일 첨부'),
+                            style: IconButton.styleFrom(
+                              foregroundColor: b.text,
+                              minimumSize: const Size(44, 44),
+                            ),
+                            icon: const Icon(Icons.attach_file, size: 20),
+                          ),
+                          const SizedBox(width: 2),
+                        ],
                         IconButton.outlined(
                           key: const Key('chat-mic'),
                           onPressed: sending || waiting ? null : record,
@@ -595,7 +870,11 @@ class _CaseInterviewState extends State<CaseInterview>
                         ),
                         const SizedBox(width: 6),
                         IconButton.filled(
-                          onPressed: sending || waiting ? null : send,
+                          key: const Key('chat-send'),
+                          onPressed:
+                              sending || waiting || (attachments?.busy ?? false)
+                              ? null
+                              : send,
                           tooltip: label(context, 'Send', '전송'),
                           style: IconButton.styleFrom(
                             backgroundColor: b.accent,
@@ -609,11 +888,13 @@ class _CaseInterviewState extends State<CaseInterview>
                   ),
                 const SizedBox(height: 8),
                 Text(
-                  label(
-                    context,
-                    'AI guidance, not legal advice. Check dates before you rely on them.',
-                    'AI 안내는 법률 자문이 아닙니다. 날짜는 확인 후 사용하세요.',
-                  ),
+                  attachments?.busy ?? false
+                      ? label(context, 'Uploading…', '업로드 중…')
+                      : label(
+                          context,
+                          'AI guidance, not legal advice. Check dates before you rely on them.',
+                          'AI 안내는 법률 자문이 아닙니다. 날짜는 확인 후 사용하세요.',
+                        ),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 11.5, color: b.faint),
                 ),

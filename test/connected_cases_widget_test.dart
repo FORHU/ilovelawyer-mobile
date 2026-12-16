@@ -204,6 +204,8 @@ void main() {
             result = saved.single;
           } else if (path.endsWith('/overview')) {
             result = {'summary': null, 'timeline': []};
+          } else if (path.endsWith('/timeline-events')) {
+            result = [];
           } else {
             throw StateError('Unexpected request to $path');
           }
@@ -245,6 +247,7 @@ void main() {
       expect(find.text('Your cases'), findsOneWidget);
       await tester.tap(find.text('New case'));
       await tester.pumpAndSettle();
+      // PH starts on the story, as the web does; this case is made from the form.
       final form = find.text('Prefer a form? Fill it in instead');
       await tester.ensureVisible(form);
       await tester.pumpAndSettle();
@@ -275,7 +278,7 @@ void main() {
       expect(find.text('Tenant case'), findsOneWidget);
       await tester.tap(find.text('Open case file'));
       await tester.pumpAndSettle();
-      expect(find.text('Timeline'), findsOneWidget);
+      expect(find.text('Case timeline'), findsOneWidget);
       await tester.tap(find.byKey(const Key('case-back')));
       await tester.pumpAndSettle();
       expect(find.text('Your cases'), findsOneWidget);

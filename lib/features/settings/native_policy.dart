@@ -10,9 +10,14 @@ class NativePolicyPage extends StatefulWidget {
     required this.tenant,
     required this.path,
     this.session,
+    this.agree = false,
   });
   final String tenant, path;
   final SessionController? session;
+
+  /// The Terms at sign-up: "I've read and agree" appears once the client has scrolled to the
+  /// end, and pops the page with true, as the web's Terms dialog does.
+  final bool agree;
   @override
   State<NativePolicyPage> createState() => _PolicyState();
 }
@@ -33,6 +38,17 @@ class _PolicyState extends State<NativePolicyPage> {
                 as Map,
       );
   late Future<Map> page;
+
+  /// Scrolled to the end of the document (agree mode only).
+  bool read = false;
+
+  /// A few pixels of slack: a fractional scroll extent can stop just short of the end.
+  bool atEnd(ScrollMetrics m) => m.extentAfter <= 4;
+
+  bool get ko =>
+      widget.tenant == 'KR' &&
+      Localizations.localeOf(context).languageCode == 'ko';
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -90,6 +106,7 @@ class _PolicyState extends State<NativePolicyPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(),
+    bottomNavigationBar: widget.agree ? agreeBar(context) : null,
     body: FutureBuilder<Map>(
       future: page,
       builder: (context, snap) {
@@ -110,8 +127,18 @@ class _PolicyState extends State<NativePolicyPage> {
           return const Center(child: CircularProgressIndicator());
         }
         final doc = snap.requireData;
-        return SelectionArea(
+        if (widget.agree && !read) {
+          // A document short enough to need no scrolling counts as read once laid out.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final position = scroll.hasClients ? scroll.position : null;
+            if (mounted && !read && position != null && atEnd(position)) {
+              setState(() => read = true);
+            }
+          });
+        }
+        final list = SelectionArea(
           child: ListView(
+            controller: scroll,
             padding: const EdgeInsets.all(20),
             children: [
               FolderCover(doc['title'], detail: doc['updated']),
@@ -155,7 +182,64 @@ class _PolicyState extends State<NativePolicyPage> {
             ],
           ),
         );
+        if (!widget.agree) return list;
+        return NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (!read && atEnd(n.metrics)) setState(() => read = true);
+            return false;
+          },
+          child: list,
+        );
       },
     ),
   );
+
+  final scroll = ScrollController();
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Widget agreeBar(BuildContext context) {
+    final b = Brand.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: b.canvas,
+        border: Border(top: BorderSide(color: b.line)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: read
+              ? FilledButton(
+                  key: const ValueKey('terms-agree'),
+                  onPressed: () => Navigator.pop(context, true),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                  child: Text(ko ? '읽었으며 동의합니다' : 'I’ve read and agree'),
+                )
+              : SizedBox(
+                  height: 52,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.keyboard_arrow_down, size: 18, color: b.muted),
+                      const SizedBox(width: 6),
+                      Text(
+                        ko
+                            ? '계속하려면 끝까지 스크롤하세요'
+                            : 'Scroll to the bottom to continue',
+                        style: TextStyle(fontSize: 13, color: b.muted),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
 }

@@ -301,6 +301,7 @@ class _AddProofState extends State<AddProofSheet> {
       widget.documents,
       widget.caseId,
       widget.suggestionId,
+      tenant: widget.tenant,
     );
     if (staged && mounted) await refresh();
   }

@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/network/api_client.dart';
 import 'session_vault.dart';
 
-export '../../core/network/api_client.dart' show ApiException;
+export '../../core/network/api_client.dart' show ApiException, BinaryDownload;
 
 class _Tokens {
   const _Tokens(
@@ -79,6 +79,9 @@ class SessionController extends ChangeNotifier {
   bool get signedIn => _current != null;
   String? get tenantCode => _current?.tenant;
   String? get userId => _current?.userId;
+
+  /// The short-lived access token, for the API's socket (live dictation): it signs in the same way.
+  String? get socketToken => _current?.access;
 
   Future<T> _store<T>(Future<T> Function() operation) {
     final run = _vaultQueue.then((_) => operation());
@@ -180,6 +183,72 @@ class SessionController extends ChangeNotifier {
     required String password,
     required bool remember,
   }) async {
+    await _begin(tenant, '/auth/native/login', {
+      'email': email.trim(),
+      'password': password,
+      'remember': remember,
+    }, remember);
+  }
+
+  /// The six-digit code from the sign-up email: verifies the address and signs in, as on the
+  /// web. Used after sign-up, and when Sign In finds the email unverified.
+  Future<void> verifyEmail({
+    required String tenant,
+    required String email,
+    required String code,
+    bool remember = true,
+  }) async {
+    await _begin(tenant, '/auth/native/verify-otp', {
+      'email': email.trim().toLowerCase(),
+      'code': code,
+      'remember': remember,
+    }, remember);
+  }
+
+  /// Google sign-in or sign-up from the native Google SDK's ID token. Returns whether this
+  /// call created the account. A 409 GOOGLE_LINK_REQUIRED (an existing password account owns
+  /// the email, named in [ApiException.details]) is finished with [linkGoogle]; a 428
+  /// AGE_CONFIRMATION_REQUIRED (a new KR account) is retried with [confirmedAdult] and the
+  /// same token. [acceptedTerms] is sent only once the client agreed to the Terms: without it,
+  /// a new account gets 428 TERMS_ACCEPTANCE_REQUIRED and nothing is created (a returning
+  /// account is never asked).
+  Future<bool> signInWithGoogle({
+    required String tenant,
+    required String idToken,
+    required bool remember,
+    bool acceptedTerms = false,
+    bool confirmedAdult = false,
+  }) async {
+    final data = await _begin(tenant, '/auth/native/google', {
+      'idToken': idToken,
+      'remember': remember,
+      if (acceptedTerms) 'acceptedTerms': true,
+      if (confirmedAdult) 'confirmedAdult': true,
+    }, remember);
+    return data is Map && data['isNewAccount'] == true;
+  }
+
+  /// Connects Google to the existing password account after a GOOGLE_LINK_REQUIRED 409,
+  /// once the client proves the account is theirs with its password.
+  Future<void> linkGoogle({
+    required String tenant,
+    required String idToken,
+    required String password,
+    required bool remember,
+  }) async {
+    await _begin(tenant, '/auth/native/google/link', {
+      'idToken': idToken,
+      'password': password,
+      'remember': remember,
+    }, remember);
+  }
+
+  Future<dynamic> _begin(
+    String tenant,
+    String path,
+    Map<String, Object?> body,
+    bool remember,
+  ) async {
     if (!supportsNativeAuth) {
       throw const ApiException(
         0,
@@ -192,17 +261,13 @@ class SessionController extends ChangeNotifier {
     final generation = ++_generation;
     restoring = false;
     restoreError = null;
-    final data = await _api.send(
-      'POST',
-      '/auth/native/login',
-      tenant: tenant,
-      body: {'email': email.trim(), 'password': password, 'remember': remember},
-    );
+    final data = await _api.send('POST', path, tenant: tenant, body: body);
     final tokens = _Tokens.fromJson(data, tenant);
     if (tokens.remember != remember) {
       throw const ApiException(401, 'Unexpected session persistence setting.');
     }
     await _accept(tokens, generation);
+    return data;
   }
 
   Future<void> _erase(int generation) async {
@@ -285,6 +350,21 @@ class SessionController extends ChangeNotifier {
       idempotencyKey: idempotencyKey,
     ),
   );
+
+  /// A file the service sends back, such as the account's data export.
+  Future<BinaryDownload> download(String method, String path, {Object? body}) =>
+      _authorized(
+        (tokens) async =>
+            await _api.send(
+                  method,
+                  path,
+                  tenant: tokens.tenant,
+                  accessToken: tokens.access,
+                  body: body,
+                  binary: true,
+                )
+                as BinaryDownload,
+      );
 
   Future<void> readFile(
     String path, {

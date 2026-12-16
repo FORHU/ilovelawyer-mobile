@@ -1,3 +1,4 @@
+import '../tour/client_tour.dart';
 import '../documents/add_proof_sheet.dart';
 import 'dart:math' as math;
 
@@ -15,6 +16,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../documents/case_documents.dart';
+import 'case_edit.dart';
+import 'case_removal.dart';
+import 'case_timeline.dart';
+import 'intake_overview.dart';
+import 'lawyer_invite.dart';
+import 'timeline_events.dart';
 import 'case_repository.dart';
 
 /// A case's date as the design writes it: "5 Dec 2026", or "2026년 12월 5일" in Korean.
@@ -258,10 +265,22 @@ class _FolderPainter extends CustomPainter {
 }
 
 class _CaseFolder extends StatelessWidget {
-  const _CaseFolder(this.item, {this.archived = false, this.addProof});
+  const _CaseFolder(
+    this.item, {
+    this.archived = false,
+    this.addProof,
+    this.menu,
+    this.onTap,
+  });
   final VoidCallback? addProof;
   final ClientCase item;
   final bool archived;
+
+  /// The case's ⋯ menu (archive, restore, delete).
+  final Widget? menu;
+
+  /// In place of opening the case: an archived case can't be opened until it's restored.
+  final VoidCallback? onTap;
 
   static String _plural(int n, String one, String many) =>
       '$n ${n == 1 ? one : many}';
@@ -341,9 +360,12 @@ class _CaseFolder extends StatelessWidget {
       button: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () => context.push('/cases/${Uri.encodeComponent(item.id)}'),
+        onTap:
+            onTap ??
+            () => context.push('/cases/${Uri.encodeComponent(item.id)}'),
         child: FolderCover(
           item.title,
+          menu: menu,
           contextLabel: [
             ...item.areas,
             if (place.isNotEmpty) place,
@@ -698,8 +720,8 @@ class _MyCasesState extends State<MyCases> {
                           Text(
                             label(
                               context,
-                              'Cases you archive move here. You can still open them.',
-                              '보관한 사건은 여기로 옮겨집니다. 계속 열어볼 수 있습니다.',
+                              'Cases you archive move here. Restore one to open it again.',
+                              '보관한 사건은 여기로 옮겨집니다. 다시 열려면 복원하세요.',
                             ),
                             textAlign: TextAlign.center,
                             style: TextStyle(
@@ -723,6 +745,34 @@ class _MyCasesState extends State<MyCases> {
                         child: _CaseFolder(
                           c,
                           archived: archived,
+                          menu: CaseActionsMenu(
+                            repo: widget.repo,
+                            tenant: widget.tenant,
+                            caseId: c.id,
+                            title: c.title,
+                            archived: archived,
+                            onOpenLawyerTab: () => context.go(
+                              '/cases/${Uri.encodeComponent(c.id)}?tab=lawyer',
+                            ),
+                            onEdit: archived
+                                ? null
+                                : () => editCaseDetails(
+                                    context,
+                                    repo: widget.repo,
+                                    tenant: widget.tenant,
+                                    item: c,
+                                  ),
+                          ),
+                          onTap: archived
+                              ? () => showCaseActionsSheet(
+                                  context,
+                                  repo: widget.repo,
+                                  tenant: widget.tenant,
+                                  caseId: c.id,
+                                  title: c.title,
+                                  archived: true,
+                                )
+                              : null,
                           addProof: widget.documents == null
                               ? null
                               : () async {
@@ -741,6 +791,12 @@ class _MyCasesState extends State<MyCases> {
                 );
               },
             ),
+            if (!archived)
+              PendingDeletion(
+                key: ValueKey(('pending', revision)),
+                repo: widget.repo,
+                tenant: widget.tenant,
+              ),
           ],
         ),
       ),
@@ -759,10 +815,13 @@ class CaseDetails extends StatelessWidget {
     this.session,
     this.showLawyer = false,
     this.attachments,
+    this.tour,
   });
   final CaseRepository repo;
   final DocumentsRepository docs;
 
+  /// Where the client is in the guided tour; none, no tour.
+  final TourProgress? tour;
   final String tenant;
   final Future<bool> Function(Uri) openClient;
   final String id;
@@ -770,180 +829,331 @@ class CaseDetails extends StatelessWidget {
   final bool showLawyer;
   final StoryAttachments? attachments;
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: CaseLoad<ClientCase>(
-        refreshOn: repo,
-        load: () => repo.get(id),
-        render: (c) {
-          final ko = korean(context);
-          final place = c.placeLabel(korean: ko);
-          final b = Brand.of(context);
-          final path = '/cases/${Uri.encodeComponent(id)}';
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 12, 0),
-                child: Row(
-                  children: [
-                    OutlinedButton.icon(
-                      key: const Key('case-back'),
-                      onPressed: () => context.go('/cases'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(48, 44),
-                        padding: const EdgeInsets.fromLTRB(10, 0, 14, 0),
-                        side: BorderSide(color: b.line),
+  Widget build(BuildContext context) => CaseTourHost(
+    progress: tour,
+    child: Scaffold(
+      body: SafeArea(
+        child: CaseLoad<ClientCase>(
+          refreshOn: repo,
+          load: () => repo.get(id),
+          render: (c) {
+            final ko = korean(context);
+            final place = c.placeLabel(korean: ko);
+            final b = Brand.of(context);
+            final path = '/cases/${Uri.encodeComponent(id)}';
+            // The intake overview is the AI's work: not where the AI isn't open (PH today).
+            final aiOpen = tenant != 'PH';
+            final host = CaseTourHost.maybeOf(context);
+            List<TourStep> tourSteps() => caseTourSteps(
+              ko: ko,
+              ai: aiOpen,
+              lawyers: tenant != 'PH',
+              credits: tenant != 'KR',
+            );
+            if (!showLawyer) {
+              host?.firstVisit(
+                steps: tourSteps,
+                countCases: () async => (await repo.list()).length,
+                ko: ko,
+              );
+            }
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 12, 0),
+                  child: Row(
+                    children: [
+                      OutlinedButton.icon(
+                        key: const Key('case-back'),
+                        onPressed: () => context.go('/cases'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 44),
+                          padding: const EdgeInsets.fromLTRB(10, 0, 14, 0),
+                          side: BorderSide(color: b.line),
+                        ),
+                        icon: const Icon(Icons.chevron_left, size: 20),
+                        label: Text(ko ? '사건' : 'Cases'),
                       ),
-                      icon: const Icon(Icons.chevron_left, size: 20),
-                      label: Text(ko ? '사건' : 'Cases'),
-                    ),
-                    const Spacer(),
-                    PopupMenuButton<String>(
-                      tooltip: ko ? '사건 메뉴' : 'Case options',
-                      icon: const Icon(Icons.more_horiz),
-                      color: b.panel,
-                      onSelected: (action) {
-                        if (action == 'lawyer') {
-                          context.go('$path?tab=lawyer');
-                        } else {
-                          context.push('$path/$action');
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: 'conversation',
-                          child: Text(ko ? '대화 계속하기' : 'Continue conversation'),
-                        ),
-                        PopupMenuItem(
-                          value: 'map',
-                          child: Text(ko ? '사건 관계도' : 'Case map'),
-                        ),
-                        PopupMenuItem(
-                          value: 'evidence',
-                          child: Text(ko ? '증거 추가' : 'Add proof'),
-                        ),
-                        if (tenant != 'PH')
+                      const Spacer(),
+                      PopupMenuButton<String>(
+                        key: host?.keyFor('case-menu'),
+                        tooltip: ko ? '사건 메뉴' : 'Case options',
+                        icon: const Icon(Icons.more_horiz),
+                        color: b.panel,
+                        onSelected: (action) {
+                          if (action == 'lawyer') {
+                            context.go('$path?tab=lawyer');
+                          } else if (action == 'guide') {
+                            showCaseGuide(
+                              context,
+                              ko: ko,
+                              steps: tourSteps(),
+                              onTour: () => host?.run(tourSteps(), ko: ko),
+                              onQuestion: (step) =>
+                                  host?.run([step], ko: ko, save: false),
+                              onSupport: () =>
+                                  context.push('/support?from=$path'),
+                            );
+                          } else if (action == 'edit') {
+                            editCaseDetails(
+                              context,
+                              repo: repo,
+                              tenant: tenant,
+                              item: c,
+                            );
+                          } else if (const {
+                            'archive',
+                            'delete',
+                          }.contains(action)) {
+                            runCaseAction(
+                              context,
+                              action,
+                              repo: repo,
+                              tenant: tenant,
+                              caseId: id,
+                              title: c.title,
+                              // The case page shows an active case; it's gone from here now.
+                              onRemoved: () => context.go('/cases'),
+                              onOpenLawyerTab: () =>
+                                  context.go('$path?tab=lawyer'),
+                            );
+                          } else {
+                            context.push('$path/$action');
+                          }
+                        },
+                        itemBuilder: (_) => [
                           PopupMenuItem(
-                            value: 'lawyer',
-                            child: Text(ko ? '상담 요청' : 'Consultation request'),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                child: FolderCover(
-                  c.title,
-                  contextLabel: [
-                    ...c.areas,
-                    if (place.isNotEmpty) place,
-                  ].join(' · '),
-                  status: c.updatedAt == null ? null : b.success,
-                  detail: c.updatedAt == null
-                      ? null
-                      : (ko ? '진행 중인 사건 · 수정 ' : 'Active case · Updated ') +
-                            caseDate(context, c.updatedAt!),
-                ),
-              ),
-              const SizedBox(height: 8),
-              _CaseTabs(
-                items: [
-                  (ko ? '대화' : 'Conversation', false, '$path/conversation'),
-                  (ko ? '개요' : 'Overview', !showLawyer, '$path?tab=overview'),
-                  (
-                    AppLocalizations.of(context)!.documents,
-                    false,
-                    '$path/documents',
-                  ),
-                  if (showLawyer)
-                    (ko ? '변호사' : 'Lawyer', true, '$path?tab=lawyer'),
-                ],
-              ),
-              Expanded(
-                child: showLawyer
-                    ? CaseLoad<Json>(
-                        load: () async =>
-                            await repo.request(
-                                  'GET',
-                                  '/client/lawyer-requests?caseId=${Uri.encodeQueryComponent(id)}&limit=5',
-                                )
-                                as Json,
-                        render: (page) => _LawyerRequests(
-                          requests: (page['data'] as List)
-                              .whereType<Map>()
-                              .toList(),
-                          repo: repo,
-                          tenant: tenant,
-                          caseId: id,
-                          documents: docs,
-                        ),
-                      )
-                    : ListView(
-                        padding: const EdgeInsets.fromLTRB(22, 26, 22, 32),
-                        children: [
-                          if (attachments case final items?)
-                            StoryAttachmentStatus(
-                              attachments: items,
-                              korean: ko,
-                              onOpen: () => context.push('$path/evidence'),
-                            ),
-                          if (c.notes.isNotEmpty) ...[
-                            Eyebrow(AppLocalizations.of(context)!.yourNotes),
-                            const SizedBox(height: 10),
-                            ClientNote(c.notes),
-                            const SizedBox(height: 30),
-                          ],
-                          CaseLoad<CaseOverview>(
-                            load: () => repo.overview(id),
-                            render: (o) => _CaseChronology(
-                              overview: o,
-                              docs: docs,
-                              caseId: id,
-                              documentPath: '$path/documents',
+                            value: 'conversation',
+                            child: Text(
+                              ko ? '대화 계속하기' : 'Continue conversation',
                             ),
                           ),
-                          const SizedBox(height: 26),
-                          if (session != null &&
-                              !kIsWeb &&
-                              (defaultTargetPlatform ==
-                                      TargetPlatform.android ||
-                                  defaultTargetPlatform == TargetPlatform.iOS))
-                            CaseSummaryDownload(
-                              session: session!,
-                              caseId: id,
-                              korean: ko,
+                          PopupMenuItem(
+                            value: 'map',
+                            child: Text(ko ? '사건 관계도' : 'Case map'),
+                          ),
+                          PopupMenuItem(
+                            value: 'evidence',
+                            child: Text(ko ? '증거 추가' : 'Add proof'),
+                          ),
+                          if (tenant != 'PH')
+                            PopupMenuItem(
+                              value: 'lawyer',
+                              child: Text(
+                                ko ? '상담 요청' : 'Consultation request',
+                              ),
                             ),
-                          _CaseActions(
-                            addProof: () async {
-                              if (await showAddProofSheet(
-                                context,
-                                documents: docs,
-                                caseId: id,
-                                tenant: tenant,
-                              )) {
-                                repo.refresh();
-                              }
-                            },
-                            path: path,
-                            caseId: id,
+                          PopupMenuItem(
+                            key: const ValueKey('case-guide'),
+                            value: 'guide',
+                            child: Text(ko ? '안내' : 'Guide'),
+                          ),
+                          const PopupMenuDivider(),
+                          ...caseActionItems(
+                            context,
+                            tenant: tenant,
+                            archived: false,
+                            edit: true,
                           ),
                         ],
                       ),
-              ),
-            ],
-          );
-        },
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: FolderCover(
+                    c.title,
+                    contextLabel: [
+                      ...c.areas,
+                      if (place.isNotEmpty) place,
+                    ].join(' · '),
+                    status: c.updatedAt == null ? null : b.success,
+                    detail: c.updatedAt == null
+                        ? null
+                        : (ko ? '진행 중인 사건 · 수정 ' : 'Active case · Updated ') +
+                              caseDate(context, c.updatedAt!),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _CaseTabs(
+                  keys: [
+                    host?.keyFor('tab-chat'),
+                    host?.keyFor('tab-overview'),
+                    host?.keyFor('tab-docs'),
+                  ],
+                  items: [
+                    (ko ? '대화' : 'Conversation', false, '$path/conversation'),
+                    (ko ? '개요' : 'Overview', !showLawyer, '$path?tab=overview'),
+                    (
+                      AppLocalizations.of(context)!.documents,
+                      false,
+                      '$path/documents',
+                    ),
+                    if (showLawyer)
+                      (ko ? '변호사' : 'Lawyer', true, '$path?tab=lawyer'),
+                  ],
+                ),
+                Expanded(
+                  child: showLawyer
+                      ? CaseLoad<Json>(
+                          load: () async =>
+                              await repo.request(
+                                    'GET',
+                                    '/client/lawyer-requests?caseId=${Uri.encodeQueryComponent(id)}&limit=5',
+                                  )
+                                  as Json,
+                          render: (page) => _LawyerRequests(
+                            requests: (page['data'] as List)
+                                .whereType<Map>()
+                                .toList(),
+                            repo: repo,
+                            tenant: tenant,
+                            caseId: id,
+                            documents: docs,
+                          ),
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.fromLTRB(22, 26, 22, 32),
+                          children: [
+                            if (attachments case final items?)
+                              StoryAttachmentStatus(
+                                attachments: items,
+                                korean: ko,
+                                onOpen: () => context.push('$path/evidence'),
+                              ),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton.icon(
+                                key: const Key('overview-edit-details'),
+                                onPressed: () => editCaseDetails(
+                                  context,
+                                  repo: repo,
+                                  tenant: tenant,
+                                  item: c,
+                                ),
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                label: Text(ko ? '정보 수정' : 'Edit details'),
+                              ),
+                            ),
+                            // What the AI understood from the intake, where the AI is open.
+                            if (aiOpen) ...[
+                              IntakeOverview(
+                                repo: repo,
+                                caseId: id,
+                                tenant: tenant,
+                                onOpenChat: () => context.go(path),
+                                onOpenDocument: (doc, name) =>
+                                    _openOriginal(context, docs, id, doc, name),
+                                // The timeline the client keeps, with the intake's events to suggest.
+                                timeline: (generated) => CaseTimeline(
+                                  api: TimelineApi(repo.request),
+                                  caseId: id,
+                                  docs: docs,
+                                  generated: generated,
+                                ),
+                              ),
+                              const SizedBox(height: 26),
+                            ],
+                            if (c.notes.isNotEmpty) ...[
+                              Eyebrow(AppLocalizations.of(context)!.yourNotes),
+                              const SizedBox(height: 10),
+                              ClientNote(c.notes),
+                              const SizedBox(height: 30),
+                            ],
+                            if (!aiOpen)
+                              CaseLoad<CaseOverview>(
+                                load: () => repo.overview(id),
+                                render: (o) => _CaseChronology(
+                                  overview: o,
+                                  docs: docs,
+                                  caseId: id,
+                                  documentPath: '$path/documents',
+                                  // The timeline the client keeps: the AI's events are in it too.
+                                  timeline: CaseTimeline(
+                                    api: TimelineApi(repo.request),
+                                    caseId: id,
+                                    docs: docs,
+                                    // No AI intake here, so nothing to suggest.
+                                    generated: const [],
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 26),
+                            // A lawyer the client already has, invited by email or link.
+                            InviteOwnLawyerCard(
+                              request: repo.request,
+                              caseId: id,
+                              tenant: tenant,
+                            ),
+                            const SizedBox(height: 26),
+                            if (session != null &&
+                                !kIsWeb &&
+                                (defaultTargetPlatform ==
+                                        TargetPlatform.android ||
+                                    defaultTargetPlatform ==
+                                        TargetPlatform.iOS))
+                              CaseSummaryDownload(
+                                session: session!,
+                                caseId: id,
+                                korean: ko,
+                              ),
+                            _CaseActions(
+                              addProof: () async {
+                                if (await showAddProofSheet(
+                                  context,
+                                  documents: docs,
+                                  caseId: id,
+                                  tenant: tenant,
+                                )) {
+                                  repo.refresh();
+                                }
+                              },
+                              path: path,
+                              caseId: id,
+                            ),
+                            if (aiOpen) ...[
+                              const SizedBox(height: 22),
+                              overviewDisclaimer(context),
+                            ],
+                          ],
+                        ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     ),
   );
 }
 
+Future<void> _openOriginal(
+  BuildContext context,
+  DocumentsRepository docs,
+  String caseId,
+  String documentId,
+  String name,
+) async {
+  final strings = AppLocalizations.of(context)!;
+  try {
+    await showCaseOriginal(context, docs, caseId, documentId, name);
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(strings.openFailed)));
+    }
+  }
+}
+
 /// Text tabs with a brass underline under the current one.
 class _CaseTabs extends StatelessWidget {
-  const _CaseTabs({required this.items});
+  const _CaseTabs({required this.items, this.keys = const []});
   final List<(String, bool, String)> items;
+
+  /// Each tab's key, by position, for the guided tour to find it.
+  final List<Key?> keys;
   @override
   Widget build(BuildContext context) {
     final b = Brand.of(context);
@@ -956,8 +1166,9 @@ class _CaseTabs extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            for (final item in items)
+            for (final (i, item) in items.indexed)
               Padding(
+                key: i < keys.length ? keys[i] : null,
                 padding: const EdgeInsetsDirectional.only(end: 22),
                 child: Semantics(
                   selected: item.$2,
@@ -1156,7 +1367,11 @@ class _CaseChronology extends StatelessWidget {
     required this.docs,
     required this.caseId,
     required this.documentPath,
+    this.timeline,
   });
+
+  /// Shown in place of the overview's read-only timeline.
+  final Widget? timeline;
   final CaseOverview overview;
   final DocumentsRepository docs;
   final String caseId, documentPath;
@@ -1215,95 +1430,101 @@ class _CaseChronology extends StatelessWidget {
           ),
           const SizedBox(height: 30),
         ],
-        Eyebrow(strings.eventTimeline),
-        const SizedBox(height: 16),
-        if (events.isEmpty)
-          Text(strings.emptyTimeline, style: TextStyle(color: b.muted)),
-        for (final (i, event) in events.indexed)
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: 22,
-                  child: Stack(
-                    alignment: Alignment.topCenter,
-                    children: [
-                      if (events.length > 1)
-                        Positioned(
-                          top: i == 0 ? 10 : 0,
-                          bottom: i == events.length - 1 ? null : 0,
-                          height: i == events.length - 1 ? 10 : null,
-                          child: Container(width: 1, color: b.accent),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 5),
-                        child: Container(
-                          width: 11,
-                          height: 11,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: i == events.length - 1 ? b.accent : b.canvas,
-                            border: Border.all(color: b.accent, width: 2),
-                            boxShadow: [
-                              BoxShadow(color: b.canvas, spreadRadius: 4),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 22),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+        if (this.timeline case final editable?)
+          editable
+        else ...[
+          Eyebrow(strings.eventTimeline),
+          const SizedBox(height: 16),
+          if (events.isEmpty)
+            Text(strings.emptyTimeline, style: TextStyle(color: b.muted)),
+          for (final (i, event) in events.indexed)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 22,
+                    child: Stack(
+                      alignment: Alignment.topCenter,
                       children: [
-                        if (event.date != null)
-                          SizedBox(
-                            width: 70,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  DateFormat.d(locale).format(event.date!),
-                                  style: display(
-                                    30,
-                                  ).copyWith(color: b.text, height: 1),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  DateFormat.yMMM(locale).format(event.date!),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: b.faint,
-                                  ),
-                                ),
+                        if (events.length > 1)
+                          Positioned(
+                            top: i == 0 ? 10 : 0,
+                            bottom: i == events.length - 1 ? null : 0,
+                            height: i == events.length - 1 ? 10 : null,
+                            child: Container(width: 1, color: b.accent),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: Container(
+                            width: 11,
+                            height: 11,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: i == events.length - 1
+                                  ? b.accent
+                                  : b.canvas,
+                              border: Border.all(color: b.accent, width: 2),
+                              boxShadow: [
+                                BoxShadow(color: b.canvas, spreadRadius: 4),
                               ],
                             ),
-                          ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                event.label,
-                                style: display(18).copyWith(color: b.text),
-                              ),
-                              if (event.documentId != null)
-                                source(context, event),
-                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 22),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (event.date != null)
+                            SizedBox(
+                              width: 70,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    DateFormat.d(locale).format(event.date!),
+                                    style: display(
+                                      30,
+                                    ).copyWith(color: b.text, height: 1),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    DateFormat.yMMM(locale).format(event.date!),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: b.faint,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  event.label,
+                                  style: display(18).copyWith(color: b.text),
+                                ),
+                                if (event.documentId != null)
+                                  source(context, event),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
+        ],
       ],
     );
     if (sources.isEmpty) return timeline;

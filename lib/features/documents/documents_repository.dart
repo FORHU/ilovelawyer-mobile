@@ -15,14 +15,49 @@ class EvidenceFile {
     : id = json['id'] as String,
       name = json['name'] as String,
       folder = json['category'] as String?,
+      folderId = json['folderId'] as String?,
+      folderName = json['folderName'] as String?,
       note = json['note'] as String?,
       status = json['status'] as String? ?? '',
+      failureReason = json['failureReason'] as String?,
+      size = (json['size'] as num?)?.toInt(),
       added = DateTime.tryParse(
         (json['uploadedAt'] ?? json['createdAt']) as String? ?? '',
       );
   final DateTime? added;
   final String id, name, status;
-  final String? folder, note;
+
+  /// [folder] is the old flat category; [folderId] the nested folder it's in (null = top level).
+  final String? folder, folderId, folderName, note, failureReason;
+  final int? size;
+}
+
+/// A folder of the case's documents (the API's Folder, shared with the lawyer app): nested, and
+/// archived with everything in it. [origin] "AI" marks one the AI files a category into.
+class CaseFolder {
+  CaseFolder.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      name = json['name'] as String? ?? '',
+      origin = json['origin'] as String? ?? 'USER',
+      parentId = json['parentId'] as String?,
+      status = json['status'] as String? ?? 'ACTIVE',
+      documentCount = (json['documentCount'] as num?)?.toInt() ?? 0,
+      totalBytes = (json['totalBytes'] as num?)?.toInt() ?? 0;
+  final String id, name, origin, status;
+  final String? parentId;
+
+  /// Documents in it and in every folder under it.
+  final int documentCount, totalBytes;
+}
+
+/// One step of a folder's breadcrumb.
+typedef FolderCrumb = ({String id, String name, String? parentId});
+
+/// "900 B", "48 KB", "2.5 MB".
+String formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
 class CaseLibrary {
@@ -61,9 +96,14 @@ class UploadControl {
 }
 
 class PendingEvidence {
-  PendingEvidence(this.file, this.folder);
+  PendingEvidence(this.file, this.folder, {this.folderId});
   final XFile file;
   final String? folder;
+
+  /// The nested folder it goes into once it's on the case (null = the top level).
+  final String? folderId;
+  bool _placed = false;
+  Object? _created;
   String? _uploadedKey;
   int? _length;
   String get contentType =>
@@ -244,7 +284,9 @@ class DocumentsRepository {
     );
   }
 
-  Future<void> upload(
+  /// Uploads [item] and adds it to the case. Returns the case document it became (its id and
+  /// reading status), or null for an evidence draft, which isn't a case document yet.
+  Future<Map<String, dynamic>?> upload(
     String caseId,
     PendingEvidence item,
     UploadControl control, {
@@ -257,7 +299,7 @@ class DocumentsRepository {
     final path = stageDraft
         ? '${_case(caseId)}/evidence/drafts'
         : '${_case(caseId)}/documents';
-    await _upload(
+    final document = await _upload(
       path,
       item,
       control,
@@ -267,6 +309,13 @@ class DocumentsRepository {
       suggestionId: suggestionId,
       confirmPath: path,
     );
+    // A single upload can't name a folder, so it's moved into the open one once it's on the case.
+    final id = document?['id'];
+    if (item.folderId != null && !item._placed && id is String) {
+      await moveToFolder(caseId, [id], item.folderId);
+      item._placed = true;
+    }
+    return document;
   }
 
   Future<Map<String, dynamic>> uploadConversationFile(
@@ -287,7 +336,8 @@ class DocumentsRepository {
         as Map<String, dynamic>;
   }
 
-  Future<dynamic> _upload(
+  /// Returns the document the confirmation created, or null for an evidence draft.
+  Future<Map<String, dynamic>?> _upload(
     String path,
     PendingEvidence item,
     UploadControl control, {
@@ -358,10 +408,10 @@ class DocumentsRepository {
         'POST',
         '$path/${Uri.encodeComponent(item._uploadedKey!)}/uploaded',
       );
-      return;
+      return null;
     }
     // A lost confirmation response must not create a second grant for the same file.
-    return request(
+    final created = item._created ??= await request(
       'POST',
       confirmPath,
       body: {
@@ -372,5 +422,109 @@ class DocumentsRepository {
         if (item.folder != null) 'category': item.folder,
       },
     );
+    return created is Map ? created.cast<String, dynamic>() : null;
   }
+
+  String _folders(String caseId) => '${_case(caseId)}/folders';
+  String _folder(String caseId, String id) =>
+      '${_folders(caseId)}/${Uri.encodeComponent(id)}';
+  List<CaseFolder> _folderList(Object? json) => [
+    for (final f in (json as List? ?? const []).whereType<Map>())
+      CaseFolder.fromJson(f.cast<String, dynamic>()),
+  ];
+
+  /// One level of folders (null = the top level), each with its subtree's file count and size.
+  Future<List<CaseFolder>> folders(
+    String caseId,
+    String? parentId,
+  ) async => _folderList(
+    await request(
+      'GET',
+      '${_folders(caseId)}?parentId=${Uri.encodeQueryComponent(parentId ?? 'root')}',
+    ),
+  );
+
+  /// Archived folders whose parent isn't archived.
+  Future<List<CaseFolder>> archivedFolders(String caseId) async =>
+      _folderList(await request('GET', '${_folders(caseId)}/archived'));
+
+  /// The folder and its ancestors, top level first.
+  Future<List<FolderCrumb>> folderPath(String caseId, String folderId) async {
+    final rows = await request('GET', '${_folder(caseId, folderId)}/path');
+    return [
+      for (final r in (rows as List? ?? const []).whereType<Map>())
+        (
+          id: r['id'] as String,
+          name: r['name'] as String? ?? '',
+          parentId: r['parentId'] as String?,
+        ),
+    ];
+  }
+
+  Future<CaseFolder> createFolderIn(
+    String caseId,
+    String name,
+    String? parentId,
+  ) async => CaseFolder.fromJson(
+    (await request(
+              'POST',
+              _folders(caseId),
+              body: {'name': name.trim(), 'parentId': parentId},
+            )
+            as Map)
+        .cast<String, dynamic>(),
+  );
+
+  Future<void> renameFolder(String caseId, String folderId, String name) =>
+      request('PATCH', _folder(caseId, folderId), body: {'name': name.trim()});
+
+  /// Moves a folder under another (null = the top level). The API refuses one of its own subfolders.
+  Future<void> moveFolder(String caseId, String folderId, String? parentId) =>
+      request('PATCH', _folder(caseId, folderId), body: {'parentId': parentId});
+
+  /// Archives the folder, its subfolders and the files in them.
+  Future<void> archiveFolder(String caseId, String folderId) =>
+      request('POST', '${_folder(caseId, folderId)}/archive', body: {});
+
+  Future<void> unarchiveFolder(String caseId, String folderId) =>
+      request('POST', '${_folder(caseId, folderId)}/unarchive', body: {});
+
+  /// Only an archived folder can be deleted, with everything in it, for good.
+  Future<void> deleteFolder(String caseId, String folderId) =>
+      request('DELETE', _folder(caseId, folderId));
+
+  /// Moves documents into a folder (null = the top level), 50 a request.
+  Future<void> moveToFolder(
+    String caseId,
+    List<String> ids,
+    String? folderId,
+  ) async {
+    for (var i = 0; i < ids.length; i += 50) {
+      final result = await request(
+        'POST',
+        '${_case(caseId)}/documents/move',
+        body: {
+          'ids': ids.sublist(i, i + 50 > ids.length ? ids.length : i + 50),
+          'folderId': folderId,
+        },
+      );
+      final failed = result is Map ? result['failed'] : null;
+      if (failed is List && failed.isNotEmpty) {
+        throw StateError('${(failed.first as Map)['error']}');
+      }
+    }
+  }
+
+  /// Removes the document from the case for good.
+  Future<void> deleteDocument(String caseId, String documentId) => request(
+    'DELETE',
+    '${_case(caseId)}/documents/${Uri.encodeComponent(documentId)}',
+  );
+
+  /// Reads a FAILED document again (409 NOT_FAILED for anything else).
+  Future<void> retryDocument(String caseId, String documentId) => request(
+    'POST',
+    '${_case(caseId)}/documents/${Uri.encodeComponent(documentId)}/retry',
+    body: {},
+  );
 }

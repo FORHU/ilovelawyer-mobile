@@ -2,10 +2,11 @@ import '../../design_system/theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import 'package:uuid/uuid.dart';
 import '../cases/voice_consent.dart';
+import '../session/google_auth.dart';
 import '../session/session_controller.dart';
+import '../support/account_actions.dart';
 import 'native_policy.dart';
 import 'native_preferences.dart';
 export 'native_policy.dart';
@@ -26,7 +27,7 @@ class NativeSettingsPage extends StatefulWidget {
 
 class _SettingsState extends State<NativeSettingsPage> {
   final message = TextEditingController();
-  Map? user, receipt, thread;
+  Map? user, receipt;
   bool busy = false, loading = false;
   String? error, previous, requestId;
   bool get ko =>
@@ -51,7 +52,6 @@ class _SettingsState extends State<NativeSettingsPage> {
     if (old.section != widget.section || old.tenant != widget.tenant) {
       message.clear();
       receipt = null;
-      thread = null;
       error = null;
       user = null;
       load();
@@ -60,19 +60,11 @@ class _SettingsState extends State<NativeSettingsPage> {
 
   Future<void> load() async {
     final section = widget.section;
-    if (!['connected-accounts', 'profile', 'account'].contains(section)) return;
+    if (!['connected-accounts', 'profile'].contains(section)) return;
     setState(() => loading = true);
     try {
-      if (section == 'account') {
-        final data = await widget.session.request(
-          'GET',
-          '/client/support/ticket',
-        );
-        if (mounted && widget.section == section) thread = data as Map?;
-      } else {
-        final data = await widget.session.request('GET', '/users/me');
-        if (mounted && widget.section == section) user = data as Map;
-      }
+      final data = await widget.session.request('GET', '/users/me');
+      if (mounted && widget.section == section) user = data as Map;
       if (mounted && widget.section == section) error = null;
     } catch (_) {
       if (mounted && widget.section == section) {
@@ -142,113 +134,6 @@ class _SettingsState extends State<NativeSettingsPage> {
     }
   }
 
-  Future<void> support() async {
-    final text = message.text.trim();
-    if (text.isEmpty) return;
-    final reply = await widget.session.request(
-      'POST',
-      '/client/support/ticket/messages',
-      body: {
-        'body': text,
-        'context': {'page': '/settings'},
-      },
-    );
-    if (mounted) {
-      thread = reply as Map;
-      message.clear();
-    }
-  }
-
-  Future<void> closure() async {
-    final check = await widget.session.request(
-      'GET',
-      '/client/support/actions/deletion-check',
-    );
-    if (!mounted) return;
-    final blocked = check['blocking'] as List;
-    if (blocked.isNotEmpty) {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Review open lawyer requests first'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final item in blocked)
-                  ListTile(
-                    title: Text(item['caseTitle']),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      context.push(
-                        '/cases/${Uri.encodeComponent(item['caseId'])}?tab=lawyer',
-                      );
-                    },
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Back'),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-    String password = '';
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Close your account?'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Your account is scheduled for deletion after 30 days. Signing in before then cancels the request. Financial records may be retained separately.',
-            ),
-            if (check['hasPassword'] == true)
-              TextField(
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Current password',
-                ),
-                onChanged: (s) => password = s,
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep account'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Schedule deletion'),
-          ),
-        ],
-      ),
-    );
-    if (accepted != true || !mounted) return;
-    if (check['hasPassword'] == true && password.isEmpty) {
-      error = 'Your current password is required.';
-      return;
-    }
-    await widget.session.request(
-      'DELETE',
-      '/users/me',
-      body: {if (password.isNotEmpty) 'password': password},
-    );
-    await widget.session.signOut();
-  }
-
-  static Future<void>? googleReady;
-  static const googleId = String.fromEnvironment(
-    'MOBILE_GOOGLE_SERVER_CLIENT_ID',
-  );
-  static const iosId = String.fromEnvironment('MOBILE_GOOGLE_IOS_CLIENT_ID');
   Future<void> gmail() async {
     if (user?['gmailConnected'] == true) {
       if (!await confirm(
@@ -261,10 +146,10 @@ class _SettingsState extends State<NativeSettingsPage> {
       if (mounted) user = data as Map;
       return;
     }
-    if (googleId.isEmpty ||
+    if (NativeGoogle.serverClientId.isEmpty ||
         (!kIsWeb &&
             defaultTargetPlatform == TargetPlatform.iOS &&
-            iosId.isEmpty)) {
+            NativeGoogle.iosClientId.isEmpty)) {
       error =
           'Google account linking requires a configured mobile OAuth client for this build.';
       return;
@@ -289,16 +174,7 @@ class _SettingsState extends State<NativeSettingsPage> {
         body: {'granted': true, 'source': 'gmail'},
       );
     }
-    final google = GoogleSignIn.instance;
-    try {
-      await (googleReady ??= google.initialize(
-        serverClientId: googleId,
-        clientId: iosId.isEmpty ? null : iosId,
-      ));
-    } catch (_) {
-      googleReady = null;
-      rethrow;
-    }
+    final google = await NativeGoogle.ready();
     if (!google.supportsAuthenticate()) {
       error =
           'Google account selection is available in the Android and iOS app.';
@@ -460,28 +336,68 @@ class _SettingsState extends State<NativeSettingsPage> {
           ]);
         }
       case 'account':
-        widgets.add(button(tr('Sign out', '로그아웃'), widget.session.signOut));
-        if (widget.tenant == 'PH') {
-          widgets.add(button('Close account…', closure));
-        }
+        void page(Widget child) => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => child));
+        Widget item(
+          String key,
+          IconData icon,
+          String title,
+          String subtitle,
+          VoidCallback onTap, {
+          bool danger = false,
+        }) => ListTile(
+          key: ValueKey(key),
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(icon, color: danger ? Brand.of(context).danger : null),
+          title: Text(title),
+          subtitle: Text(subtitle),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: busy ? null : onTap,
+        );
         widgets.addAll([
-          const SizedBox(height: 16),
-          Text(
-            tr('Contact support', '고객 지원'),
-            style: Theme.of(context).textTheme.titleLarge,
+          item(
+            'settings-help',
+            Icons.support_agent,
+            tr('Help and support', '도움말 및 고객지원'),
+            tr('Find answers, or talk to the team.', '답을 찾거나 담당 팀과 이야기하세요.'),
+            () => context.push('/support?from=/settings'),
           ),
-          for (final m in thread?['messages'] ?? [])
-            ListTile(title: Text(m['body']), subtitle: Text(m['author'])),
-          TextField(
-            controller: message,
-            enabled: !busy,
-            maxLines: 3,
-            maxLength: 2000,
-            decoration: InputDecoration(
-              labelText: tr('Message to support', '문의 내용'),
+          item(
+            'settings-export',
+            Icons.download,
+            tr('Download my data', '내 데이터 내려받기'),
+            tr(
+              'A ZIP file with your account, your cases and the files you uploaded.',
+              '계정, 사건, 올린 파일이 담긴 ZIP 파일입니다.',
             ),
+            () => page(ExportDataPage(session: widget.session, ko: ko)),
           ),
-          button(tr('Send message', '보내기'), support),
+          if (widget.tenant == 'UK')
+            item(
+              'settings-close-account',
+              Icons.person_off_outlined,
+              tr('Close account', '계정 해지'),
+              tr(
+                'Self-service account closure is currently unavailable. Contact support for help with your account.',
+                '현재 직접 계정을 해지할 수 없습니다. 계정 관련 도움은 고객지원에 문의해 주세요.',
+              ),
+              () => context.push('/support?from=/settings'),
+            )
+          else
+            item(
+              'settings-close-account',
+              Icons.person_off_outlined,
+              tr('Close account', '계정 해지'),
+              tr(
+                'Schedule your account for deletion after 30 days.',
+                '30일 후 계정이 삭제되도록 예약합니다.',
+              ),
+              () => page(CloseAccountPage(session: widget.session, ko: ko)),
+              danger: true,
+            ),
+          const SizedBox(height: 16),
+          button(tr('Sign out', '로그아웃'), widget.session.signOut),
         ]);
     }
     return Scaffold(

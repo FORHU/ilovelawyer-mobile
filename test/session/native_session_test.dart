@@ -257,4 +257,118 @@ void main() {
       expect(c.signedIn, false);
     },
   );
+
+  for (final market in ['KR', 'UK', 'PH']) {
+    test(
+      'Google sign-in on $market sends the ID token and keeps the session',
+      () async {
+        final bodies = <Map<String, dynamic>>[];
+        final c = create((r) async {
+          expect(r.url.path, '/api/auth/native/google');
+          expect(r.headers['X-Client-Tenant'], market);
+          bodies.add(jsonDecode(r.body) as Map<String, dynamic>);
+          return ok({...tokens(market, remember: false), 'isNewAccount': true});
+        });
+        final created = await c.signInWithGoogle(
+          tenant: market,
+          idToken: 'google-id-token',
+          remember: false,
+          acceptedTerms: true,
+          confirmedAdult: market == 'KR',
+        );
+        expect(created, true);
+        expect(bodies.single, {
+          'idToken': 'google-id-token',
+          'remember': false,
+          'acceptedTerms': true,
+          if (market == 'KR') 'confirmedAdult': true,
+        });
+        expect(c.signedIn, true);
+        expect(c.tenantCode, market);
+        expect(vault.saved, isNull);
+      },
+    );
+  }
+
+  test(
+    'Google link-required carries the account email; linking signs in',
+    () async {
+      final c = create((r) async {
+        switch (r.url.path) {
+          case '/api/auth/native/google':
+            return http.Response(
+              jsonEncode({
+                'message': 'Email already registered',
+                'code': 'GOOGLE_LINK_REQUIRED',
+                'email': 'client@example.invalid',
+              }),
+              409,
+            );
+          case '/api/auth/native/google/link':
+            expect(jsonDecode(r.body), {
+              'idToken': 'google-id-token',
+              'password': 'test-only',
+              'remember': true,
+            });
+            return ok(tokens('PH'));
+        }
+        fail(r.url.path);
+      });
+      try {
+        await c.signInWithGoogle(
+          tenant: 'PH',
+          idToken: 'google-id-token',
+          remember: true,
+        );
+        fail('expected GOOGLE_LINK_REQUIRED');
+      } on ApiException catch (e) {
+        expect(e.code, 'GOOGLE_LINK_REQUIRED');
+        expect(e.details?['email'], 'client@example.invalid');
+      }
+      expect(c.signedIn, false);
+      await c.linkGoogle(
+        tenant: 'PH',
+        idToken: 'google-id-token',
+        password: 'test-only',
+        remember: true,
+      );
+      expect(c.signedIn, true);
+      expect(vault.saved?.tenant, 'PH');
+    },
+  );
+
+  test(
+    'Google sign-in sends acceptedTerms only once the Terms were agreed',
+    () async {
+      final bodies = <Map<String, dynamic>>[];
+      final c = create((r) async {
+        bodies.add(jsonDecode(r.body) as Map<String, dynamic>);
+        return http.Response(
+          jsonEncode({'message': 'Terms', 'code': 'TERMS_ACCEPTANCE_REQUIRED'}),
+          428,
+        );
+      });
+      await expectLater(
+        c.signInWithGoogle(tenant: 'UK', idToken: 't', remember: true),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.code,
+            'code',
+            'TERMS_ACCEPTANCE_REQUIRED',
+          ),
+        ),
+      );
+      expect(bodies.single.containsKey('acceptedTerms'), false);
+      expect(c.signedIn, false);
+    },
+  );
+
+  test('Google sign-in refuses a session for another market', () async {
+    final c = create((r) async => ok(tokens('UK')));
+    await expectLater(
+      c.signInWithGoogle(tenant: 'KR', idToken: 't', remember: true),
+      throwsA(isA<ApiException>()),
+    );
+    expect(c.signedIn, false);
+  });
 }

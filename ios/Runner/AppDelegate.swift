@@ -16,6 +16,38 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // A web page in the browser, such as the source an AI reply cites. Web addresses only.
+    let browser = FlutterMethodChannel(name: "ilovelawyer/browser",
+                                       binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    browser.setMethodCallHandler { call, result in
+      guard call.method == "open" else { result(FlutterMethodNotImplemented); return }
+      guard let text = (call.arguments as? [String: Any])?["url"] as? String,
+            let url = URL(string: text), url.scheme == "https" || url.scheme == "http"
+      else { result(false); return }
+      UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
+    }
+    // The system share sheet for a line of text, such as a lawyer invite link.
+    let share = FlutterMethodChannel(name: "ilovelawyer/share",
+                                     binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    share.setMethodCallHandler { call, result in
+      guard call.method == "text" else { result(FlutterMethodNotImplemented); return }
+      guard let text = (call.arguments as? [String: Any])?["text"] as? String, !text.isEmpty,
+            let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }),
+            var presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController
+      else { result(FlutterError(code: "share_unavailable", message: "Sharing is unavailable.", details: nil)); return }
+      while let presented = presenter.presentedViewController { presenter = presented }
+      let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+      if let popover = sheet.popoverPresentationController {
+        // iPad shows the sheet as a popover, which needs somewhere to point.
+        popover.sourceView = presenter.view
+        popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.maxY,
+                                    width: 0, height: 0)
+        popover.permittedArrowDirections = []
+      }
+      presenter.present(sheet, animated: true)
+      result(true)
+    }
     let channel = FlutterMethodChannel(name: "ilovelawyer/evidence_export",
                                        binaryMessenger: engineBridge.applicationRegistrar.messenger())
     channel.setMethodCallHandler { [weak self] call, result in

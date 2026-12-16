@@ -5,10 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
-  const ApiException(this.statusCode, this.message, {this.code});
+  const ApiException(this.statusCode, this.message, {this.code, this.details});
   final int statusCode;
   final String message;
   final String? code;
+
+  /// The service's error body, for the steps that need more than the code, such as the
+  /// account email a GOOGLE_LINK_REQUIRED 409 names.
+  final Map<String, dynamic>? details;
   @override
   String toString() => message;
 }
@@ -17,6 +21,31 @@ class ApiException implements Exception {
 class DictationUpload {
   const DictationUpload(this.wav);
   final Uint8List wav;
+}
+
+/// A file the service answered with (a data export's ZIP), and the name it suggests.
+class BinaryDownload {
+  const BinaryDownload(this.bytes, this.filename);
+  final Uint8List bytes;
+  final String? filename;
+}
+
+/// The name in a Content-Disposition header, without any folder.
+String? dispositionFilename(String? header) {
+  if (header == null) return null;
+  final star = RegExp(
+    r"filename\*=(?:UTF-8'')?([^;]+)",
+    caseSensitive: false,
+  ).firstMatch(header);
+  final plain = RegExp(
+    r'filename="?([^";]+)"?',
+    caseSensitive: false,
+  ).firstMatch(header);
+  var name = star != null
+      ? Uri.decodeComponent(star.group(1)!.trim().replaceAll('"', ''))
+      : plain?.group(1)?.trim();
+  name = name?.split(RegExp(r'[/\\]')).last;
+  return name == null || name.isEmpty ? null : name;
 }
 
 class ApiClient {
@@ -129,6 +158,7 @@ class ApiClient {
     String? accessToken,
     Object? body,
     String? idempotencyKey,
+    bool binary = false,
   }) async {
     final uri = _uri(path, tenant);
     final http.BaseRequest request;
@@ -152,7 +182,7 @@ class ApiClient {
     }
     request.followRedirects = false;
     request.headers.addAll({
-      'Accept': 'application/json',
+      'Accept': binary ? '*/*' : 'application/json',
       ..._headers(tenant, accessToken),
       'Idempotency-Key': ?idempotencyKey,
     });
@@ -166,6 +196,12 @@ class ApiClient {
       throw const ApiException(
         0,
         'The service could not be reached. Check your connection and try again.',
+      );
+    }
+    if (binary && response.statusCode >= 200 && response.statusCode < 300) {
+      return BinaryDownload(
+        response.bodyBytes,
+        dispositionFilename(response.headers['content-disposition']),
       );
     }
     dynamic data;
@@ -182,24 +218,14 @@ class ApiClient {
       }
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final serviceCode = data is Map && data['code'] is String
+      final code = data is Map && data['code'] is String
           ? data['code'] as String
           : null;
-      final code =
-          serviceCode ??
-          (path == '/auth/native/login' &&
-                  response.statusCode == 403 &&
-                  data is Map &&
-                  data['message'] == 'Email not verified'
-              ? 'EMAIL_NOT_VERIFIED'
-              : null);
       final message = switch (response.statusCode) {
         400 || 422 => 'Check the information and try again.',
         401 => 'Sign-in details are incorrect or the session has expired.',
         403 =>
-          path == '/auth/native/login' &&
-                  data is Map &&
-                  data['message'] == 'Email not verified'
+          code == 'EMAIL_NOT_VERIFIED'
               ? 'Verify your email to sign in.'
               : 'This account does not have access to this action.',
         428 => 'Update your password to sign in.',
@@ -212,7 +238,12 @@ class ApiClient {
         429 => 'Too many attempts. Try again later.',
         _ => 'The service could not complete the request. Please try again.',
       };
-      throw ApiException(response.statusCode, message, code: code);
+      throw ApiException(
+        response.statusCode,
+        message,
+        code: code,
+        details: data is Map ? Map<String, dynamic>.from(data) : null,
+      );
     }
     return data;
   }

@@ -1,8 +1,10 @@
 import '../../design_system/theme.dart';
 import '../../l10n/app_localizations.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../design_system/auth_frame.dart';
 import 'package:go_router/go_router.dart';
+import 'google_auth.dart';
 import 'session_controller.dart';
 
 class SessionSignInPage extends StatefulWidget {
@@ -11,10 +13,19 @@ class SessionSignInPage extends StatefulWidget {
     required this.session,
     this.initialTenant,
     this.onAccount,
+    this.onTerms,
+    this.googleIdToken,
   });
   final SessionController session;
   final String? initialTenant;
   final Future<void> Function(String tenant, Uri target)? onAccount;
+
+  /// Shows the market's Terms to be read to the end; true when the client agreed there. Asked
+  /// when Google would create a new account (TERMS_ACCEPTANCE_REQUIRED).
+  final Future<bool> Function(String tenant)? onTerms;
+
+  /// Where the Google ID token comes from; the native Google SDK unless a test supplies one.
+  final GoogleIdTokenSource? googleIdToken;
   @override
   State<SessionSignInPage> createState() => _SessionSignInPageState();
 }
@@ -54,10 +65,12 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
       );
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.code == 'EMAIL_NOT_VERIFIED' || e.statusCode == 428) {
-        await openAccount(
-          e.statusCode == 428 ? '/update-required-password' : '/verify-email',
-        );
+      if (e.statusCode == 428) {
+        await openAccount('/update-required-password');
+      } else if (e.code == 'EMAIL_NOT_VERIFIED') {
+        // Right password, unverified email: the code step sends a new code, and verifying it
+        // finishes this sign-in, keeping the session only if "Keep me signed in" was ticked.
+        await openAccount('/verify-email', extra: {'remember': '$remember'});
       } else {
         setState(() => error = e.message);
       }
@@ -70,17 +83,54 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
     }
   }
 
-  Future<void> openAccount(String path) async {
+  Future<void> google(bool ko) async {
+    if (busy) return;
     final market = tenant;
     if (market == null) {
       setState(() => error = AppLocalizations.of(context)!.chooseMarket);
       return;
     }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final failure = await continueWithGoogle(
+        context,
+        session: widget.session,
+        tenant: market,
+        remember: remember,
+        ko: ko,
+        reviewTerms: widget.onTerms == null
+            ? null
+            : () => widget.onTerms!(market),
+        idToken: widget.googleIdToken,
+        onPasswordUpdate: (address) =>
+            openAccount('/update-required-password', email: address),
+      );
+      if (mounted && failure != null) setState(() => error = failure);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> openAccount(
+    String path, {
+    String? email,
+    Map<String, String> extra = const {},
+  }) async {
+    final market = tenant;
+    if (market == null) {
+      setState(() => error = AppLocalizations.of(context)!.chooseMarket);
+      return;
+    }
+    final address = email ?? this.email.text.trim();
     final uri = Uri(
       path: path,
       queryParameters: {
         'market': market,
-        if (email.text.trim().isNotEmpty) 'email': email.text.trim(),
+        if (address.isNotEmpty) 'email': address,
+        ...extra,
       },
     );
     if (widget.onAccount != null) {
@@ -322,6 +372,28 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
                   const SizedBox(width: 10),
                   const Icon(Icons.arrow_forward, size: 18),
                 ],
+              ),
+            ),
+            if (!kIsWeb)
+              GoogleAuthSection(
+                ko: ko,
+                onPressed: busy ? null : () => google(ko),
+                onTerms: busy ? null : () => openAccount('/terms'),
+              ),
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton.icon(
+                key: const ValueKey('signin-help'),
+                onPressed: busy
+                    ? null
+                    : () => context.push(
+                        Uri(
+                          path: '/contact',
+                          queryParameters: {'market': ?tenant},
+                        ).toString(),
+                      ),
+                icon: const Icon(Icons.help_outline, size: 18),
+                label: Text(tr('Need help?', '도움이 필요하신가요?')),
               ),
             ),
           ],

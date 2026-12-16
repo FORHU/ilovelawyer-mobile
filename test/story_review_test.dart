@@ -7,294 +7,346 @@ import 'package:ilovelawyer_mobile/features/cases/create_case.dart';
 import 'package:ilovelawyer_mobile/features/cases/story_review.dart';
 import 'package:ilovelawyer_mobile/features/landing/intake_draft.dart';
 
+Future<void> pumpFor(WidgetTester tester, Duration total) async {
+  const step = Duration(milliseconds: 100);
+  for (var waited = Duration.zero; waited < total; waited += step) {
+    await tester.pump(step);
+  }
+}
+
 void main() {
   for (final market in ['UK', 'PH']) {
+    testWidgets(
+      '$market existing draft requires consent and creates once using the story route',
+      (tester) async {
+        final text = market == 'PH'
+            ? 'Ako ang tenant sa Cebu City. Wala pang reklamo. Gusto kong maghanda.'
+            : 'The deposit was never returned.';
+        var allow = false;
+        final pending = Completer<void>();
+        final created = <String>[];
+        final sent = <String>[];
+        final attachments = <String>[];
+        final requests = <Object?>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CreateCase(
+              tenant: market,
+              initialDraft: IntakeDraft(story: text),
+              openClient: (_) async => true,
+              confirmConsent: (_) async => allow,
+              onCreated: (_, _) => fail('form callback'),
+              pickFiles: () async => [XFile('sample.txt')],
+              onStoryCreated: (id, files, story) {
+                created.add(id);
+                sent.add(story);
+                attachments.addAll(files.map((file) => file.name));
+              },
+              repo: CaseRepository((method, path, {body}) async {
+                expect(path, '/client/cases/story');
+                expect(method, 'POST');
+                requests.add(body);
+                await pending.future;
+                return {
+                  'case': {'id': 'saved'},
+                };
+              }),
+            ),
+          ),
+        );
+        expect(find.text('Tell us about your situation.'), findsOneWidget);
+        final picker = find.text('Attach files (optional)');
+        await tester.ensureVisible(picker);
+        await tester.tap(picker);
+        await tester.pumpAndSettle();
+        expect(find.text('sample.txt'), findsOneWidget);
+        final send = find.byKey(const Key('story-send'));
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(requests, isEmpty);
+        expect(created, isEmpty);
+        expect(
+          find.text(
+            'We can’t read your story until you agree to how sensitive information is handled. You can fill in the form instead.',
+          ),
+          findsOneWidget,
+        );
+        allow = true;
+        await tester.tap(send);
+        await tester.pump();
+        expect(find.text('Saving your story…'), findsOneWidget);
+        expect(tester.widget<FilledButton>(send).onPressed, isNull);
+        expect(created, isEmpty);
+        pending.complete();
+        await tester.pumpAndSettle();
+        expect(requests, [
+          {'text': text},
+        ]);
+        expect(created, ['saved']);
+        expect(sent, [text]);
+        expect(attachments, ['sample.txt']);
+      },
+    );
+  }
+
   testWidgets(
-    '$market existing draft requires consent and creates once using the story route',
+    'a new story starts on the choice of talking or typing, and keeps a draft',
     (tester) async {
-      final text = market == 'PH'
-          ? 'Ako ang tenant sa Cebu City. Wala pang reklamo. Gusto kong maghanda.'
-          : 'The deposit was never returned.';
-      var allow = false;
-      final pending = Completer<void>();
-      final created = <String>[];
-      final attachments = <String>[];
-      final requests = <Object?>[];
+      tester.view.physicalSize = const Size(430, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final drafts = <String>[];
       await tester.pumpWidget(
         MaterialApp(
           home: CreateCase(
-            tenant: market,
-            initialDraft: IntakeDraft(story: text),
+            tenant: 'PH',
+            initialDraft: const IntakeDraft(),
             openClient: (_) async => true,
-            confirmConsent: (_) async => allow,
-            onCreated: (_, _) => fail('form callback'),
-            pickFiles: () async => [XFile('sample.txt')],
-            onStoryCreated: (id, files) {
-              created.add(id);
-              attachments.addAll(files.map((file) => file.name));
-            },
-            repo: CaseRepository((method, path, {body}) async {
-              expect(path, '/client/cases/story');
-              expect(method, 'POST');
-              requests.add(body);
-              await pending.future;
-              return {
-                'case': {'id': 'saved'},
-              };
-            }),
+            onCreated: (_, _) {},
+            onStoryChanged: drafts.add,
+            repo: CaseRepository((_, _, {body}) async => {}),
           ),
         ),
       );
-      final picker = find.text('Attach files (optional)');
-      await tester.ensureVisible(picker);
-      await tester.tap(picker);
+      expect(find.text('What would you like help with?'), findsOneWidget);
+      expect(find.text('Tap to start talking'), findsOneWidget);
+      expect(find.byKey(const Key('voice-start')), findsOneWidget);
+      expect(find.text('Someone owes me money'), findsNothing);
+      await tester.ensureVisible(find.text('More…'));
+      await tester.tap(find.text('More…'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Someone owes me money'));
+      await tester.tap(find.text('Someone owes me money'));
       await tester.pumpAndSettle();
-      expect(find.text('sample.txt'), findsOneWidget);
+      expect(find.text('Tell us about your situation.'), findsOneWidget);
       final send = find.byKey(const Key('story-send'));
-      await tester.ensureVisible(send);
-      await tester.tap(send);
-      await tester.pumpAndSettle();
-      expect(requests, isEmpty);
-      expect(created, isEmpty);
-      allow = true;
-      await tester.tap(send);
+      expect(tester.widget<FilledButton>(send).onPressed, isNotNull);
+      // A tapped starter can still be swapped for another.
+      expect(find.text('Not sure where to start?'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('story-text')), 'Too short');
       await tester.pump();
-      expect(find.text('Sending your story…'), findsOneWidget);
+      expect(find.text('A sentence or two is enough'), findsOneWidget);
       expect(tester.widget<FilledButton>(send).onPressed, isNull);
-      expect(created, isEmpty);
-      pending.complete();
-      await tester.pumpAndSettle();
-      expect(requests, [
-        {'text': text},
-      ]);
-      expect(created, ['saved']);
-      expect(attachments, ['sample.txt']);
-    },
-  );
-  }
-  testWidgets(
-    'completed empty collections are ready and correction uses the same case',
-    (tester) async {
-      var revision = 0;
-      var readingStale = false;
-      final actions = <String>[];
-      final repo = CaseRepository((method, path, {body}) async {
-        actions.add('$method $path');
-        switch (path) {
-          case '/client/cases/c1':
-            return {'id': 'c1', 'title': 'My case', 'documents': []};
-          case '/client/cases/c1/intake':
-            return {
-              'status': readingStale ? 'STALE' : 'READY',
-              'timeline': [],
-              'facts': [
-                {'text': revision == 0 ? '£820 withheld' : '£720 withheld'},
-              ],
-              'summary': revision == 0
-                  ? 'Original summary'
-                  : 'Corrected summary',
-            };
-          case '/client/cases/c1/questions':
-            return {'status': 'DONE', 'total': 0};
-          case '/client/conversations':
-            expect((body as Map)['caseId'], 'c1');
-            return {
-              'id': 'thread',
-              'caseId': 'c1',
-              'documents': [],
-              'messages': [],
-            };
-          case '/client/conversations/thread/turns?viewCaseId=c1':
-            expect((body as Map)['text'], 'The amount withheld was £720.');
-            revision++;
-            readingStale = true;
-            return {
-              'id': 'thread',
-              'caseId': 'c1',
-              'documents': [],
-              'messages': [],
-            };
-          default:
-            fail(path);
-        }
-      });
-      var opened = false, choseLawyer = false;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: StoryReview(
-            repo: repo,
-            caseId: 'c1',
-            korean: false,
-            onOpen: () => opened = true,
-            ukRegion: true,
-            onRequestLawyer: () => choseLawyer = true,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Original summary'), findsOneWidget);
-      expect(find.text('£820 withheld'), findsOneWidget);
-      expect(find.text('No timeline events yet'), findsOneWidget);
-      expect(find.byIcon(Icons.check_circle_outline), findsNothing);
-      expect(find.text('Request a lawyer'), findsNothing);
-      await tester.tap(find.byTooltip('More actions'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Request a lawyer'));
-      await tester.pumpAndSettle();
-      expect(choseLawyer, isTrue);
-      await tester.ensureVisible(find.text('Correct the story'));
-      await tester.tap(find.text('Correct the story'));
-      await tester.pump();
       await tester.enterText(
-        find.byKey(const Key('story-correction')),
-        'The amount withheld was £720.',
+        find.byKey(const Key('story-text')),
+        'My neighbour borrowed £400 and never paid it back.',
       );
-      await tester.scrollUntilVisible(
-        find.text('Send correction'),
-        90,
-        scrollable: find
-            .descendant(
-              of: find.byType(ListView),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.tap(find.text('Send correction'));
+      await tester.pump();
+      expect(find.text('A sentence or two is enough'), findsNothing);
+      expect(find.text('Not sure where to start?'), findsNothing);
+      expect(drafts.last, 'My neighbour borrowed £400 and never paid it back.');
+      await tester.tap(find.byKey(const Key('story-start-over')));
+      await tester.pump();
+      expect(find.text('Clear your story?'), findsOneWidget);
+      await tester.tap(find.text('Keep my story'));
+      await tester.pump();
+      expect(find.text('Clear your story?'), findsNothing);
+      await tester.tap(find.byKey(const Key('story-start-over')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('story-clear')));
       await tester.pumpAndSettle();
-      expect(find.text('Original summary'), findsNothing);
-      expect(find.text('£820 withheld'), findsNothing);
-      readingStale = false;
-      await tester.ensureVisible(find.text('Check again'));
-      await tester.tap(find.text('Check again'));
-      await tester.pumpAndSettle();
-      expect(find.text('Corrected summary'), findsOneWidget);
-      expect(find.text('£820 withheld'), findsNothing);
-      expect(find.text('£720 withheld'), findsOneWidget);
-      expect(actions, isNot(contains('POST /client/cases/c1/story/facts')));
-      await tester.ensureVisible(find.text('Open your case'));
-      await tester.tap(find.text('Open your case'));
-      expect(opened, isTrue);
-      expect(
-        actions
-            .where(
-              (a) =>
-                  a == 'POST /client/conversations/thread/turns?viewCaseId=c1',
-            )
-            .length,
-        1,
-      );
-      await tester.pumpWidget(const SizedBox());
+      expect(find.text('What would you like help with?'), findsOneWidget);
+      expect(drafts.last, '');
     },
   );
+
   testWidgets(
-    'returning from Questions displays accepted values and refreshed progress',
+    'the story is read with its facts popping in, then shown as understood',
     (tester) async {
-      final closedQuestions = Completer<void>();
-      final questionState = <String, dynamic>{'total': 3, 'answered': 0};
+      var reads = 0;
+      final calls = <String>[];
       final repo = CaseRepository((method, path, {body}) async {
+        calls.add('$method $path');
         if (path.endsWith('/intake')) {
+          if (++reads == 1) return {'status': 'RUNNING'};
           return {
-            'status': 'STALE',
-            'summary': 'Both people are opponents; £900 was withheld.',
-            'formFields': {
-              'opponents': [
-                {'name': 'Ada'},
-                {'name': 'Vale Ltd'},
-              ],
-              'incidentTown': {
-                'text': 'Leeds',
-                'ukJurisdiction': 'England and Wales',
+            'status': 'READY',
+            'storySoFar': [
+              {
+                'id': 'a',
+                'kind': 'FACT',
+                'text': 'Your landlord kept **£820** of your deposit.',
               },
-              'roleAndTerms': [
-                {'text': '£900 withheld'},
-              ],
-              'currentStatus': [
-                {'text': 'They offered £200. Nothing has been paid.'},
-              ],
-            },
-            'timeline': [],
+              {'id': 'b', 'kind': 'DEADLINE', 'text': 'Reply by **12 May**.'},
+            ],
           };
         }
-        if (path.endsWith('/questions')) return {...questionState};
-        return {
-          'id': 'c1',
-          'title': 'Deposit',
-          'ukJurisdiction': 'England and Wales',
-          'documents': [],
-        };
+        if (path.endsWith('/story/facts')) {
+          return {
+            'facts': [
+              {'label': 'Amount', 'value': '£820'},
+              {'label': 'Date', 'value': 'March 2026'},
+            ],
+          };
+        }
+        if (path.endsWith('/questions')) {
+          return {
+            'status': 'OPEN',
+            'messages': [
+              {'id': 'm1', 'role': 'user', 'text': 'My story'},
+              {
+                'id': 'm2',
+                'role': 'assistant',
+                'text': 'When did you move out?',
+              },
+            ],
+            'history': [],
+            'total': 0,
+          };
+        }
+        return {'id': 'c1', 'title': 'Deposit', 'documents': []};
       });
+      var asked = 0;
       await tester.pumpWidget(
         MaterialApp(
           home: StoryReview(
             repo: repo,
             caseId: 'c1',
             korean: false,
+            story: 'My landlord kept my deposit when I moved out.',
             onOpen: () {},
-            onQuestions: () => closedQuestions.future,
-            ukRegion: true,
+            onQuestions: () async => asked++,
+            onRequestLawyer: () {},
           ),
         ),
       );
-      await tester.pumpAndSettle();
-      expect(find.text('Where: Leeds, England and Wales'), findsOneWidget);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Understanding your story…'), findsOneWidget);
+      expect(find.text('This takes a few seconds.'), findsOneWidget);
+      expect(find.text('Reading what you told us'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
       expect(
-        find.text(
-          'Where things stand: They offered £200. Nothing has been paid.',
+        find.text('My landlord kept my deposit when I moved out.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Saved to your cases. You can come back to it any time.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('£820', findRichText: true), findsOneWidget);
+      expect(
+        find.textContaining('March 2026', findRichText: true),
+        findsNothing,
+      );
+      await pumpFor(tester, const Duration(milliseconds: 400));
+      expect(
+        find.textContaining('March 2026', findRichText: true),
+        findsOneWidget,
+      );
+      // The reading is done before the last chip has lingered: the screen waits for it.
+      await pumpFor(tester, const Duration(milliseconds: 1500));
+      expect(find.text('Understanding your story…'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('Here’s your story so far'), findsOneWidget);
+      expect(
+        find.textContaining('Your landlord kept £820', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'We’ll keep that date in front of you.',
+          findRichText: true,
         ),
         findsOneWidget,
       );
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(find.text('When did you move out?'), findsOneWidget);
+      expect(find.text('Request a lawyer'), findsOneWidget);
+      expect(find.text('Add your proof'), findsNothing);
       await tester.tap(find.text('Continue conversation'));
-      questionState.addAll({
-        'answered': 1,
-        'history': [
-          {'id': 'place', 'answer': 'I am Ada.', 'value': null},
-          {
-            'id': 'reasonGiven',
-            'answer': 'He says it was for cleaning.',
-            'value': 'Cleaning',
-          },
-        ],
-        'correctedDetails': {
-          'otherSide': 'Vale Ltd',
-          'terms': '£700 withheld',
-          'status': 'The £200 has since been paid.',
-        },
-      });
-      closedQuestions.complete();
       await tester.pumpAndSettle();
-      expect(find.text('The other side: Vale Ltd'), findsOneWidget);
-      expect(find.text('Role and terms: £700 withheld'), findsOneWidget);
-      expect(
-        find.text('Where things stand: The £200 has since been paid.'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Nothing has been paid'), findsNothing);
-      expect(find.text('Reason given: Cleaning'), findsOneWidget);
-      expect(find.text('Where: Leeds, England and Wales'), findsOneWidget);
-      expect(find.textContaining('£900'), findsNothing);
-      expect(find.textContaining('I am Ada.'), findsNothing);
-      expect(find.text('2 questions remaining'), findsNothing);
-      await tester.pumpWidget(const SizedBox());
+      expect(asked, 1);
+      expect(calls.where((c) => c.endsWith('/story/facts')).length, 1);
     },
   );
-  testWidgets('pending intake updates to ready without reopening the case', (
+
+  testWidgets('a fix is sent into the case conversation and read again', (
     tester,
   ) async {
-    var reads = 0;
+    var fixed = false, rereads = 0;
+    final bodies = <Object?>[];
     final repo = CaseRepository((method, path, {body}) async {
       if (path.endsWith('/intake')) {
-        if (++reads == 1) return {'status': 'RUNNING'};
-        return {'status': 'READY', 'timeline': [], 'summary': 'Reviewed story'};
+        // The first look after the fix finds it still being read.
+        if (fixed && rereads++ == 0) return {'status': 'RUNNING'};
+        return {
+          'status': 'READY',
+          'summary': fixed ? 'Corrected summary' : 'Original summary',
+        };
       }
+      if (path.endsWith('/story/facts')) return {'facts': []};
+      if (path.endsWith('/questions?mode=conversation')) {
+        return {'status': 'DONE', 'total': 0, 'history': []};
+      }
+      if (path.endsWith('/questions')) {
+        return {'status': 'DONE', 'total': 0, 'history': []};
+      }
+      if (path == '/client/conversations') {
+        expect((body as Map)['caseId'], 'c1');
+        return {
+          'id': 'thread',
+          'caseId': 'c1',
+          'documents': [],
+          'messages': [],
+        };
+      }
+      if (path == '/client/conversations/thread/turns?viewCaseId=c1') {
+        bodies.add((body as Map)['text']);
+        fixed = true;
+        return {
+          'id': 'thread',
+          'caseId': 'c1',
+          'documents': [],
+          'messages': [],
+        };
+      }
+      return {'id': 'c1', 'title': 'Deposit', 'documents': []};
+    });
+    var opened = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StoryReview(
+          repo: repo,
+          caseId: 'c1',
+          korean: false,
+          story: 'The amount withheld was wrong.',
+          onOpen: () => opened = true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Original summary'), findsOneWidget);
+    await tester.tap(find.text('Something’s not right'));
+    await tester.pumpAndSettle();
+    expect(find.text('What did we get wrong?'), findsOneWidget);
+    final send = find.byKey(const Key('story-send-fix'));
+    expect(tester.widget<FilledButton>(send).onPressed, isNull);
+    await tester.enterText(
+      find.byKey(const Key('story-fix')),
+      'It was £720, not £820.',
+    );
+    await tester.pump();
+    await tester.tap(send);
+    await tester.pump();
+    await tester.pump();
+    expect(bodies, ['It was £720, not £820.']);
+    expect(find.text('Understanding your story…'), findsOneWidget);
+    await pumpFor(tester, const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Corrected summary'), findsOneWidget);
+    await tester.tap(find.text('Open your case'));
+    expect(opened, isTrue);
+  });
+
+  testWidgets('a slow reading says so, and the case can be opened meanwhile', (
+    tester,
+  ) async {
+    final repo = CaseRepository((method, path, {body}) async {
+      if (path.endsWith('/intake')) return {'status': 'RUNNING'};
       if (path.endsWith('/facts')) return {'facts': []};
-      if (path.endsWith('/questions')) return {'total': 0};
-      return {
-        'id': 'c1',
-        'title': 'My case',
-        'where': '수원시',
-        'ukJurisdiction': 'Scotland',
-        'documents': [],
-      };
+      return {'id': 'c1', 'title': 'My case', 'notes': 'Saved notes'};
     });
     await tester.pumpWidget(
       MaterialApp(
@@ -303,54 +355,50 @@ void main() {
           caseId: 'c1',
           korean: false,
           onOpen: () {},
-          ukRegion: false,
         ),
       ),
     );
     await tester.pump();
+    await tester.pump();
+    expect(find.text('Saved notes'), findsOneWidget);
     expect(find.text('Open your case'), findsOneWidget);
-    expect(find.text('No documents attached'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
-    expect(find.text('Reviewed story'), findsOneWidget);
-    expect(find.text('Where: 수원시'), findsOneWidget);
-    expect(find.textContaining('Scotland'), findsNothing);
+    expect(find.text('Something’s not right'), findsNothing);
+    await pumpFor(tester, const Duration(seconds: 46));
+    expect(
+      find.text(
+        'This is taking longer than usual. You can carry on, and it will be on your case when it’s ready.',
+      ),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox());
   });
-  for (final status in ['RUNNING', 'FAILED']) {
-    testWidgets('$status intake allows opening the already created case', (
-      tester,
-    ) async {
-      final repo = CaseRepository((method, path, {body}) async {
-        if (path.endsWith('/intake')) return {'status': status};
-        if (path.endsWith('/facts')) return {'facts': []};
-        return {'id': 'c1', 'title': 'My case', 'documents': []};
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          home: StoryReview(
-            repo: repo,
-            caseId: 'c1',
-            korean: false,
-            onOpen: () {},
-            ukRegion: false,
-          ),
-        ),
-      );
-      await tester.pump();
-      if (status == 'RUNNING') {
-        expect(find.text('Open your case'), findsOneWidget);
-        expect(find.text('Your story is saved'), findsOneWidget);
-        await tester.pump(const Duration(seconds: 45));
-        expect(
-          find.text('The review is taking longer than usual.'),
-          findsOneWidget,
-        );
-      } else {
-        expect(find.text('Check again'), findsOneWidget);
-      }
-      expect(find.text('Open your case'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
+
+  testWidgets('a story that could not be read offers proof and a fix', (
+    tester,
+  ) async {
+    var proof = false;
+    final repo = CaseRepository((method, path, {body}) async {
+      if (path.endsWith('/intake')) return {'status': 'FAILED'};
+      if (path.endsWith('/facts')) return {'facts': []};
+      return {'id': 'c1', 'title': 'My case', 'documents': []};
     });
-  }
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StoryReview(
+          repo: repo,
+          caseId: 'c1',
+          korean: true,
+          story: '보증금을 돌려받지 못했어요.',
+          onOpen: () {},
+          onEvidence: () => proof = true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('이야기를 저장했습니다'), findsOneWidget);
+    expect(find.text('보증금을 돌려받지 못했어요.'), findsOneWidget);
+    expect(find.text('틀린 부분이 있어요'), findsOneWidget);
+    await tester.tap(find.text('증거 추가하기'));
+    expect(proof, isTrue);
+  });
 }

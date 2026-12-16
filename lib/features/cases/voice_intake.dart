@@ -1,10 +1,11 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/network/api_client.dart';
 import 'case_repository.dart';
 import 'voice_recorder.dart';
 import 'voice_level_indicator.dart';
+import '../voice/live_dictation.dart';
 export 'voice_recorder.dart';
 
 /// Sends a recording to POST /client/dictations and waits for its words (empty when none were
@@ -49,6 +50,7 @@ class VoiceIntake extends StatefulWidget {
     required this.createRecorder,
     this.onReviewConsent,
     this.isNote = false,
+    this.live,
   });
   final bool korean, isNote;
   final String initialText;
@@ -56,6 +58,9 @@ class VoiceIntake extends StatefulWidget {
   final CaseRequest request;
   final VoiceRecorder Function() createRecorder;
   final Future<void> Function(BuildContext)? onReviewConsent;
+
+  /// Live dictation, where the site has it; the app's own connector when not given.
+  final LiveDictationConnector? live;
   @override
   State<VoiceIntake> createState() => _VoiceIntakeState();
 }
@@ -71,7 +76,31 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
   bool get active => mounted && !closing;
   Timer? timer;
   int seconds = 0;
+
+  /// The words coming back while the client talks; null when this recording isn't live.
+  LiveDictation? live;
   String t(String en, String ko) => widget.korean ? ko : en;
+
+  /// Streams the recording as it's made, so the words show while the client talks.
+  void goLive() {
+    final source = recorder;
+    final connector = widget.live ?? liveDictation;
+    if (connector == null || source is! LivePcm) return;
+    final session = connector.create(korean: widget.korean);
+    if (session == null) return;
+    live = session;
+    unawaited(
+      session.start((source as LivePcm).pcm).then((ok) {
+        // It couldn't open: the recording is transcribed when it stops, as before.
+        if (!ok && active && identical(live, session)) setState(() {});
+      }),
+    );
+  }
+
+  void dropLive() {
+    live?.dispose();
+    live = null;
+  }
 
   @override
   void initState() {
@@ -93,6 +122,7 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
+    dropLive();
     text.dispose();
     unawaited(recorder.dispose());
     super.dispose();
@@ -128,6 +158,7 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
       if (!active) return;
       await recorder.start();
       if (!active) return;
+      goLive();
       setState(() => phase = _Phase.recording);
       timer = Timer.periodic(const Duration(seconds: 1), (_) {
         setState(() => seconds++);
@@ -149,6 +180,25 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
     setState(() => phase = _Phase.processing);
     try {
       final recorded = await recorder.stop();
+      final session = live;
+      live = null;
+      if (session != null && transcribe) {
+        final words = await session.stop();
+        session.dispose();
+        if (!active) return;
+        if (words != null && words.isNotEmpty) {
+          text.text = [
+            if (text.text.trim().isNotEmpty) text.text.trim(),
+            words,
+          ].join(' ');
+          clip = null;
+          setState(() => phase = _Phase.editing);
+          return;
+        }
+        // Live input failed or heard nothing: the recording goes the usual way.
+      } else {
+        session?.dispose();
+      }
       if (!active) return;
       if (recorded.isEmpty) {
         fail(
@@ -296,12 +346,25 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    t(
-                      'When you tap Stop and transcribe, your recording is sent to Amazon Transcribe. You can edit the text before continuing.',
-                      '녹음 마치고 글로 변환을 누르면 녹음이 Amazon Transcribe로 전송됩니다. 다음 단계에서 내용을 수정할 수 있습니다.',
+                  if (live case final session? when !session.failed) ...[
+                    LiveTranscriptBox(
+                      transcript: session.transcript,
+                      korean: widget.korean,
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    Text(
+                      t(
+                        'While you talk, your voice is sent to Amazon Transcribe and the words appear here. You can edit the text before continuing.',
+                        '말하는 동안 음성이 Amazon Transcribe로 전송되고 인식된 내용이 여기에 표시됩니다. 다음 단계에서 내용을 수정할 수 있습니다.',
+                      ),
+                    ),
+                  ] else
+                    Text(
+                      t(
+                        'When you tap Stop and transcribe, your recording is sent to Amazon Transcribe. You can edit the text before continuing.',
+                        '녹음 마치고 글로 변환을 누르면 녹음이 Amazon Transcribe로 전송됩니다. 다음 단계에서 내용을 수정할 수 있습니다.',
+                      ),
+                    ),
                   FilledButton.icon(
                     key: const Key('voice-stop'),
                     onPressed: finish,
@@ -390,4 +453,46 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// What live dictation has heard so far, revised as the client talks.
+class LiveTranscriptBox extends StatelessWidget {
+  const LiveTranscriptBox({
+    super.key,
+    required this.transcript,
+    required this.korean,
+    this.maxLines,
+  });
+  final ValueListenable<String> transcript;
+  final bool korean;
+  final int? maxLines;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(
+    valueListenable: transcript,
+    builder: (context, words, _) {
+      final theme = Theme.of(context);
+      return Semantics(
+        liveRegion: true,
+        child: Container(
+          key: const Key('live-transcript'),
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest.withValues(
+              alpha: .5,
+            ),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            words.isEmpty ? (korean ? '듣는 중…' : 'Listening…') : words,
+            maxLines: maxLines,
+            overflow: maxLines == null ? null : TextOverflow.ellipsis,
+            style: words.isEmpty
+                ? TextStyle(color: theme.hintColor)
+                : const TextStyle(fontSize: 15, height: 1.4),
+          ),
+        ),
+      );
+    },
+  );
 }

@@ -65,7 +65,7 @@ void main() {
     );
   }
   testWidgets(
-    'home menu switches markets; PH registration enters guided intake and sign-in retains PH',
+    'home menu switches markets; PH registration opens the Welcome, and sign-in retains PH',
     (t) async {
       final visits = <Uri>[];
       Market? signed;
@@ -81,10 +81,19 @@ void main() {
       expect(signed, Market.ph);
       await t.tap(find.byKey(const Key('web-start')));
       await t.pumpAndSettle();
+      // As on the web, PH starts at the Welcome, which leads with a conversation.
+      expect(find.text('Start a conversation'), findsOneWidget);
+      expect(find.text('Get a lawyer'), findsNothing);
       await t.tap(find.byKey(const Key('web-register')));
       await t.pumpAndSettle();
-      expect(visits.single, Uri(path: '/signup', queryParameters: {'flow': 'start', 'market': 'PH'}));
-      Navigator.of(t.element(find.byKey(const Key('web-register')))).pop();
+      expect(
+        visits.single,
+        Uri(
+          path: '/signup',
+          queryParameters: {'flow': 'start', 'market': 'PH'},
+        ),
+      );
+      await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       await t.tap(find.text('View the checklist'));
       await t.pumpAndSettle();

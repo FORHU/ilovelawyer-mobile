@@ -49,7 +49,8 @@ void main() {
         },
         '/api/client/cases/new-case/questions' => {
           'total': 1,
-          'status': 'ACTIVE',
+          'status': 'OPEN',
+          'history': [],
           'current': {'id': 'q', 'question': 'What happened next?'},
         },
         '/api/client/conversations' => {
@@ -62,6 +63,7 @@ void main() {
           'total': 1,
           'status': 'DONE',
           'skipped': 1,
+          'history': [],
         },
         '/api/client/cases/new-case/evidence/drafts' => [
           {'id': 'pending', 'name': 'screenshot.png'},
@@ -110,14 +112,15 @@ void main() {
     final router = GoRouter.of(tester.element(find.text('Your cases')));
     router.go('/cases/new-case/story');
     await tester.pumpAndSettle();
-    expect(find.text('What we understood'), findsOneWidget);
+    expect(find.text('Here’s your story so far'), findsOneWidget);
     await tester.tap(find.text('Continue conversation'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('conversation-input')), findsOneWidget);
     expect(find.text('What happened next?'), findsNothing);
     router.pop();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add your proof'));
+    // A story that was understood leaves proof to the case; its evidence page is the same route.
+    router.push('/cases/new-case/evidence');
     await tester.pumpAndSettle();
     expect(find.text('screenshot.png'), findsOneWidget);
     expect(find.text('Add the original email'), findsOneWidget);
@@ -142,9 +145,6 @@ void main() {
       '/cases/new-case?tab=overview',
     );
     router.go('/cases/new-case/story');
-    await tester.pumpAndSettle();
-    expect(find.text('Request a lawyer'), findsNothing);
-    await tester.tap(find.byTooltip('More actions'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('story-request-lawyer')));
     await tester.pumpAndSettle();

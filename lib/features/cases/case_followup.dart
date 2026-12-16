@@ -10,6 +10,7 @@ import 'voice_intake.dart';
 import '../../core/network/api_client.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
+import 'story_flow.dart';
 
 String _copy(BuildContext context, String en, String ko) =>
     Localizations.localeOf(context).languageCode == 'ko' ? ko : en;
@@ -21,12 +22,16 @@ class _FollowupFrame extends StatelessWidget {
     required this.id,
     required this.title,
     required this.content,
+    this.header,
     this.footer,
     this.error,
     this.retry,
   });
   final String id, title;
   final Widget content;
+
+  /// In place of the folder cover: the Questions step's own title and progress.
+  final Widget? header;
   final Widget? footer;
   final String? error;
   final VoidCallback? retry;
@@ -87,10 +92,11 @@ class _FollowupFrame extends StatelessWidget {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-              child: FolderCover(title, compact: true),
-            ),
+            header ??
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                  child: FolderCover(title, compact: true),
+                ),
             if (error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -135,6 +141,9 @@ class _FollowupFrame extends StatelessWidget {
   }
 }
 
+/// The Questions step after the story (/cases/:id/questions), as the web's QuestionsScreen: the
+/// details the case still needs, one at a time, each with why it's asked and answers to tap. While
+/// the story is still being read or the list written, it says so and waits.
 class CaseQuestions extends StatefulWidget {
   const CaseQuestions({
     super.key,
@@ -158,13 +167,33 @@ class CaseQuestions extends StatefulWidget {
   State<CaseQuestions> createState() => _QuestionsState();
 }
 
+/// What the client said to the question they're on, shown at once while it's saved.
+typedef _Pending = ({String? text, bool skipped});
+
 class _QuestionsState extends State<CaseQuestions> {
   final text = TextEditingController(), scroll = ScrollController();
   Json? state;
-  String? dictated;
-  bool busy = false;
-  String? error;
+  Object? loadError;
+  bool loading = false;
+
+  /// The questions can't be shown yet, and why: 'reading' the story, or 'writing' the list.
+  String? preparing;
+  _Pending? pending;
+  // How what's in the box got there: spoken until the client edits it by hand.
+  String via = 'typed';
+  String? dictated, error;
   String get path => '/client${_root(widget.caseId)}/questions';
+  String get home => _root(widget.caseId);
+  bool get saving => pending != null;
+  Map? get openQuestion {
+    final data = state;
+    return data != null && data['status'] == 'OPEN'
+        ? data['current'] as Map?
+        : null;
+  }
+
+  String t(String en, String ko) => _copy(context, en, ko);
+
   @override
   void initState() {
     super.initState();
@@ -178,400 +207,681 @@ class _QuestionsState extends State<CaseQuestions> {
     super.dispose();
   }
 
-  void showQuestions(Json response) {
-    setState(() => state = response);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && scroll.hasClients) {
-        scroll.jumpTo(scroll.position.maxScrollExtent);
-      }
-    });
-  }
+  void toEnd() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted && scroll.hasClients) {
+      scroll.animateTo(
+        scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
+  });
 
-  Future<Json?> requestQuestions(
-    String method,
-    String route, {
-    Json? body,
-  }) async {
-    final changed = widget.onCaseChanged;
-    final response = await widget.request(method, route, body: body) as Json?;
+  void show(Json response) {
+    setState(() => state = response);
     // Planning can save a location, and an answer can finish saving after the client goes back.
-    if (response != null) changed?.call();
-    return response;
+    widget.onCaseChanged?.call();
+    toEnd();
   }
 
   Future<void> load() async {
-    if (busy) return;
+    if (loading) return;
     setState(() {
-      busy = true;
-      error = null;
+      loading = true;
+      loadError = null;
     });
     try {
-      final response = await requestQuestions(
+      final response = await startQuestions(
+        widget.request,
+        widget.caseId,
+        alive: () => mounted,
+        onPreparing: (why) {
+          if (mounted) setState(() => preparing = why);
+        },
+      );
+      if (mounted) show(response);
+    } catch (e) {
+      if (mounted) setState(() => loadError = e);
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  /// The screen was behind (answered elsewhere, a double tap): the questions are read again, and
+  /// the right one shows.
+  Future<void> catchUp() async {
+    try {
+      final response = await widget.request(
         'POST',
         path,
         body: {'mode': 'conversation'},
       );
-      if (mounted) showQuestions(response!);
-    } catch (e) {
-      if (mounted) {
-        setState(
-          () => error = e is ApiException
-              ? e.message
-              : _copy(
-                  context,
-                  'Could not load the questions.',
-                  '질문을 불러올 수 없습니다.',
-                ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted && response != null) show(response as Json);
+    } catch (_) {
+      /* The screen keeps the last known question. */
     }
   }
 
-  Future<void> send(String value, String via) async {
+  Future<void> reply(
+    _Pending said,
+    Future<dynamic> Function() call, {
+    String? restore,
+    required String fallback,
+  }) async {
+    setState(() {
+      error = null;
+      pending = said;
+    });
+    toEnd();
+    try {
+      final response = await call() as Json?;
+      if (!mounted) return;
+      setState(() {
+        pending = null;
+        via = 'typed';
+        dictated = null;
+      });
+      if (response != null) show(response);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        pending = null;
+        // What was typed or said comes back into the box, to send again.
+        if (restore != null) text.text = restore;
+      });
+      if (isBehind(e)) {
+        await catchUp();
+        return;
+      }
+      setState(
+        () => error = e is ApiException && e.message.isNotEmpty
+            ? e.message
+            : fallback,
+      );
+    }
+  }
+
+  void send(String value, String how) {
+    final said = value.trim();
     final messages = state?['messages'] as List?;
-    final id = state?['current']?['id'];
-    if (busy || (messages == null && id == null) || value.trim().isEmpty) {
+    final current = openQuestion;
+    if ((messages == null && current == null) || saving || said.isEmpty) {
       return;
     }
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      final skip = via == 'skip';
-      final response = await requestQuestions(
+    if (how != 'tap') text.clear();
+    reply(
+      (text: said, skipped: false),
+      () => widget.request(
         'POST',
-        "$path/${messages != null
-            ? 'conversation'
-            : skip
-            ? 'skip'
-            : 'answer'}",
+        '$path/${messages != null ? 'conversation' : 'answer'}',
         body: messages != null
             ? {
                 'after': messages.isEmpty ? null : messages.last['id'],
-                'text': value.trim(),
+                'text': said,
               }
-            : {'questionId': id, 'text': value.trim(), if (!skip) 'via': via},
-      );
-      if (mounted) {
-        if (via != 'tap') text.clear();
-        dictated = null;
-        showQuestions(response!);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      if (e is ApiException && e.statusCode == 409) {
-        try {
-          final current = messages == null
-              ? await requestQuestions('GET', path)
-              : await requestQuestions(
-                  'POST',
-                  path,
-                  body: {'mode': 'conversation'},
-                );
-          if (mounted && current != null) {
-            showQuestions(current);
-            if (messages == null && current['current']?['id'] != id) {
-              text.clear();
-            }
-          }
-        } catch (_) {
-          /* The screen retains the last known question. */
-        }
-      }
-      if (mounted) {
-        setState(
-          () => error = e is ApiException
-              ? e.message
-              : _copy(
-                  context,
-                  'Could not save your answer. Try again.',
-                  '답변을 저장할 수 없습니다. 다시 시도해 주세요.',
-                ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
+            : {'questionId': current!['id'], 'text': said, 'via': how},
+      ),
+      restore: how == 'tap' ? null : said,
+      fallback: t(
+        'We couldn’t save your answer. Try again.',
+        '답변을 저장하지 못했어요. 다시 시도해 주세요.',
+      ),
+    );
+  }
+
+  /// "I don't know, skip": shown as "I'm not sure." in the client's language.
+  void skip() {
+    final current = openQuestion;
+    if (current == null || saving) return;
+    reply(
+      (text: null, skipped: true),
+      () => widget.request(
+        'POST',
+        '$path/skip',
+        body: {
+          'questionId': current['id'],
+          'text': t('I’m not sure.', '잘 모르겠어요.'),
+        },
+      ),
+      fallback: t(
+        'We couldn’t skip that just now. Try again.',
+        '지금은 건너뛰지 못했어요. 다시 시도해 주세요.',
+      ),
+    );
+  }
+
+  Future<void> dictate() async {
+    if (widget.confirmRecording != null &&
+        (await widget.confirmRecording!(context) != true || !mounted)) {
+      return;
+    }
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      isDismissible: false,
+      enableDrag: false,
+      builder: (_) => VoiceIntake(
+        korean:
+            widget.tenant == 'KR' &&
+            Localizations.localeOf(context).languageCode == 'ko',
+        initialText: text.text,
+        maxLength: state?['messages'] is List ? 8000 : 1500,
+        request: widget.request,
+        createRecorder: widget.createVoiceRecorder,
+        onReviewConsent: widget.onReviewConsent,
+      ),
+    );
+    if (mounted && result != null) {
+      setState(() {
+        text.text = result;
+        dictated = result;
+        via = 'voice';
+      });
     }
   }
 
-  Widget assistantMessage(String message, {String? why}) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        CircleAvatar(
-          radius: 14,
-          backgroundColor: Brand.of(context).accent,
-          child: Icon(
-            Icons.info_outline,
-            size: 15,
-            color: Brand.of(context).onAccent,
+  /// The conversation so far, oldest first (the web's threadOf).
+  List<Widget> thread(Json data) {
+    final messages = data['messages'] as List?;
+    if (messages != null) {
+      return [
+        for (final m in messages.whereType<Map>())
+          m['role'] == 'user'
+              ? _MyBubble(text: m['text'] as String?)
+              : _AiBubble(text: m['text'] as String? ?? ''),
+      ];
+    }
+    final turns = <Widget>[];
+    String? clarification;
+    for (final h in _rows(data['history'])) {
+      if (clarification != h['id']) {
+        turns.add(
+          _AiBubble(
+            text: h['question'] as String? ?? '',
+            why: h['why'] as String?,
           ),
+        );
+      }
+      turns.add(
+        _MyBubble(
+          text: h['answer'] as String?,
+          skipped: h['skipped'] == true || h['answer'] == null,
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      );
+      final reply = h['reply'] as String?;
+      if (reply != null && reply.isNotEmpty) turns.add(_AiBubble(text: reply));
+      clarification = h['clarification'] == true ? h['id'] as String? : null;
+    }
+    final current = data['current'] as Map?;
+    if (current != null && current['id'] != clarification) {
+      turns.add(
+        _AiBubble(
+          text: current['question'] as String? ?? '',
+          why: current['why'] as String?,
+        ),
+      );
+    }
+    return turns;
+  }
+
+  String endMessage(Json data) {
+    if ((data['total'] as int? ?? 0) == 0) {
+      return t(
+        'You’ve told us everything we need for now.',
+        '지금 필요한 내용은 모두 말씀해 주셨어요.',
+      );
+    }
+    return (data['skipped'] as int? ?? 0) > 0
+        ? t(
+            'That’s everything for now. Your lawyer will ask about what you skipped. Next, add any documents you have.',
+            '지금은 여기까지예요. 건너뛴 내용은 변호사가 여쭤볼 거예요. 다음으로 갖고 계신 서류를 올려 주세요.',
+          )
+        : t(
+            'That’s everything I need. Next, add any documents you have, like letters, payslips or a contract.',
+            '필요한 내용은 모두 들었어요. 다음으로 편지, 급여명세서, 계약서 같은 서류가 있으면 올려 주세요.',
+          );
+  }
+
+  List<String> suggestions(Json? data) {
+    final messages = data?['messages'] as List?;
+    if (messages == null) {
+      return ((data?['current'] as Map?)?['chips'] as List? ?? const [])
+          .whereType<String>()
+          .toList();
+    }
+    final last = messages.isEmpty ? null : messages.last as Map;
+    return last?['role'] == 'assistant'
+        ? (last?['suggestions'] as List? ?? const [])
+              .whereType<String>()
+              .toList()
+        : const [];
+  }
+
+  Widget header(Json? data) {
+    final b = Brand.of(context);
+    final conversational = data?['messages'] is List;
+    final total = data?['total'] as int? ?? 0;
+    final done =
+        ((data?['answered'] as int? ?? 0) + (data?['skipped'] as int? ?? 0))
+            .clamp(0, total);
+    final progress = data != null && !conversational && total > 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Text(message),
-              if (why != null && why.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
+              Expanded(
+                child: Semantics(
+                  header: true,
                   child: Text(
-                    '${_copy(context, 'Why we ask', '질문하는 이유')}: $why',
-                    style: const TextStyle(fontSize: 13),
+                    conversational
+                        ? t('Your story', '나의 이야기')
+                        : t('Questions', '질문'),
+                    style: display(26).copyWith(color: b.text),
+                  ),
+                ),
+              ),
+              if (progress)
+                Text(
+                  t('$done of $total details', '$total개 중 $done개 완료'),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: b.muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
             ],
           ),
-        ),
-      ],
-    ),
+          if (progress) ...[
+            const SizedBox(height: 10),
+            Semantics(
+              label: t('Details answered', '답변한 항목'),
+              value: '$done / $total',
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: done / total),
+                duration: const Duration(milliseconds: 300),
+                builder: (_, value, _) => LinearProgressIndicator(
+                  value: value,
+                  backgroundColor: b.line,
+                  color: b.accent,
+                  minHeight: 4,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget finished() => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      FilledButton(
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+        onPressed: () => context.go('$home/evidence'),
+        child: Text(t('Add your proof', '증거 추가하기')),
+      ),
+      const SizedBox(height: 10),
+      OutlinedButton(
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+        onPressed: () => context.go(home),
+        child: Text(t('Open my case', '내 사건 열기')),
+      ),
+    ],
   );
 
-  Iterable<Widget> thread(List<Json> history, Json? current) sync* {
-    String? clarifying;
-    for (final turn in history) {
-      if (clarifying == null || turn['id'] != clarifying) {
-        yield assistantMessage(
-          turn['question'] as String,
-          why: turn['why'] as String?,
-        );
-      }
-      yield Align(
-        alignment: Alignment.centerRight,
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Chip(
-            label: Text(
-              turn['answer'] as String? ??
-                  _copy(context, 'I’m not sure.', '잘 모르겠어요.'),
+  Widget unavailable() {
+    final err = loadError;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            err is ApiException && err.code == 'INTAKE_RUNNING'
+                ? t(
+                    'We’re still reading your story. Try again in a moment, or carry on in your case.',
+                    '아직 이야기를 읽고 있어요. 잠시 후 다시 시도하시거나 사건 화면에서 계속하세요.',
+                  )
+                : t(
+                    'We couldn’t prepare your questions just now. Try again, or carry on in your case, where we’ll ask as we go.',
+                    '지금은 질문을 준비하지 못했어요. 다시 시도하시거나 사건 화면에서 계속하세요. 진행하면서 여쭤볼게요.',
+                  ),
+            style: const TextStyle(fontSize: 15, height: 1.55),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FilledButton(
+            onPressed: loading ? null : load,
+            child: Text(
+              loading
+                  ? t('Trying again…', '다시 시도하는 중…')
+                  : t('Try again', '다시 시도'),
             ),
           ),
         ),
-      );
-      final reply = turn['reply'] as String?;
-      if (reply != null && reply.isNotEmpty) yield assistantMessage(reply);
-      clarifying = turn['clarification'] == true && reply?.isNotEmpty == true
-          ? turn['id'] as String?
-          : null;
-    }
-    if (current != null &&
-        (clarifying == null || current['id'] != clarifying)) {
-      yield assistantMessage(
-        current['question'] as String,
-        why: current['why'] as String?,
-      );
-    }
+      ],
+    );
+  }
+
+  Widget answerBar(Json data) {
+    final b = Brand.of(context);
+    final conversational = data['messages'] is List;
+    final current = data['status'] == 'OPEN' ? data['current'] as Map? : null;
+    final chips = suggestions(data);
+    final canSend = text.text.trim().isNotEmpty && !saving;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                error!,
+                style: TextStyle(fontSize: 13, color: b.danger),
+              ),
+            ),
+          ),
+        if (chips.isNotEmpty && !saving)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Semantics(
+              label: t('Suggested answers', '추천 답변'),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final chip in chips)
+                    ActionChip(
+                      label: Text(chip),
+                      shape: StadiumBorder(side: BorderSide(color: b.line)),
+                      onPressed: () => send(chip, 'tap'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        // A card: the message across its full width, growing as it's written, and the voice and
+        // send buttons on a row of their own beneath it.
+        Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: b.panel,
+            border: Border.all(color: b.line),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: text,
+                minLines: 1,
+                maxLines: 6,
+                maxLength: conversational ? 8000 : 1500,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => send(text.text, via),
+                onChanged: (value) => setState(() {
+                  via = value == dictated ? 'voice' : 'typed';
+                  error = null;
+                }),
+                style: const TextStyle(fontSize: 16, height: 1.5),
+                decoration: InputDecoration(
+                  hintText: conversational
+                      ? t('Message', '메시지')
+                      : t('Type your answer', '답변을 입력하세요'),
+                  counterText: '',
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  IconButton(
+                    tooltip: t('Answer by voice', '말로 답하기'),
+                    style: IconButton.styleFrom(
+                      backgroundColor: b.accent.withValues(alpha: .14),
+                      foregroundColor: b.accent,
+                    ),
+                    icon: const Icon(Icons.mic_none),
+                    onPressed: saving ? null : dictate,
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.filled(
+                    tooltip: t('Send', '보내기'),
+                    icon: const Icon(Icons.arrow_upward),
+                    onPressed: canSend ? () => send(text.text, via) : null,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+          child: Row(
+            children: [
+              if (!conversational)
+                Expanded(
+                  child: Text(
+                    (current?['chips'] as List? ?? const []).isNotEmpty
+                        ? t(
+                            'Talk, type, or tap a suggestion.',
+                            '말하거나, 쓰거나, 추천 답변을 눌러 주세요.',
+                          )
+                        : t('Talk or type your answer.', '말하거나 써서 답해 주세요.'),
+                    style: TextStyle(fontSize: 13, color: b.muted),
+                  ),
+                )
+              else
+                const Spacer(),
+              TextButton(
+                onPressed: conversational
+                    ? () => context.go('$home/evidence')
+                    : saving || current == null
+                    ? null
+                    : skip,
+                child: Text(
+                  conversational
+                      ? t('Add your proof', '증거 추가하기')
+                      : t('I don’t know, skip', '모르겠어요, 건너뛰기'),
+                  style: const TextStyle(decoration: TextDecoration.underline),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final data = state, current = data?['current'] as Json?;
-    final messages = data?['messages'] as List?;
-    final conversational = messages != null;
-    final last = messages?.lastOrNull;
-    final suggestions =
-        (conversational
-                ? (last is Map && last['role'] == 'assistant'
-                      ? last['suggestions']
-                      : null)
-                : current?['chips'])
-            as List?;
-    final done = !conversational && data?['status'] == 'DONE',
-        total = (data?['total'] as int?) ?? 0;
-    final completed =
-        (data?['answered'] as int? ?? 0) + (data?['skipped'] as int? ?? 0);
-    String t(String e, String k) => _copy(context, e, k);
+    final data = state;
+    final Widget content;
+    final Widget? footer;
+    if (data == null && loadError != null) {
+      content = unavailable();
+      footer = finished();
+    } else if (data == null) {
+      content = Padding(
+        padding: const EdgeInsets.fromLTRB(16, 32, 16, 16),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: WorkingStatus(
+            preparing == 'reading'
+                ? t('Still reading your story…', '아직 이야기를 읽고 있어요…')
+                : t('Getting your questions ready…', '질문을 준비하고 있어요…'),
+          ),
+        ),
+      );
+      footer = OutlinedButton(
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+        onPressed: () => context.go('$home/evidence'),
+        child: Text(t('Skip to proof', '증거 추가로 건너뛰기')),
+      );
+    } else {
+      final said = pending;
+      final done = data['status'] == 'DONE' && data['messages'] is! List;
+      content = Semantics(
+        liveRegion: true,
+        label: data['messages'] is List
+            ? t('Your story', '나의 이야기')
+            : t('Questions about your case', '사건에 대한 질문'),
+        child: ListView(
+          controller: scroll,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          children: [
+            for (final turn in thread(data))
+              Padding(padding: const EdgeInsets.only(bottom: 12), child: turn),
+            if (said != null) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _MyBubble(text: said.text, skipped: said.skipped),
+              ),
+              Padding(
+                key: const Key('questions-saving'),
+                padding: const EdgeInsets.only(left: 38, bottom: 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TypingDots(
+                    label: t('Saving your answer', '답변을 저장하는 중'),
+                  ),
+                ),
+              ),
+            ],
+            if (done) _AiBubble(text: endMessage(data)),
+          ],
+        ),
+      );
+      footer = done ? finished() : answerBar(data);
+    }
     return _FollowupFrame(
       id: widget.caseId,
-      title: conversational ? t('Your story', '나의 이야기') : t('Questions', '질문'),
-      error: error,
-      retry: state == null && !busy ? load : null,
-      content: data == null
-          ? (busy
-                ? const Center(child: CircularProgressIndicator())
-                : const SizedBox())
-          : Column(
-              children: [
-                if (!conversational)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: LinearProgressIndicator(
-                      value: busy
-                          ? null
-                          : total == 0
-                          ? 1
-                          : (completed / total).clamp(0, 1),
-                      backgroundColor: Brand.of(context).line,
-                      color: Brand.of(context).accent,
-                      minHeight: 4,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                if (busy)
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(t('Saving your response…', '답변을 저장하는 중…')),
-                  ),
-                Expanded(
-                  child: ListView(
-                    controller: scroll,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 24,
-                    ),
-                    children: [
-                      if (conversational)
-                        for (final message in _rows(data['messages']))
-                          if (message['role'] == 'assistant')
-                            assistantMessage(message['text'] as String)
-                          else
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 16),
-                              child: Align(
-                                alignment: Alignment.centerRight,
-                                child: Text(message['text'] as String),
-                              ),
-                            )
-                      else
-                        ...thread(_rows(data['history']), current),
-                      if (!busy &&
-                          suggestions != null &&
-                          suggestions.isNotEmpty) ...[
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            for (final chip in suggestions.whereType<String>())
-                              ActionChip(
-                                label: Text(chip),
-                                onPressed: busy
-                                    ? null
-                                    : () => send(chip, 'tap'),
-                              ),
-                          ],
-                        ),
-                      ],
-                      if (done)
-                        Text(
-                          t(
-                            'That’s everything for now. Next, add any documents you have.',
-                            '지금은 여기까지입니다. 다음으로 가지고 있는 문서를 추가하세요.',
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-      footer: done
-          ? SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => context.go('${_root(widget.caseId)}/evidence'),
-                child: Text(t('Add your proof', '증거 추가하기')),
+      title: t('Questions', '질문'),
+      header: header(data),
+      content: content,
+      footer: footer,
+    );
+  }
+}
+
+class _AiBubble extends StatelessWidget {
+  const _AiBubble({required this.text, this.why});
+  final String text;
+  final String? why;
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(right: 24),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ExcludeSemantics(
+            child: CircleAvatar(
+              radius: 14,
+              backgroundColor: b.accent,
+              child: Text(
+                'i',
+                style: display(15).copyWith(color: b.onAccent, height: 1),
               ),
-            )
-          : current == null && !conversational
-          ? (busy
-                ? null
-                : OutlinedButton(
-                    onPressed: () =>
-                        context.go('${_root(widget.caseId)}/evidence'),
-                    child: Text(t('Continue to evidence', '증거 공간으로 계속')),
-                  ))
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: text,
-                  enabled: !busy,
-                  maxLines: 3,
-                  minLines: 1,
-                  decoration: InputDecoration(
-                    border: const OutlineInputBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(28)),
-                    ),
-                    hintText: conversational
-                        ? t('Message', '메시지')
-                        : t('Type your answer', '답변을 입력하세요'),
-                    prefixIcon: IconButton(
-                            tooltip: t('Dictate answer', '음성으로 답변'),
-                            icon: const Icon(Icons.mic_none),
-                            onPressed: busy
-                                ? null
-                                : () async {
-                                    if (widget.confirmRecording != null &&
-                                        (await widget.confirmRecording!(
-                                                  context,
-                                                ) !=
-                                                true ||
-                                            !context.mounted)) {
-                                      return;
-                                    }
-                                    final result =
-                                        await showModalBottomSheet<String>(
-                                          context: context,
-                                          isScrollControlled: true,
-                                          useSafeArea: true,
-                                          isDismissible: false,
-                                          enableDrag: false,
-                                          builder: (_) => VoiceIntake(
-                                            korean:
-                                                widget.tenant == 'KR' &&
-                                                Localizations.localeOf(
-                                                      context,
-                                                    ).languageCode ==
-                                                    'ko',
-                                            initialText: text.text,
-                                            maxLength: 2000,
-                                            request: widget.request,
-                                            createRecorder:
-                                                widget.createVoiceRecorder,
-                                            onReviewConsent:
-                                                widget.onReviewConsent,
-                                          ),
-                                        );
-                                    if (mounted && result != null) {
-                                      setState(() {
-                                        text.text = result;
-                                        dictated = result;
-                                      });
-                                    }
-                                  },
-                          ),
-                    suffixIcon: IconButton(
-                      tooltip: t('Send answer', '답변 보내기'),
-                      icon: const Icon(Icons.arrow_upward),
-                      onPressed: busy
-                          ? null
-                          : () => send(
-                              text.text,
-                              text.text == dictated ? 'voice' : 'typed',
-                            ),
-                    ),
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: conversational
-                        ? () => context.go('${_root(widget.caseId)}/evidence')
-                        : busy
-                        ? null
-                        : () => send(t('I’m not sure.', '잘 모르겠어요.'), 'skip'),
-                    child: Text(
-                      conversational
-                          ? t('Add your proof', '증거 추가하기')
-                          : t('I don’t know, skip', '모르겠어요, 건너뛰기'),
-                    ),
-                  ),
-                ),
-              ],
             ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    text,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      height: 1.5,
+                      color: b.text,
+                    ),
+                  ),
+                  if (why != null && why!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '${_copy(context, 'Why we ask:', '질문하는 이유:')} $why',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.45,
+                          color: b.muted,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The client's answer: a light bubble on the right. A skipped answer shows "I'm not sure."
+class _MyBubble extends StatelessWidget {
+  const _MyBubble({required this.text, this.skipped = false});
+  final String? text;
+  final bool skipped;
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return Align(
+      alignment: Alignment.centerRight,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * .85 - 32,
+        ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: b.raised,
+            border: Border.all(color: b.line),
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomLeft: Radius.circular(18),
+              bottomRight: Radius.circular(4),
+            ),
+          ),
+          child: skipped || text == null
+              ? Text(
+                  _copy(context, 'I’m not sure.', '잘 모르겠어요.'),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontStyle: FontStyle.italic,
+                    color: b.muted,
+                  ),
+                )
+              : Text(
+                  text!,
+                  style: TextStyle(fontSize: 15, height: 1.5, color: b.text),
+                ),
+        ),
+      ),
     );
   }
 }
@@ -996,7 +1306,12 @@ class _ProofState extends State<CaseProof> {
                 section(t('Suggested for your case', '내 사건에 도움이 될 자료')),
                 const Divider(),
                 if (loadingSuggestions)
-                  Text(t('Looking for suggestions…', '추천 자료를 찾고 있습니다…'))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: WorkingStatus(
+                      t('Looking for suggestions…', '추천 자료를 찾고 있습니다…'),
+                    ),
+                  )
                 else if (suggestionsFailed) ...[
                   Text(
                     t(

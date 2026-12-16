@@ -123,6 +123,7 @@ void main() {
       );
       expect(find.byType(LinearProgressIndicator), findsNothing);
       await t.enterText(find.byType(TextField), question);
+      await t.pump();
       await t.tap(find.byIcon(Icons.arrow_upward));
       await t.pumpAndSettle();
       await t.pumpWidget(const SizedBox());
@@ -211,7 +212,8 @@ void main() {
     await t.pumpAndSettle();
     Future<void> send(String text) async {
       await t.enterText(find.byType(TextField), text);
-      await t.tap(find.byTooltip('Send answer'));
+      await t.pump();
+      await t.tap(find.byTooltip('Send'));
       await t.pumpAndSettle();
     }
 
@@ -246,6 +248,109 @@ void main() {
     expect(find.text('Where did this happen?'), findsNWidgets(2));
     expect(find.text('What do you want to happen?'), findsOneWidget);
     expect(progress(), 2 / 3);
+  });
+
+  testWidgets(
+    'Questions wait with a visible status while the story is read and the list is written',
+    (t) async {
+      var tries = 0;
+      Future<dynamic> api(String method, String path, {Object? body}) async {
+        tries++;
+        if (tries == 1) {
+          throw const ApiException(409, 'Reading', code: 'INTAKE_RUNNING');
+        }
+        if (tries == 2) {
+          throw const ApiException(409, 'Writing', code: 'QUESTIONS_PREPARING');
+        }
+        return {
+          'status': 'OPEN',
+          'total': 2,
+          'answered': 0,
+          'skipped': 0,
+          'history': [],
+          'current': {
+            'id': 'place',
+            'question': 'Where did this happen?',
+            'why': 'The rules depend on where.',
+            'chips': ['England', 'Scotland'],
+          },
+        };
+      }
+
+      await t.pumpWidget(
+        MaterialApp(
+          home: CaseQuestions(
+            caseId: 'c1',
+            tenant: 'UK',
+            request: api,
+            openClient: (_) async => true,
+          ),
+        ),
+      );
+      await t.pump();
+      await t.pump();
+      expect(find.text('Still reading your story…'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Skip to proof'), findsOneWidget);
+      await t.pump(const Duration(seconds: 2));
+      await t.pump();
+      expect(find.text('Getting your questions ready…'), findsOneWidget);
+      await t.pump(const Duration(seconds: 2));
+      await t.pumpAndSettle();
+      expect(find.text('Where did this happen?'), findsOneWidget);
+      expect(
+        find.text('Why we ask: The rules depend on where.'),
+        findsOneWidget,
+      );
+      expect(find.text('0 of 2 details'), findsOneWidget);
+      expect(find.text('Scotland'), findsOneWidget);
+      expect(find.text('Talk, type, or tap a suggestion.'), findsOneWidget);
+      expect(tries, 3);
+    },
+  );
+
+  testWidgets('Questions that cannot be prepared offer to try again', (
+    t,
+  ) async {
+    var fail = true;
+    Future<dynamic> api(String method, String path, {Object? body}) async {
+      if (fail) throw const ApiException(422, 'Nope', code: 'QUESTIONS_FAILED');
+      return {
+        'status': 'DONE',
+        'total': 1,
+        'answered': 1,
+        'skipped': 0,
+        'history': [],
+        'current': null,
+      };
+    }
+
+    await t.pumpWidget(
+      MaterialApp(
+        home: CaseQuestions(
+          caseId: 'c1',
+          tenant: 'KR',
+          request: api,
+          openClient: (_) async => true,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(
+      find.textContaining('We couldn’t prepare your questions just now.'),
+      findsOneWidget,
+    );
+    expect(find.text('Open my case'), findsOneWidget);
+    fail = false;
+    await t.tap(find.text('Try again'));
+    await t.pumpAndSettle();
+    expect(
+      find.text(
+        'That’s everything I need. Next, add any documents you have, like letters, payslips or a contract.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Add your proof'), findsOneWidget);
   });
 
   testWidgets(
@@ -405,23 +510,23 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('What outcome would you like?'), findsOneWidget);
       await t.enterText(find.byType(TextField), 'Return my deposit');
-      await t.tap(find.byTooltip('Send answer'));
       await t.pump();
-      expect(find.text('Saving your response…'), findsOneWidget);
-      expect(
-        t
-            .widget<LinearProgressIndicator>(
-              find.byType(LinearProgressIndicator),
-            )
-            .value,
-        isNull,
-      );
+      await t.tap(find.byTooltip('Send'));
+      await t.pump();
+      // The answer shows at once, with the AI's typing dots while it's saved.
+      expect(find.byKey(const Key('questions-saving')), findsOneWidget);
+      expect(find.text('Return my deposit'), findsOneWidget);
+      expect(find.text('I don’t know, skip'), findsOneWidget);
       expect(posts.length, 1);
       pending.complete();
       await t.pumpAndSettle();
-      expect(find.text('Saving your response…'), findsNothing);
-      expect(find.text('Return my deposit'), findsOneWidget);
-      await t.tap(find.byTooltip('Send answer'));
+      expect(find.byKey(const Key('questions-saving')), findsNothing);
+      expect(find.text('Try again'), findsOneWidget);
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Return my deposit',
+      );
+      await t.tap(find.byTooltip('Send'));
       await t.pumpAndSettle();
       expect(posts.last, {
         'questionId': 'goal',
