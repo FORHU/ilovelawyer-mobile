@@ -22,6 +22,7 @@ jobs:
     env:
       MOBILE_API_ORIGIN: ${{ vars.MOBILE_API_ORIGIN }}
       CLIENT_WEB_TIER: ${{ vars.CLIENT_WEB_TIER }}
+      MOBILE_TURNSTILE_SITE_KEY: ${{ vars.MOBILE_TURNSTILE_SITE_KEY }}
       EXPECTED_CERT: ${{ vars.ANDROID_UPLOAD_CERT_SHA256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -44,6 +45,8 @@ jobs:
           echo "VERSION_CODE=$version_code" >> "$GITHUB_ENV"
           [[ "$EXPECTED_CERT" =~ ^[A-F0-9]{64}$ ]] || { echo 'Configure ANDROID_UPLOAD_CERT_SHA256 with the Play upload certificate fingerprint.'; exit 1; }
           [[ "$CLIENT_WEB_TIER" == dev || "$CLIENT_WEB_TIER" == production ]] || { echo 'Configure CLIENT_WEB_TIER as dev or production.'; exit 1; }
+          # Without it the support form has no Turnstile check, and a production API refuses it.
+          [[ -n "$MOBILE_TURNSTILE_SITE_KEY" ]] || { echo 'Configure MOBILE_TURNSTILE_SITE_KEY with the client website Turnstile site key.'; exit 1; }
           python3 - <<'PY'
           import os
           from urllib.parse import urlsplit
@@ -61,7 +64,11 @@ jobs:
           ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
           ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
           ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          # The API's Web OAuth client (its GOOGLE_CLIENT_ID): without it the app hides Google sign-in.
+          MOBILE_GOOGLE_SERVER_CLIENT_ID: ${{ secrets.MOBILE_GOOGLE_SERVER_CLIENT_ID }}
         run: |
+          [[ "$MOBILE_GOOGLE_SERVER_CLIENT_ID" =~ ^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$ ]] \
+            || { echo 'Configure MOBILE_GOOGLE_SERVER_CLIENT_ID in android-signing with the API Web OAuth client ID.'; exit 1; }
           : "${KEYSTORE_BASE64:?Configure ANDROID_KEYSTORE_BASE64 in android-signing}"
           : "${ANDROID_UPLOAD_STORE_PASSWORD:?Missing upload store password}"
           : "${ANDROID_UPLOAD_KEY_ALIAS:?Missing upload key alias}"
@@ -72,7 +79,9 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_UPLOAD_STORE_FILE"
           unset KEYSTORE_BASE64
           flutter build appbundle --release --build-number="$VERSION_CODE" \
-            --dart-define="MOBILE_API_ORIGIN=$MOBILE_API_ORIGIN" --dart-define="CLIENT_WEB_TIER=$CLIENT_WEB_TIER"
+            --dart-define="MOBILE_API_ORIGIN=$MOBILE_API_ORIGIN" --dart-define="CLIENT_WEB_TIER=$CLIENT_WEB_TIER" \
+            --dart-define="MOBILE_GOOGLE_SERVER_CLIENT_ID=$MOBILE_GOOGLE_SERVER_CLIENT_ID" \
+            --dart-define="MOBILE_TURNSTILE_SITE_KEY=$MOBILE_TURNSTILE_SITE_KEY"
           mkdir -p release
           cp build/app/outputs/bundle/release/app-release.aab release/app-release.aab
           jarsigner -verify release/app-release.aab
