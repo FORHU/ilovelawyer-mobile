@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:mime/mime.dart';
 import 'original_web.dart' if (dart.library.io) 'original_native.dart';
 
 typedef DocumentsRequest =
@@ -105,7 +106,8 @@ class PendingEvidence {
   Object? _created;
   String? _uploadedKey;
   int? _length;
-  String get contentType => file.mimeType ?? 'application/octet-stream';
+  String get contentType =>
+      file.mimeType ?? lookupMimeType(file.name) ?? 'application/octet-stream';
   bool get needsConfirmation => _uploadedKey != null;
 }
 
@@ -297,6 +299,54 @@ class DocumentsRepository {
     final path = stageDraft
         ? '${_case(caseId)}/evidence/drafts'
         : '${_case(caseId)}/documents';
+    final document = await _upload(
+      path,
+      item,
+      control,
+      progress: progress,
+      confirming: confirming,
+      stageDraft: stageDraft,
+      suggestionId: suggestionId,
+      confirmPath: path,
+    );
+    // A single upload can't name a folder, so it's moved into the open one once it's on the case.
+    final id = document?['id'];
+    if (item.folderId != null && !item._placed && id is String) {
+      await moveToFolder(caseId, [id], item.folderId);
+      item._placed = true;
+    }
+    return document;
+  }
+
+  Future<Map<String, dynamic>> uploadConversationFile(
+    String conversationId,
+    PendingEvidence item,
+    UploadControl control,
+  ) async {
+    final path =
+        '/client/conversations/${Uri.encodeComponent(conversationId)}/uploads';
+    return await _upload(
+          path,
+          item,
+          control,
+          progress: (_, _) {},
+          confirming: () {},
+          confirmPath: '$path/confirm',
+        )
+        as Map<String, dynamic>;
+  }
+
+  /// Returns the document the confirmation created, or null for an evidence draft.
+  Future<Map<String, dynamic>?> _upload(
+    String path,
+    PendingEvidence item,
+    UploadControl control, {
+    required String confirmPath,
+    required void Function(int, int) progress,
+    required void Function() confirming,
+    bool stageDraft = false,
+    String? suggestionId,
+  }) async {
     final file = item.file;
     final size = item._length ??= await file.length();
     control.ensureActive();
@@ -363,7 +413,7 @@ class DocumentsRepository {
     // A lost confirmation response must not create a second grant for the same file.
     final created = item._created ??= await request(
       'POST',
-      path,
+      confirmPath,
       body: {
         'key': item._uploadedKey,
         'name': file.name,
@@ -372,14 +422,7 @@ class DocumentsRepository {
         if (item.folder != null) 'category': item.folder,
       },
     );
-    final document = created is Map ? created.cast<String, dynamic>() : null;
-    // A single upload can't name a folder, so it's moved into the open one once it's on the case.
-    final id = document?['id'];
-    if (item.folderId != null && !item._placed && id is String) {
-      await moveToFolder(caseId, [id], item.folderId);
-      item._placed = true;
-    }
-    return document;
+    return created is Map ? created.cast<String, dynamic>() : null;
   }
 
   String _folders(String caseId) => '${_case(caseId)}/folders';

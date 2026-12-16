@@ -163,6 +163,8 @@ List<TourStep> caseTourSteps({
         'AI가 알려 주신 내용에서 시작해 빠진 부분을 묻습니다. 편하게 답해 주세요.',
       ),
       target: 'composer',
+      // The case page links to its conversation instead of holding the chat.
+      fallback: 'tab-chat',
     ),
     TourStep(
       'tab-overview',

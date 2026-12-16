@@ -161,30 +161,33 @@ class ClientSettings extends StatelessWidget {
             ),
             BrandPanel(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Column(
-                children: [
-                  for (final (i, item) in group.value.indexed) ...[
-                    if (i > 0) const Divider(height: 1, indent: 52),
-                    ListTile(
-                      minTileHeight: 56,
-                      leading: Icon(item.$3, size: 20),
-                      title: Text(
-                        item.$2,
-                        style: const TextStyle(fontSize: 15),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  children: [
+                    for (final (i, item) in group.value.indexed) ...[
+                      if (i > 0) const Divider(height: 1, indent: 52),
+                      ListTile(
+                        minTileHeight: 56,
+                        leading: Icon(item.$3, size: 20),
+                        title: Text(
+                          item.$2,
+                          style: const TextStyle(fontSize: 15),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right,
+                          size: 18,
+                          color: Brand.of(context).muted,
+                        ),
+                        onTap: () => context.push(
+                          item.$1 == 'support'
+                              ? '/support?from=/settings'
+                              : '/settings?section=${item.$1}',
+                        ),
                       ),
-                      trailing: Icon(
-                        Icons.chevron_right,
-                        size: 18,
-                        color: Brand.of(context).muted,
-                      ),
-                      onTap: () => context.push(
-                        item.$1 == 'support'
-                            ? '/support?from=/settings'
-                            : '/settings?section=${item.$1}',
-                      ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ],

@@ -72,13 +72,11 @@ void main() {
           expect(session.tenantCode, market.key);
           mark('sign-in');
           await tap(find.byIcon(Icons.add));
-          if (market.key != 'PH') {
-            await tap(
-              find.text(
-                tr('Prefer a form? Fill it in instead', '양식이 편하신가요? 양식으로 작성하기'),
-              ),
-            );
-          }
+          await tap(
+            find.text(
+              tr('Prefer a form? Fill it in instead', '양식이 편하신가요? 양식으로 작성하기'),
+            ),
+          );
           await visible(t, key('case-title'));
           await t.enterText(key('case-title'), title);
           await tap(find.text(tr('Choose type of issue', '문제 유형 선택')));

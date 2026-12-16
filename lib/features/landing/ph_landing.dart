@@ -182,8 +182,8 @@ class _PhilippinesLandingState extends State<PhilippinesLanding> {
                   'Add contracts, letters and photos to your case, and find them again when you need them.',
                 ),
                 (
-                  'AI help and lawyers · Coming soon',
-                  'AI help with your case, and approved lawyers in the Philippines.',
+                  'Tell your story',
+                  'Use English or Filipino to prepare your case brief. You can add details or correct them in chat.',
                 ),
               ])
                 Padding(

@@ -603,16 +603,15 @@ class _CreateCaseState extends State<CreateCase> {
           : 900,
       decoration: input(t('Tell us what happened.', '자세히 알려 주세요.')),
     ),
-    if (widget.tenant != 'PH')
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          key: const Key('voice-start'),
-          onPressed: busy ? null : recordStory,
-          icon: const Icon(Icons.mic_none),
-          label: Text(t('Add by voice', '음성으로 추가하기')),
-        ),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        key: const Key('voice-start'),
+        onPressed: busy ? null : recordStory,
+        icon: const Icon(Icons.mic_none),
+        label: Text(t('Add by voice', '음성으로 추가하기')),
       ),
+    ),
     label(t('What outcome would you like? (optional)', '어떤 결과를 원하시나요? (선택)')),
     TextField(
       controller: outcome,

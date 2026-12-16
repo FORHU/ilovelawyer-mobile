@@ -364,7 +364,7 @@ class WebClosingSections extends StatelessWidget {
       onPressed: action,
       child: Text(label),
     );
-    return ColoredBox(
+    return Material(
       color: nightPanel,
       child: Column(
         children: [

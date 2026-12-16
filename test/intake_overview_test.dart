@@ -412,7 +412,6 @@ void main() {
             tenant: tenant,
             openClient: (_) async => true,
             id: 'c1',
-            overview: true,
           ),
         ),
       );

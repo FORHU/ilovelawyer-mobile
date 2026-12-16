@@ -121,13 +121,32 @@ class ApiClient {
         .send(request)
         .timeout(const Duration(seconds: 30));
     if (response.statusCode != 200) {
-      await response.stream.listen(null).cancel();
+      String? code;
+      if (response.statusCode == 409) {
+        final bytes = <int>[];
+        await for (final chunk in response.stream.timeout(
+          const Duration(seconds: 30),
+        )) {
+          if (bytes.length + chunk.length > 8192) break;
+          bytes.addAll(chunk);
+        }
+        try {
+          final body = jsonDecode(utf8.decode(bytes));
+          if (body is Map && body['code'] is String) {
+            code = body['code'] as String;
+          }
+        } on FormatException {
+          // A non-JSON response still reports the HTTP conflict below.
+        }
+      } else {
+        await response.stream.listen(null).cancel();
+      }
       throw ApiException(response.statusCode, switch (response.statusCode) {
         403 || 404 => 'This file is unavailable.',
         416 => 'The file could not be read. Refresh and try again.',
         503 => 'File storage is temporarily unavailable. Try again.',
         _ => 'Could not open this file. Try again.',
-      });
+      }, code: code);
     }
     return response;
   }

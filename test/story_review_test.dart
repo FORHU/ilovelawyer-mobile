@@ -15,75 +15,79 @@ Future<void> pumpFor(WidgetTester tester, Duration total) async {
 }
 
 void main() {
-  testWidgets(
-    'existing draft requires consent and creates once using the story route',
-    (tester) async {
-      const text = 'The deposit was never returned.';
-      var allow = false;
-      final pending = Completer<void>();
-      final created = <String>[];
-      final sent = <String>[];
-      final attachments = <String>[];
-      final requests = <Object?>[];
-      await tester.pumpWidget(
-        MaterialApp(
-          home: CreateCase(
-            tenant: 'UK',
-            initialDraft: const IntakeDraft(story: text),
-            openClient: (_) async => true,
-            confirmConsent: (_) async => allow,
-            onCreated: (_, _) => fail('form callback'),
-            pickFiles: () async => [XFile('sample.txt')],
-            onStoryCreated: (id, files, story) {
-              created.add(id);
-              sent.add(story);
-              attachments.addAll(files.map((file) => file.name));
-            },
-            repo: CaseRepository((method, path, {body}) async {
-              expect(path, '/client/cases/story');
-              expect(method, 'POST');
-              requests.add(body);
-              await pending.future;
-              return {
-                'case': {'id': 'saved'},
-              };
-            }),
+  for (final market in ['UK', 'PH']) {
+    testWidgets(
+      '$market existing draft requires consent and creates once using the story route',
+      (tester) async {
+        final text = market == 'PH'
+            ? 'Ako ang tenant sa Cebu City. Wala pang reklamo. Gusto kong maghanda.'
+            : 'The deposit was never returned.';
+        var allow = false;
+        final pending = Completer<void>();
+        final created = <String>[];
+        final sent = <String>[];
+        final attachments = <String>[];
+        final requests = <Object?>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CreateCase(
+              tenant: market,
+              initialDraft: IntakeDraft(story: text),
+              openClient: (_) async => true,
+              confirmConsent: (_) async => allow,
+              onCreated: (_, _) => fail('form callback'),
+              pickFiles: () async => [XFile('sample.txt')],
+              onStoryCreated: (id, files, story) {
+                created.add(id);
+                sent.add(story);
+                attachments.addAll(files.map((file) => file.name));
+              },
+              repo: CaseRepository((method, path, {body}) async {
+                expect(path, '/client/cases/story');
+                expect(method, 'POST');
+                requests.add(body);
+                await pending.future;
+                return {
+                  'case': {'id': 'saved'},
+                };
+              }),
+            ),
           ),
-        ),
-      );
-      expect(find.text('Tell us about your situation.'), findsOneWidget);
-      final picker = find.text('Attach files (optional)');
-      await tester.ensureVisible(picker);
-      await tester.tap(picker);
-      await tester.pumpAndSettle();
-      expect(find.text('sample.txt'), findsOneWidget);
-      final send = find.byKey(const Key('story-send'));
-      await tester.tap(send);
-      await tester.pumpAndSettle();
-      expect(requests, isEmpty);
-      expect(created, isEmpty);
-      expect(
-        find.text(
-          'We can’t read your story until you agree to how sensitive information is handled. You can fill in the form instead.',
-        ),
-        findsOneWidget,
-      );
-      allow = true;
-      await tester.tap(send);
-      await tester.pump();
-      expect(find.text('Saving your story…'), findsOneWidget);
-      expect(tester.widget<FilledButton>(send).onPressed, isNull);
-      expect(created, isEmpty);
-      pending.complete();
-      await tester.pumpAndSettle();
-      expect(requests, [
-        {'text': text},
-      ]);
-      expect(created, ['saved']);
-      expect(sent, [text]);
-      expect(attachments, ['sample.txt']);
-    },
-  );
+        );
+        expect(find.text('Tell us about your situation.'), findsOneWidget);
+        final picker = find.text('Attach files (optional)');
+        await tester.ensureVisible(picker);
+        await tester.tap(picker);
+        await tester.pumpAndSettle();
+        expect(find.text('sample.txt'), findsOneWidget);
+        final send = find.byKey(const Key('story-send'));
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(requests, isEmpty);
+        expect(created, isEmpty);
+        expect(
+          find.text(
+            'We can’t read your story until you agree to how sensitive information is handled. You can fill in the form instead.',
+          ),
+          findsOneWidget,
+        );
+        allow = true;
+        await tester.tap(send);
+        await tester.pump();
+        expect(find.text('Saving your story…'), findsOneWidget);
+        expect(tester.widget<FilledButton>(send).onPressed, isNull);
+        expect(created, isEmpty);
+        pending.complete();
+        await tester.pumpAndSettle();
+        expect(requests, [
+          {'text': text},
+        ]);
+        expect(created, ['saved']);
+        expect(sent, [text]);
+        expect(attachments, ['sample.txt']);
+      },
+    );
+  }
 
   testWidgets(
     'a new story starts on the choice of talking or typing, and keeps a draft',
@@ -258,11 +262,15 @@ void main() {
     },
   );
 
-  testWidgets('a fix is sent with the case and read again', (tester) async {
-    var fixed = false;
+  testWidgets('a fix is sent into the case conversation and read again', (
+    tester,
+  ) async {
+    var fixed = false, rereads = 0;
     final bodies = <Object?>[];
     final repo = CaseRepository((method, path, {body}) async {
       if (path.endsWith('/intake')) {
+        // The first look after the fix finds it still being read.
+        if (fixed && rereads++ == 0) return {'status': 'RUNNING'};
         return {
           'status': 'READY',
           'summary': fixed ? 'Corrected summary' : 'Original summary',
@@ -275,11 +283,23 @@ void main() {
       if (path.endsWith('/questions')) {
         return {'status': 'DONE', 'total': 0, 'history': []};
       }
-      if (path == '/client/cases/c1/story') {
-        bodies.add(body);
+      if (path == '/client/conversations') {
+        expect((body as Map)['caseId'], 'c1');
+        return {
+          'id': 'thread',
+          'caseId': 'c1',
+          'documents': [],
+          'messages': [],
+        };
+      }
+      if (path == '/client/conversations/thread/turns?viewCaseId=c1') {
+        bodies.add((body as Map)['text']);
         fixed = true;
         return {
-          'intake': {'status': 'RUNNING'},
+          'id': 'thread',
+          'caseId': 'c1',
+          'documents': [],
+          'messages': [],
         };
       }
       return {'id': 'c1', 'title': 'Deposit', 'documents': []};
@@ -311,9 +331,7 @@ void main() {
     await tester.tap(send);
     await tester.pump();
     await tester.pump();
-    expect(bodies, [
-      {'text': 'It was £720, not £820.'},
-    ]);
+    expect(bodies, ['It was £720, not £820.']);
     expect(find.text('Understanding your story…'), findsOneWidget);
     await pumpFor(tester, const Duration(seconds: 2));
     await tester.pumpAndSettle();

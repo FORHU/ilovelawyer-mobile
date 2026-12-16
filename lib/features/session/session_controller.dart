@@ -369,9 +369,27 @@ class SessionController extends ChangeNotifier {
     required Future<void> abort,
     required int expectedSize,
     required Future<void> Function(List<int>) write,
+  }) => _readFile(path, abort: abort, expectedSize: expectedSize, write: write);
+
+  Future<void> readCaseSummary(
+    String id,
+    String language, {
+    required Future<void> abort,
+    required Future<void> Function(List<int>) write,
+  }) => _readFile(
+    '/client/cases/${Uri.encodeComponent(id)}/export?lang=${Uri.encodeQueryComponent(language)}',
+    abort: abort,
+    write: write,
+  );
+
+  Future<void> _readFile(
+    String path, {
+    required Future<void> abort,
+    int? expectedSize,
+    required Future<void> Function(List<int>) write,
   }) async {
     const limit = 100 * 1024 * 1024;
-    if (expectedSize < 0 || expectedSize > limit) {
+    if (expectedSize != null && (expectedSize < 0 || expectedSize > limit)) {
       throw const ApiException(413, 'File exceeds the mobile size limit.');
     }
     final generation = _generation;
@@ -408,20 +426,28 @@ class SessionController extends ChangeNotifier {
       final canceled = stop.future.then((_) => chunks.cancel());
       try {
         check();
-        if (response.contentLength != null &&
-            response.contentLength != expectedSize) {
+        final size = expectedSize ?? response.contentLength;
+        if (size == null ||
+            size < 0 ||
+            size > limit ||
+            (expectedSize == null &&
+                response.headers['content-type']?.split(';').first.trim() !=
+                    'application/pdf')) {
+          throw const ApiException(502, 'Invalid case summary download.');
+        }
+        if (response.contentLength != null && response.contentLength != size) {
           throw const ApiException(502, 'File size mismatch. Try again.');
         }
         while (await chunks.moveNext()) {
           check();
           total += chunks.current.length;
-          if (total > expectedSize) {
+          if (total > size) {
             throw const ApiException(502, 'File size mismatch.');
           }
           await write(chunks.current);
         }
         check();
-        if (total != expectedSize) {
+        if (total != size) {
           throw const ApiException(502, 'Incomplete file. Try again.');
         }
       } finally {

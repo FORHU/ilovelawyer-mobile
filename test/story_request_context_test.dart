@@ -53,6 +53,12 @@ void main() {
           'history': [],
           'current': {'id': 'q', 'question': 'What happened next?'},
         },
+        '/api/client/conversations' => {
+          'id': 'thread',
+          'caseId': 'new-case',
+          'messages': [],
+          'documents': [],
+        },
         '/api/client/cases/new-case/questions/skip' => {
           'total': 1,
           'status': 'DONE',
@@ -109,10 +115,12 @@ void main() {
     expect(find.text('Here’s your story so far'), findsOneWidget);
     await tester.tap(find.text('Continue conversation'));
     await tester.pumpAndSettle();
-    expect(find.text('What happened next?'), findsOneWidget);
-    await tester.tap(find.text('I don’t know, skip'));
+    expect(find.byKey(const Key('conversation-input')), findsOneWidget);
+    expect(find.text('What happened next?'), findsNothing);
+    router.pop();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add your proof'));
+    // A story that was understood leaves proof to the case; its evidence page is the same route.
+    router.push('/cases/new-case/evidence');
     await tester.pumpAndSettle();
     expect(find.text('screenshot.png'), findsOneWidget);
     expect(find.text('Add the original email'), findsOneWidget);

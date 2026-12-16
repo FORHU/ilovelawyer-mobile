@@ -3,7 +3,10 @@ import '../documents/add_proof_sheet.dart';
 import 'dart:math' as math;
 
 import '../documents/original_preview.dart';
-import 'case_interview.dart';
+import 'case_summary_download.dart';
+import '../session/session_controller.dart';
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'story_attachments.dart';
 import '../../design_system/theme.dart';
 import 'client_shell.dart';
@@ -627,6 +630,14 @@ class _MyCasesState extends State<MyCases> {
                 );
               },
             ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () => context.push('/conversations'),
+                icon: const Icon(Icons.forum_outlined),
+                label: Text(label(context, 'My conversations', '내 대화')),
+              ),
+            ),
             const SizedBox(height: 18),
             TextField(
               decoration: InputDecoration(
@@ -801,10 +812,9 @@ class CaseDetails extends StatelessWidget {
     required this.tenant,
     required this.openClient,
     required this.id,
-    this.overview = false,
+    this.session,
     this.showLawyer = false,
     this.attachments,
-    this.onReviewConsent,
     this.tour,
   });
   final CaseRepository repo;
@@ -812,13 +822,11 @@ class CaseDetails extends StatelessWidget {
 
   /// Where the client is in the guided tour; none, no tour.
   final TourProgress? tour;
-
-  /// Opens the AI consent screen, for the chat's mic when transcription needs consent.
-  final Future<void> Function(BuildContext)? onReviewConsent;
   final String tenant;
   final Future<bool> Function(Uri) openClient;
   final String id;
-  final bool overview, showLawyer;
+  final SessionController? session;
+  final bool showLawyer;
   final StoryAttachments? attachments;
   @override
   Widget build(BuildContext context) => CaseTourHost(
@@ -842,7 +850,7 @@ class CaseDetails extends StatelessWidget {
               lawyers: tenant != 'PH',
               credits: tenant != 'KR',
             );
-            if (!overview && !showLawyer) {
+            if (!showLawyer) {
               host?.firstVisit(
                 steps: tourSteps,
                 countCases: () async => (await repo.list()).length,
@@ -915,17 +923,26 @@ class CaseDetails extends StatelessWidget {
                         },
                         itemBuilder: (_) => [
                           PopupMenuItem(
-                            value: 'questions',
-                            child: Text(ko ? '추가 질문' : 'Follow-up questions'),
+                            value: 'conversation',
+                            child: Text(
+                              ko ? '대화 계속하기' : 'Continue conversation',
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'map',
+                            child: Text(ko ? '사건 관계도' : 'Case map'),
                           ),
                           PopupMenuItem(
                             value: 'evidence',
                             child: Text(ko ? '증거 추가' : 'Add proof'),
                           ),
-                          PopupMenuItem(
-                            value: 'lawyer',
-                            child: Text(ko ? '상담 요청' : 'Consultation request'),
-                          ),
+                          if (tenant != 'PH')
+                            PopupMenuItem(
+                              value: 'lawyer',
+                              child: Text(
+                                ko ? '상담 요청' : 'Consultation request',
+                              ),
+                            ),
                           PopupMenuItem(
                             key: const ValueKey('case-guide'),
                             value: 'guide',
@@ -958,50 +975,6 @@ class CaseDetails extends StatelessWidget {
                               caseDate(context, c.updatedAt!),
                   ),
                 ),
-                // While the case's questions are under way: how many are left, or the
-                // conversation to go back to. Reads them without starting them.
-                CaseLoadOptional(
-                  request: () => repo.request(
-                    'GET',
-                    '/client$path/questions?mode=conversation',
-                  ),
-                  render: (data) {
-                    if ((data['messages'] as List?)?.isNotEmpty == true) {
-                      return Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: TextButton.icon(
-                          key: const Key('case-continue-conversation'),
-                          onPressed: () => context.push('$path/questions'),
-                          iconAlignment: IconAlignment.end,
-                          icon: const Icon(Icons.arrow_forward, size: 14),
-                          label: Text(
-                            ko ? '대화 계속하기' : 'Continue conversation',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        ),
-                      );
-                    }
-                    final total = data['total'] as int? ?? 0;
-                    final done =
-                        (data['answered'] as int? ?? 0) +
-                        (data['skipped'] as int? ?? 0);
-                    final count = total - done;
-                    if (count <= 0 || data['status'] == 'DONE') {
-                      return const SizedBox.shrink();
-                    }
-                    return _NextStep(
-                      done: done,
-                      total: total,
-                      title: ko
-                          ? '사건을 마무리하려면 질문이 $count개 남았어요.'
-                          : '$count ${count == 1 ? 'question' : 'questions'} left to finish your case.',
-                      onTap: () => context.push('$path/questions'),
-                    );
-                  },
-                ),
                 const SizedBox(height: 8),
                 _CaseTabs(
                   keys: [
@@ -1010,8 +983,8 @@ class CaseDetails extends StatelessWidget {
                     host?.keyFor('tab-docs'),
                   ],
                   items: [
-                    (ko ? '인터뷰' : 'Interview', !overview && !showLawyer, path),
-                    (ko ? '개요' : 'Overview', overview, '$path?tab=overview'),
+                    (ko ? '대화' : 'Conversation', false, '$path/conversation'),
+                    (ko ? '개요' : 'Overview', !showLawyer, '$path?tab=overview'),
                     (
                       AppLocalizations.of(context)!.documents,
                       false,
@@ -1039,19 +1012,6 @@ class CaseDetails extends StatelessWidget {
                             caseId: id,
                             documents: docs,
                           ),
-                        )
-                      : !overview
-                      ? CaseInterview(
-                          key: host?.keyFor('composer'),
-                          id: id,
-                          tenant: tenant,
-                          repo: repo,
-                          onReviewConsent: onReviewConsent,
-                          documents: docs,
-                          placeKnown: tenant == 'UK'
-                              ? c.outsideUk ||
-                                    (c.ukJurisdiction?.isNotEmpty ?? false)
-                              : c.location.trim().isNotEmpty,
                         )
                       : ListView(
                           padding: const EdgeInsets.fromLTRB(22, 26, 22, 32),
@@ -1127,6 +1087,17 @@ class CaseDetails extends StatelessWidget {
                               tenant: tenant,
                             ),
                             const SizedBox(height: 26),
+                            if (session != null &&
+                                !kIsWeb &&
+                                (defaultTargetPlatform ==
+                                        TargetPlatform.android ||
+                                    defaultTargetPlatform ==
+                                        TargetPlatform.iOS))
+                              CaseSummaryDownload(
+                                session: session!,
+                                caseId: id,
+                                korean: ko,
+                              ),
                             _CaseActions(
                               addProof: () async {
                                 if (await showAddProofSheet(
@@ -1140,7 +1111,6 @@ class CaseDetails extends StatelessWidget {
                               },
                               path: path,
                               caseId: id,
-                              lawyers: tenant != 'PH',
                             ),
                             if (aiOpen) ...[
                               const SizedBox(height: 22),
@@ -1174,79 +1144,6 @@ Future<void> _openOriginal(
         context,
       ).showSnackBar(SnackBar(content: Text(strings.openFailed)));
     }
-  }
-}
-
-/// Ivory card that points to the next thing to do on a case.
-class _NextStep extends StatelessWidget {
-  const _NextStep({
-    required this.done,
-    required this.total,
-    required this.title,
-    required this.onTap,
-  });
-  final int done, total;
-  final String title;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final b = Brand.of(context);
-    final ko = korean(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-      child: Material(
-        color: b.inverse,
-        borderRadius: BorderRadius.circular(18),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
-            child: Row(
-              children: [
-                ProgressRing(
-                  value: total == 0 ? 0 : done / total,
-                  size: 54,
-                  label: '$done/$total',
-                  semanticLabel: ko
-                      ? '질문 $total개 중 $done개 완료'
-                      : '$done of $total questions done',
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xff9a7420)
-                      : brass,
-                  track: b.onInverse.withValues(alpha: .15),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        ko ? '다음 단계' : 'Next step',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1.2,
-                          color: Theme.of(context).brightness == Brightness.dark
-                              ? const Color(0xff7a5a12)
-                              : brassSoft,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        title,
-                        style: display(17).copyWith(color: b.onInverse),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.arrow_forward, size: 18, color: b.onInverse),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -1314,12 +1211,10 @@ class _CaseActions extends StatelessWidget {
   const _CaseActions({
     required this.path,
     required this.caseId,
-    required this.lawyers,
     required this.addProof,
   });
   final VoidCallback addProof;
   final String path, caseId;
-  final bool lawyers;
   @override
   Widget build(BuildContext context) {
     final b = Brand.of(context);
@@ -1365,9 +1260,9 @@ class _CaseActions extends StatelessWidget {
             Expanded(
               child: tile(
                 Icons.chat_bubble_outline,
-                ko ? '추가 질문' : 'Follow-up questions',
-                ko ? '질문에 답하기' : 'Answer a few questions',
-                () => context.push('$path/questions'),
+                ko ? '대화' : 'Conversation',
+                ko ? '대화 계속하기' : 'Continue conversation',
+                () => context.push('$path/conversation'),
               ),
             ),
             const SizedBox(width: 10),
@@ -1381,33 +1276,6 @@ class _CaseActions extends StatelessWidget {
             ),
           ],
         ),
-        if (lawyers) ...[
-          const SizedBox(height: 10),
-          Material(
-            color: b.raised,
-            borderRadius: BorderRadius.circular(18),
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              minTileHeight: 64,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-              leading: Icon(Icons.balance_outlined, color: brass),
-              title: Text(
-                ko ? '변호사 상담 요청' : 'Request a lawyer',
-                style: TextStyle(
-                  color: b.onRaised,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 14,
-                ),
-              ),
-              subtitle: Text(
-                ko ? '변호사에게 사건 검토를 요청하세요' : 'Ask a lawyer to review this case',
-                style: TextStyle(color: b.onRaisedMuted, fontSize: 12.5),
-              ),
-              trailing: const Icon(Icons.arrow_forward, size: 18, color: brass),
-              onTap: () => context.go('$path?tab=lawyer'),
-            ),
-          ),
-        ],
       ],
     );
   }

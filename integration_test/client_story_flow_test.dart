@@ -60,7 +60,10 @@ void main() {
       try {
         final before = await ids();
         await tester.pumpWidget(ClientApp(session: session));
-        await tap(find.byIcon(Icons.add));
+        await waitFor(() => find.byIcon(Icons.add).evaluate().isNotEmpty, 'case list');
+        GoRouter.of(tester.element(find.byIcon(Icons.add).first)).go(
+          market == 'PH' ? '/cases/new?mode=form' : '/cases/new?mode=story');
+        await tester.pump();
         if (market == 'PH') {
           await waitFor(
             () => find.byKey(const Key('case-title')).evaluate().isNotEmpty,

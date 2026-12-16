@@ -98,7 +98,7 @@ void main() {
   testWidgets('opens with the AI asking what happened', (tester) async {
     await pumpInterview(tester, () => []);
     expect(
-      find.textContaining('What happened? Tell me in your own words'),
+      find.textContaining('What would you like help with?'),
       findsOneWidget,
     );
   });

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
 import 'client_shell.dart';
@@ -110,7 +109,7 @@ class _CaseInterviewState extends State<CaseInterview>
         upload: upload,
       )..addListener(_attachmentsChanged);
     }
-    if (widget.tenant != 'PH') load();
+    load();
   }
 
   void _attachmentsChanged() {
@@ -533,111 +532,6 @@ class _CaseInterviewState extends State<CaseInterview>
     }
   }
 
-  Widget comingSoon(BuildContext context) {
-    final b = Brand.of(context);
-    final path = '/cases/${Uri.encodeComponent(widget.id)}';
-    Widget tile(IconData icon, String title, String note, String target) =>
-        Expanded(
-          child: Material(
-            color: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: BorderSide(color: b.line),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => context.go(target),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 96),
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(icon, size: 22, color: b.accent),
-                    const SizedBox(height: 16),
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      note,
-                      style: TextStyle(fontSize: 12.5, color: b.faint),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-      children: [
-        SizedBox(
-          height: 200,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Positioned.fill(
-                child: ExcludeSemantics(
-                  child: CustomPaint(painter: _HaloPainter(b.accent)),
-                ),
-              ),
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: b.panel,
-                  border: Border.all(color: b.accent.withValues(alpha: .6)),
-                ),
-                child: Icon(Icons.schedule, color: b.accent, size: 26),
-              ),
-            ],
-          ),
-        ),
-        Text(
-          'The AI chat is coming soon',
-          textAlign: TextAlign.center,
-          style: display(28).copyWith(color: b.text),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          "We're preparing an AI that knows the law in the Philippines. Until then, keep your case's details and documents here, and they'll be ready when it opens.",
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 14.5, height: 1.55, color: b.muted),
-        ),
-        const SizedBox(height: 24),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            tile(
-              Icons.edit_outlined,
-              'Write what happened',
-              'Dates and people',
-              '$path?tab=overview',
-            ),
-            const SizedBox(width: 10),
-            tile(
-              Icons.upload_outlined,
-              'Add documents',
-              'Receipts, messages',
-              '$path/documents',
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'Lawyers in the Philippines are coming soon.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12.5, color: b.faint),
-        ),
-      ],
-    );
-  }
-
   Widget bubble(BuildContext context, Map message) {
     final b = Brand.of(context);
     final mine = message['role'] == 'user';
@@ -838,7 +732,6 @@ class _CaseInterviewState extends State<CaseInterview>
 
   @override
   Widget build(BuildContext context) {
-    if (widget.tenant == 'PH') return comingSoon(context);
     if (loading) return const Center(child: CircularProgressIndicator());
     if (failed) {
       return Center(
@@ -861,8 +754,8 @@ class _CaseInterviewState extends State<CaseInterview>
                 'role': 'ai',
                 'text': label(
                   context,
-                  'What happened? Tell me in your own words, and I’ll keep the dates and documents together.',
-                  '무슨 일이 있었나요? 편하게 말씀해 주시면 날짜와 서류를 함께 정리해 드릴게요.',
+                  'What would you like help with? You can tell me what happened or what you want to prepare for.',
+                  '어떤 도움이 필요하신가요? 있었던 일이나 미리 준비하고 싶은 내용을 말씀해 주세요.',
                 ),
               }),
               for (final message in messages.whereType<Map>())
@@ -1099,29 +992,6 @@ class _TypingDotsState extends State<_TypingDots>
       ),
     );
   }
-}
-
-/// Concentric brass circles behind the "coming soon" mark.
-class _HaloPainter extends CustomPainter {
-  const _HaloPainter(this.color);
-  final Color color;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    for (final (r, a) in const [(44.0, .55), (76.0, .34), (108.0, .2)]) {
-      canvas.drawCircle(
-        c,
-        r,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..color = color.withValues(alpha: a),
-      );
-    }
-    canvas.drawCircle(c + const Offset(92, 0), 3.5, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(_HaloPainter old) => old.color != color;
 }
 
 /// A recording with nothing to send: silence, or no words recognised.

@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../../core/network/api_client.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
+import 'conversation_repository.dart';
 import 'story_flow.dart';
+import 'package:uuid/uuid.dart';
 
 /// Where the reading of a story is (the web's StoryReading).
 enum StoryReading {
@@ -64,6 +66,8 @@ class _StoryReviewState extends State<StoryReview> {
   bool factsAsked = false, refreshed = false;
   List<Json> facts = const [];
   late String story = widget.story?.trim() ?? '';
+  // The fix being sent, and its turn id: sending the same fix again reuses the id.
+  String? lastCorrection, correctionId;
   String? error;
   String get path => '/client/cases/${Uri.encodeComponent(widget.caseId)}';
   String t(String en, String ko) => widget.korean ? ko : en;
@@ -240,35 +244,29 @@ class _StoryReviewState extends State<StoryReview> {
       error = null;
     });
     try {
-      final state = await widget.repo.request(
-        'GET',
-        '$path/questions?mode=conversation',
+      // The fix goes into the case's conversation, as the rest of the intake does.
+      final conversations = ConversationRepository(widget.repo.request);
+      final thread = await conversations.create(
+        const Uuid().v4(),
+        caseId: widget.caseId,
       );
-      final messages = (state as Map?)?['messages'] as List?;
-      Json? next;
-      if (messages == null) {
-        final result = await widget.repo.request(
-          'POST',
-          '$path/story',
-          body: {'text': value},
-        );
-        next = (result as Map?)?['intake'] as Json?;
-      } else {
-        final updated = await widget.repo.request(
-          'POST',
-          '$path/questions/conversation',
-          body: {
-            'after': messages.isEmpty ? null : messages.last['id'],
-            'text': value,
-          },
-        );
-        questions = updated as Json?;
-        next = await widget.repo.request('GET', '$path/intake') as Json?;
+      if (lastCorrection != value) {
+        lastCorrection = value;
+        correctionId = const Uuid().v4();
       }
+      await conversations.send(
+        thread.id,
+        correctionId!,
+        value,
+        [],
+        viewCaseId: widget.caseId,
+        language: widget.korean ? 'ko' : null,
+      );
+      lastCorrection = correctionId = null;
       if (!mounted) return;
       fix.clear();
       setState(() => fixing = false);
-      beginReading(next);
+      beginReading();
     } catch (e) {
       if (mounted) {
         setState(
