@@ -60,10 +60,12 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
       );
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.code == 'EMAIL_NOT_VERIFIED' || e.statusCode == 428) {
-        await openAccount(
-          e.statusCode == 428 ? '/update-required-password' : '/verify-email',
-        );
+      if (e.statusCode == 428) {
+        await openAccount('/update-required-password');
+      } else if (e.code == 'EMAIL_NOT_VERIFIED') {
+        // Right password, unverified email: the code step sends a new code, and verifying it
+        // finishes this sign-in, keeping the session only if "Keep me signed in" was ticked.
+        await openAccount('/verify-email', extra: {'remember': '$remember'});
       } else {
         setState(() => error = e.message);
       }
@@ -104,7 +106,11 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
     }
   }
 
-  Future<void> openAccount(String path, {String? email}) async {
+  Future<void> openAccount(
+    String path, {
+    String? email,
+    Map<String, String> extra = const {},
+  }) async {
     final market = tenant;
     if (market == null) {
       setState(() => error = AppLocalizations.of(context)!.chooseMarket);
@@ -116,6 +122,7 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
       queryParameters: {
         'market': market,
         if (address.isNotEmpty) 'email': address,
+        ...extra,
       },
     );
     if (widget.onAccount != null) {

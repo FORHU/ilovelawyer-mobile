@@ -200,7 +200,7 @@ void main() {
             session: session,
             tenant: 'KR',
             path: Uri.parse('/signup'),
-            onTerms: (_, _) async {},
+            onTerms: (_, _) async => true,
             onSignIn: () {},
             googleIdToken: () async => token,
           ),
@@ -210,7 +210,7 @@ void main() {
       expect(session.googleCalls, isEmpty);
 
       token = 'signup-token';
-      await tap(tester, find.text('만 18세 이상입니다.'));
+      await tap(tester, find.text('본인은 만 18세 이상임을 확인합니다.'));
       await tap(tester, find.text('Google로 계속하기'));
       expect(session.googleCalls.single, {
         'tenant': 'KR',

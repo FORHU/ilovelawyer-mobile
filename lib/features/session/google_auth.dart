@@ -393,10 +393,14 @@ class GoogleAuthSection extends StatelessWidget {
     required this.ko,
     required this.onPressed,
     required this.onTerms,
+    this.divider = true,
   });
   final bool ko;
   final VoidCallback? onPressed;
   final VoidCallback? onTerms;
+
+  /// The "Or" line above the button: off where Google is the first choice.
+  final bool divider;
 
   @override
   Widget build(BuildContext context) {
@@ -405,21 +409,23 @@ class GoogleAuthSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 18),
-        Row(
-          children: [
-            Expanded(child: Divider(color: b.line)),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                tr('Or', '또는'),
-                style: TextStyle(fontSize: 13, color: b.muted),
+        if (divider) ...[
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(child: Divider(color: b.line)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  tr('Or', '또는'),
+                  style: TextStyle(fontSize: 13, color: b.muted),
+                ),
               ),
-            ),
-            Expanded(child: Divider(color: b.line)),
-          ],
-        ),
-        const SizedBox(height: 18),
+              Expanded(child: Divider(color: b.line)),
+            ],
+          ),
+          const SizedBox(height: 18),
+        ],
         OutlinedButton(
           key: const ValueKey('google-sign-in'),
           onPressed: onPressed,

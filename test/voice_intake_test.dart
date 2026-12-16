@@ -123,6 +123,8 @@ void main() {
         'chips': [],
       };
       final open = {
+        'status': 'OPEN',
+        'history': [],
         'current': question,
         'total': 1,
         'answered': 0,
@@ -161,12 +163,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tap(tester, find.byTooltip('Dictate answer'));
+      await tap(tester, find.byTooltip('Answer by voice'));
       await waitFor(tester, key('voice-stop'));
       await tap(tester, key('voice-stop'));
       await waitFor(tester, key('voice-text'));
       await tap(tester, key('voice-continue'));
-      await tap(tester, find.byTooltip('Send answer'));
+      await tap(tester, find.byTooltip('Send'));
       expect(answers, [
         {'questionId': 'place', 'via': 'voice', 'text': words},
       ]);
@@ -274,7 +276,21 @@ void main() {
           tester.widget<TextField>(key('story-text')).controller!.text,
           'My deposit was returned late.',
         );
-        await tap(tester, find.text('Prefer a form? Fill it in instead'));
+        expect(
+          find.text(
+            'We wrote down what we heard. Read it over and fix any words we got wrong.',
+          ),
+          findsOneWidget,
+        );
+        // A phone's edit screen keeps the way to the form only in Korea; elsewhere it's on the
+        // first screen, back through Start over.
+        if (tenant == 'KR') {
+          await tap(tester, find.text('Prefer a form? Fill it in instead'));
+        } else {
+          await tap(tester, key('story-start-over'));
+          await tap(tester, find.text('Keep my story'));
+          return;
+        }
         await waitFor(tester, key('case-title'));
         expect(
           tester.widget<TextField>(key('case-title')).controller!.text,
@@ -378,15 +394,15 @@ void main() {
       expect(scenario.launched, isEmpty);
     },
   );
-  testWidgets(
-    'PH starts the available native form without advertising unavailable dictation',
-    (tester) async {
-      final scenario = _Scenario();
-      await scenario.open(tester, 'PH');
-      expect(key('case-title'), findsOneWidget);
-      expect(key('voice-start'), findsNothing);
-      expect(scenario.recorder.starts, 0);
-      expect(scenario.launched, isEmpty);
-    },
-  );
+  testWidgets('PH starts on the story, with talking offered as on the web', (
+    tester,
+  ) async {
+    final scenario = _Scenario();
+    await scenario.open(tester, 'PH');
+    expect(find.text('What would you like help with?'), findsOneWidget);
+    expect(key('voice-start'), findsOneWidget);
+    expect(key('case-title'), findsNothing);
+    expect(scenario.recorder.starts, 0);
+    expect(scenario.launched, isEmpty);
+  });
 }

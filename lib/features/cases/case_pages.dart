@@ -958,29 +958,50 @@ class CaseDetails extends StatelessWidget {
                               caseDate(context, c.updatedAt!),
                   ),
                 ),
-                if (tenant != 'PH')
-                  CaseLoadOptional(
-                    request: () =>
-                        repo.request('GET', '/client$path/questions'),
-                    render: (data) {
-                      final total = data['total'] as int? ?? 0;
-                      final done =
-                          (data['answered'] as int? ?? 0) +
-                          (data['skipped'] as int? ?? 0);
-                      final count = total - done;
-                      if (count <= 0 || data['status'] == 'DONE') {
-                        return const SizedBox.shrink();
-                      }
-                      return _NextStep(
-                        done: done,
-                        total: total,
-                        title: ko
-                            ? '사건을 완성하려면 질문 $count개가 남았습니다.'
-                            : '$count ${count == 1 ? 'question' : 'questions'} left to finish your case.',
-                        onTap: () => context.push('$path/questions'),
-                      );
-                    },
+                // While the case's questions are under way: how many are left, or the
+                // conversation to go back to. Reads them without starting them.
+                CaseLoadOptional(
+                  request: () => repo.request(
+                    'GET',
+                    '/client$path/questions?mode=conversation',
                   ),
+                  render: (data) {
+                    if ((data['messages'] as List?)?.isNotEmpty == true) {
+                      return Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          key: const Key('case-continue-conversation'),
+                          onPressed: () => context.push('$path/questions'),
+                          iconAlignment: IconAlignment.end,
+                          icon: const Icon(Icons.arrow_forward, size: 14),
+                          label: Text(
+                            ko ? '대화 계속하기' : 'Continue conversation',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              decoration: TextDecoration.underline,
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    final total = data['total'] as int? ?? 0;
+                    final done =
+                        (data['answered'] as int? ?? 0) +
+                        (data['skipped'] as int? ?? 0);
+                    final count = total - done;
+                    if (count <= 0 || data['status'] == 'DONE') {
+                      return const SizedBox.shrink();
+                    }
+                    return _NextStep(
+                      done: done,
+                      total: total,
+                      title: ko
+                          ? '사건을 마무리하려면 질문이 $count개 남았어요.'
+                          : '$count ${count == 1 ? 'question' : 'questions'} left to finish your case.',
+                      onTap: () => context.push('$path/questions'),
+                    );
+                  },
+                ),
                 const SizedBox(height: 8),
                 _CaseTabs(
                   keys: [

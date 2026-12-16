@@ -65,7 +65,7 @@ void main() {
     );
   }
   testWidgets(
-    'home menu switches markets; PH registration bypasses guided welcome and sign-in retains PH',
+    'home menu switches markets; PH registration opens the Welcome with its brief step, and sign-in retains PH',
     (t) async {
       final visits = <Uri>[];
       Market? signed;
@@ -81,10 +81,20 @@ void main() {
       expect(signed, Market.ph);
       await t.tap(find.byKey(const Key('web-start')));
       await t.pumpAndSettle();
+      // As on the web, PH starts at the Welcome; lawyer requests aren't open there yet.
+      expect(find.text('Prepare your brief'), findsOneWidget);
+      expect(find.text('Get a lawyer'), findsNothing);
+      await t.tap(find.byKey(const Key('web-register')));
+      await t.pumpAndSettle();
       expect(
         visits.single,
-        Uri(path: '/signup', queryParameters: {'market': 'PH'}),
+        Uri(
+          path: '/signup',
+          queryParameters: {'flow': 'start', 'market': 'PH'},
+        ),
       );
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       await t.tap(find.text('View the checklist'));
       await t.pumpAndSettle();
       expect(

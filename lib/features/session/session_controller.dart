@@ -190,6 +190,21 @@ class SessionController extends ChangeNotifier {
     }, remember);
   }
 
+  /// The six-digit code from the sign-up email: verifies the address and signs in, as on the
+  /// web. Used after sign-up, and when Sign In finds the email unverified.
+  Future<void> verifyEmail({
+    required String tenant,
+    required String email,
+    required String code,
+    bool remember = true,
+  }) async {
+    await _begin(tenant, '/auth/native/verify-otp', {
+      'email': email.trim().toLowerCase(),
+      'code': code,
+      'remember': remember,
+    }, remember);
+  }
+
   /// Google sign-in or sign-up from the native Google SDK's ID token. Returns whether this
   /// call created the account. A 409 GOOGLE_LINK_REQUIRED (an existing password account owns
   /// the email, named in [ApiException.details]) is finished with [linkGoogle]; a 428

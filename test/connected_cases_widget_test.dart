@@ -230,6 +230,11 @@ void main() {
       expect(find.text('Your cases'), findsOneWidget);
       await tester.tap(find.text('New case'));
       await tester.pumpAndSettle();
+      // PH starts on the story, as the web does; this case is made from the form.
+      final form = find.text('Prefer a form? Fill it in instead');
+      await tester.ensureVisible(form);
+      await tester.tap(form);
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('case-title')),
         'Tenant case',

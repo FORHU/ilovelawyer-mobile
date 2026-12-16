@@ -4,7 +4,13 @@ import 'package:ilovelawyer_mobile/features/session/account_flow_page.dart';
 import 'package:ilovelawyer_mobile/features/session/session_controller.dart';
 
 class Accounts extends Fake implements SessionController {
+  Accounts({this.failures = const {}, this.verifyFailure});
+
+  /// A refusal for an account path (without its query), answered once.
+  final Map<String, ApiException> failures;
+  final ApiException? verifyFailure;
   final calls = <(String, String, String, Object?)>[];
+  final verified = <Map<String, Object?>>[];
   @override
   Future<dynamic> accountRequest(
     String tenant,
@@ -13,89 +19,310 @@ class Accounts extends Fake implements SessionController {
     Object? body,
   }) async {
     calls.add((tenant, method, path, body));
+    final refusal = failures[path];
+    if (refusal != null) throw refusal;
     return path.startsWith('/auth/native/reset-password/validate')
         ? {'valid': true}
         : {};
   }
+
+  @override
+  Future<void> verifyEmail({
+    required String tenant,
+    required String email,
+    required String code,
+    bool remember = true,
+  }) async {
+    verified.add({
+      'tenant': tenant,
+      'email': email,
+      'code': code,
+      'remember': remember,
+    });
+    if (verifyFailure != null) throw verifyFailure!;
+  }
 }
+
+Future<void> pumpPage(
+  WidgetTester tester,
+  Accounts api, {
+  required String tenant,
+  required String path,
+  Future<bool> Function()? terms,
+  VoidCallback? onSignIn,
+  VoidCallback? onPrivacy,
+}) => tester.pumpWidget(
+  MaterialApp(
+    home: AccountFlowPage(
+      session: api,
+      tenant: tenant,
+      path: Uri.parse(path),
+      onTerms: (_, _) => (terms ?? () async => true)(),
+      onSignIn: onSignIn ?? () {},
+      onPrivacy: onPrivacy,
+    ),
+  ),
+);
+
+Future<void> tap(WidgetTester tester, Finder f) async {
+  await tester.ensureVisible(f);
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
+/// Name, email, password and its confirmation on the sign-up form.
+Future<void> fillSignup(
+  WidgetTester tester, {
+  String confirm = 'FixturePassword1!',
+}) async {
+  await tester.enterText(find.byType(TextFormField).at(0), 'Sample User');
+  await tester.enterText(
+    find.byType(TextFormField).at(1),
+    'Person@Example.com',
+  );
+  await tester.enterText(find.byType(TextFormField).at(2), 'FixturePassword1!');
+  await tester.enterText(find.byType(TextFormField).at(3), confirm);
+  await tester.pump();
+}
+
+final submit = find.byType(FilledButton);
+final termsCheck = find.byKey(const ValueKey('terms-check'));
+final adultCheck = find.byKey(const ValueKey('adult-check'));
+
+bool ticked(WidgetTester tester, Finder f) =>
+    tester.widget<CheckboxListTile>(f).value == true;
 
 void main() {
   testWidgets(
-    'Korean signup requires individual choices and then verifies the email in the app',
+    'Korean sign-up reads the Terms, confirms 18+, then the code signs in',
     (tester) async {
       final api = Accounts();
-      var signed = false;
-      var terms = false;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: AccountFlowPage(
-            session: api,
-            tenant: 'KR',
-            path: Uri.parse('/signup'),
-            onTerms: (_, _) async {
-              terms = true;
-            },
-            onSignIn: () {
-              signed = true;
-            },
-          ),
-        ),
+      var privacy = false;
+      await pumpPage(
+        tester,
+        api,
+        tenant: 'KR',
+        path: '/signup',
+        onPrivacy: () => privacy = true,
       );
-      await tester.enterText(find.byType(TextFormField).at(0), 'Sample User');
-      await tester.enterText(
-        find.byType(TextFormField).at(1),
-        'Person@Example.com',
-      );
-      await tester.enterText(
-        find.byType(TextFormField).at(2),
-        'FixturePassword1!',
-      );
-      Future<void> tap(Finder f) async {
-        await tester.ensureVisible(f);
-        await tester.tap(f);
-        await tester.pumpAndSettle();
-      }
-
-      await tap(find.text('이용약관 보기'));
-      expect(terms, true);
-      await tap(find.byType(FilledButton));
+      await fillSignup(tester);
+      await tap(tester, submit);
       expect(api.calls, isEmpty);
-      await tap(find.byType(CheckboxListTile).at(0));
-      await tap(find.byType(CheckboxListTile).at(1));
-      await tap(find.byType(FilledButton));
+      expect(find.text('이용약관에 동의해야 합니다.'), findsOneWidget);
+
+      // Agreeing at the end of the Terms ticks the box.
+      await tap(tester, termsCheck);
+      expect(ticked(tester, termsCheck), true);
+      await tap(tester, submit);
+      expect(api.calls, isEmpty);
+      expect(find.text('계정을 만들려면 만 18세 이상임을 확인해 주세요.'), findsOneWidget);
+
+      final note = find.textContaining('개인정보처리방침', findRichText: true);
+      await tester.ensureVisible(note);
+      await tester.tapOnText(find.textRange.ofSubstring('개인정보처리방침'));
+      await tester.pumpAndSettle();
+      expect(privacy, true);
+
+      await tap(tester, adultCheck);
+      await tap(tester, submit);
       expect(api.calls.map((x) => x.$3), [
         '/auth/native/signup',
         '/auth/native/send-otp',
       ]);
-      expect((api.calls.first.$4 as Map)['confirmedAdult'], true);
-      expect((api.calls.first.$4 as Map)['email'], 'person@example.com');
+      final body = api.calls.first.$4 as Map;
+      expect(body['confirmedAdult'], true);
+      expect(body['acceptedTerms'], true);
+      expect(body['email'], 'person@example.com');
+      expect(find.text('다른 이메일 사용'), findsOneWidget);
+
       await tester.enterText(find.byType(TextFormField).at(1), '123456');
-      await tap(find.byType(FilledButton));
-      expect(api.calls.last.$3, '/auth/native/verify-otp');
-      await tap(find.byType(FilledButton));
-      expect(signed, true);
+      await tap(tester, submit);
+      expect(api.verified.single, {
+        'tenant': 'KR',
+        'email': 'person@example.com',
+        'code': '123456',
+        'remember': true,
+      });
     },
   );
+
+  testWidgets(
+    'UK sign-up also asks 18+, keeps the Terms box until they are read, and checks the confirmation',
+    (tester) async {
+      final api = Accounts();
+      var agree = false;
+      await pumpPage(
+        tester,
+        api,
+        tenant: 'UK',
+        path: '/signup',
+        terms: () async => agree,
+      );
+      expect(
+        find.text('I confirm that I am 18 years of age or older.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('stored outside Korea'), findsNothing);
+
+      // Closed without agreeing: still unticked.
+      await tap(tester, termsCheck);
+      expect(ticked(tester, termsCheck), false);
+      agree = true;
+      await tap(tester, termsCheck);
+      expect(ticked(tester, termsCheck), true);
+      await tap(tester, adultCheck);
+
+      await fillSignup(tester, confirm: 'SomethingElse1!');
+      expect(find.text('Passwords do not match.'), findsWidgets);
+      await tap(tester, submit);
+      expect(api.calls, isEmpty);
+
+      await tester.enterText(
+        find.byType(TextFormField).at(3),
+        'FixturePassword1!',
+      );
+      await tap(tester, submit);
+      expect(api.calls.first.$3, '/auth/native/signup');
+      expect((api.calls.first.$4 as Map)['confirmedAdult'], true);
+    },
+  );
+
+  testWidgets(
+    'from the Welcome, sign-up opens on the one-tap choices, then the email form',
+    (tester) async {
+      final api = Accounts();
+      var signIn = false;
+      await pumpPage(
+        tester,
+        api,
+        tenant: 'PH',
+        path: '/signup?flow=start&next=/cases/new',
+        onSignIn: () => signIn = true,
+      );
+      expect(find.text('Save your case to your own account'), findsOneWidget);
+      expect(find.byKey(const ValueKey('google-sign-in')), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+
+      await tap(tester, find.byKey(const ValueKey('continue-with-email')));
+      expect(find.byType(TextFormField), findsNWidgets(4));
+      expect(find.byKey(const ValueKey('google-sign-in')), findsNothing);
+
+      await tap(tester, find.byKey(const ValueKey('other-ways')));
+      expect(find.byType(TextFormField), findsNothing);
+      await tap(tester, find.text('I already have an account'));
+      expect(signIn, true);
+    },
+  );
+
+  testWidgets(
+    '"Use a different email" frees the address and goes back to the form',
+    (tester) async {
+      final api = Accounts();
+      await pumpPage(tester, api, tenant: 'UK', path: '/signup');
+      await fillSignup(tester);
+      await tap(tester, termsCheck);
+      await tap(tester, adultCheck);
+      await tap(tester, submit);
+      expect(find.text('Resend in 3:00'), findsOneWidget);
+
+      await tap(tester, find.byKey(const ValueKey('leave-verify')));
+      expect(api.calls.last.$3, '/auth/native/cancel-signup');
+      expect(api.calls.last.$4, {'email': 'person@example.com'});
+      expect(find.text('Create an account'), findsOneWidget);
+      expect(find.text('Sample User'), findsOneWidget);
+    },
+  );
+
+  testWidgets('an email already registered says so plainly', (tester) async {
+    final api = Accounts(
+      failures: {
+        '/auth/native/signup': const ApiException(
+          409,
+          'This action conflicts with the current state.',
+          details: {'message': 'Email already in use'},
+        ),
+      },
+    );
+    await pumpPage(tester, api, tenant: 'UK', path: '/signup');
+    await fillSignup(tester);
+    await tap(tester, termsCheck);
+    await tap(tester, adultCheck);
+    await tap(tester, submit);
+    expect(
+      find.textContaining('An account with this email already exists.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'from Sign In, the code step sends a code at once, keeps Sign In’s choice and leads back',
+    (tester) async {
+      final api = Accounts();
+      var signIn = false;
+      await pumpPage(
+        tester,
+        api,
+        tenant: 'UK',
+        path: '/verify-email?email=person@example.com&remember=false',
+        onSignIn: () => signIn = true,
+      );
+      await tester.pump();
+      expect(api.calls.map((x) => x.$3), ['/auth/native/send-otp']);
+      expect(
+        find.text(
+          'Verify your email to finish signing in. We sent a new code to your inbox.',
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byType(TextFormField).at(1), '654321');
+      await tap(tester, submit);
+      expect(api.verified.single['remember'], false);
+
+      await tap(tester, find.text('Back to sign in'));
+      expect(signIn, true);
+    },
+  );
+
+  testWidgets('too many wrong codes clears the code and allows a new one', (
+    tester,
+  ) async {
+    final api = Accounts(
+      verifyFailure: const ApiException(
+        400,
+        'Check the information and try again.',
+        details: {
+          'message': 'Too many incorrect attempts. Request a new code.',
+        },
+      ),
+    );
+    await pumpPage(
+      tester,
+      api,
+      tenant: 'UK',
+      path: '/verify-email?email=person@example.com',
+    );
+    await tester.pump();
+    expect(find.text('Resend in 3:00'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).at(1), '111111');
+    await tap(tester, submit);
+    expect(
+      find.text('Too many incorrect attempts. Request a new code.'),
+      findsOneWidget,
+    );
+    expect(find.text('111111'), findsNothing);
+    expect(find.text('Resend code'), findsOneWidget);
+  });
+
   testWidgets(
     'UK client can paste a reset email URL and change password without leaving Flutter',
     (tester) async {
       final api = Accounts();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: AccountFlowPage(
-            session: api,
-            tenant: 'UK',
-            path: Uri.parse('/forgot-password'),
-            onTerms: (_, _) async {},
-            onSignIn: () {},
-          ),
-        ),
-      );
+      await pumpPage(tester, api, tenant: 'UK', path: '/forgot-password');
       await tester.enterText(
         find.byType(TextFormField).first,
         'user@example.com',
       );
-      await tester.tap(find.byType(FilledButton));
+      await tester.tap(submit);
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextFormField).at(0),
@@ -105,8 +332,8 @@ void main() {
         find.byType(TextFormField).at(1),
         'BetterFakePass9!',
       );
-      await tester.ensureVisible(find.byType(FilledButton));
-      await tester.tap(find.byType(FilledButton));
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(api.calls.map((x) => x.$3), [
         '/auth/native/forgot-password',
@@ -126,23 +353,14 @@ void main() {
     tester,
   ) async {
     final api = Accounts();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: AccountFlowPage(
-          session: api,
-          tenant: 'UK',
-          path: Uri.parse('/verify-email?email=person@example.com'),
-          onTerms: (_, _) async {},
-          onSignIn: () {},
-        ),
-      ),
+    await pumpPage(
+      tester,
+      api,
+      tenant: 'UK',
+      path: '/verify-email?email=person@example.com',
     );
     TextButton resend() =>
         tester.widget<TextButton>(find.byKey(const ValueKey('resend-code')));
-    // Arriving from sign-in, no code has been sent yet.
-    expect(find.text('Resend code'), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const ValueKey('resend-code')));
-    await tester.tap(find.byKey(const ValueKey('resend-code')));
     await tester.pump();
     expect(api.calls.map((x) => x.$3), ['/auth/native/send-otp']);
     expect(find.text('Resend in 3:00'), findsOneWidget);
@@ -158,19 +376,13 @@ void main() {
 
   testWidgets('Korean countdown', (tester) async {
     final api = Accounts();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: AccountFlowPage(
-          session: api,
-          tenant: 'KR',
-          path: Uri.parse('/verify-email?email=person@example.com'),
-          onTerms: (_, _) async {},
-          onSignIn: () {},
-        ),
-      ),
+    await pumpPage(
+      tester,
+      api,
+      tenant: 'KR',
+      path: '/verify-email?email=person@example.com',
     );
-    await tester.ensureVisible(find.byKey(const ValueKey('resend-code')));
-    await tester.tap(find.byKey(const ValueKey('resend-code')));
+    await tester.pump();
     await tester.pump(const Duration(seconds: 61));
     expect(find.text('1:59 후 다시 보내기'), findsOneWidget);
   });

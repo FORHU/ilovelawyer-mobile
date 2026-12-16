@@ -49,13 +49,15 @@ void main() {
         },
         '/api/client/cases/new-case/questions' => {
           'total': 1,
-          'status': 'ACTIVE',
+          'status': 'OPEN',
+          'history': [],
           'current': {'id': 'q', 'question': 'What happened next?'},
         },
         '/api/client/cases/new-case/questions/skip' => {
           'total': 1,
           'status': 'DONE',
           'skipped': 1,
+          'history': [],
         },
         '/api/client/cases/new-case/evidence/drafts' => [
           {'id': 'pending', 'name': 'screenshot.png'},
@@ -104,8 +106,8 @@ void main() {
     final router = GoRouter.of(tester.element(find.text('Your cases')));
     router.go('/cases/new-case/story');
     await tester.pumpAndSettle();
-    expect(find.text('What we understood'), findsOneWidget);
-    await tester.tap(find.text('Start questions'));
+    expect(find.text('Here’s your story so far'), findsOneWidget);
+    await tester.tap(find.text('Continue conversation'));
     await tester.pumpAndSettle();
     expect(find.text('What happened next?'), findsOneWidget);
     await tester.tap(find.text('I don’t know, skip'));

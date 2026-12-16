@@ -74,7 +74,13 @@ class WebStartPage extends StatelessWidget {
         : [
             ('Tell us', 'Talk or type, then answer a few questions'),
             ('Add proof', 'Photos, files, voice memos and emails'),
-            ('Get a lawyer', 'Your case arrives ready to review'),
+            // Lawyer requests aren't open on the PH site yet: a brief to take to one instead.
+            market == Market.ph
+                ? (
+                    'Prepare your brief',
+                    'Download the facts you want to discuss with a lawyer',
+                  )
+                : ('Get a lawyer', 'Your case arrives ready to review'),
           ];
     final b = Brand.of(context);
     return Scaffold(

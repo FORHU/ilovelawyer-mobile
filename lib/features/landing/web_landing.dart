@@ -141,10 +141,6 @@ class _WebLandingState extends State<WebLanding> {
   void start() {
     focus.unfocus();
     widget.onSearch(search.text.trim());
-    if (market == Market.ph) {
-      page('/signup');
-      return;
-    }
     Navigator.push(
       context,
       MaterialPageRoute<void>(

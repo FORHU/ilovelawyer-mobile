@@ -53,9 +53,7 @@ void main() {
         }
 
         final forward = find.byKey(const Key('case-continue'));
-        if (market != 'PH') {
-          await tap(find.text('Prefer a form? Fill it in instead'));
-        }
+        await tap(find.text('Prefer a form? Fill it in instead'));
         await tap(forward);
         expect(find.text('Please give your case a title.'), findsOneWidget);
         await tester.enterText(

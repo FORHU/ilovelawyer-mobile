@@ -1,16 +1,36 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../core/network/api_client.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
+import 'story_flow.dart';
 
+/// Where the reading of a story is (the web's StoryReading).
+enum StoryReading {
+  /// Still being read, and not for long.
+  reading,
+
+  /// Still being read, longer than the client should wait: they may carry on.
+  slow,
+
+  /// Read: what we understood is there to show.
+  understood,
+
+  /// Not read (it failed, or asking kept failing): the client carries on without it.
+  unread,
+}
+
+/// After the story is sent (/cases/:id/story), as the web's story screen: "Understanding your
+/// story…" with the facts picked out of it popping in, then "Here's your story so far", or "We've
+/// saved your story" when it couldn't be read. "Something's not right" sends a fix to read again.
 class StoryReview extends StatefulWidget {
   const StoryReview({
     super.key,
     required this.repo,
     required this.caseId,
     required this.korean,
-    required this.ukRegion,
     required this.onOpen,
+    this.story,
     this.onRequestLawyer,
     this.onQuestions,
     this.onEvidence,
@@ -18,7 +38,10 @@ class StoryReview extends StatefulWidget {
   final CaseRepository repo;
   final String caseId;
   final bool korean;
-  final bool ukRegion;
+
+  /// What the client sent, while it's read. Without it (the screen opened again later), the case's
+  /// own notes stand in.
+  final String? story;
   final VoidCallback onOpen;
   final VoidCallback? onRequestLawyer, onEvidence;
   final Future<void> Function()? onQuestions;
@@ -27,491 +50,606 @@ class StoryReview extends StatefulWidget {
 }
 
 class _StoryReviewState extends State<StoryReview> {
-  final correction = TextEditingController();
-  Timer? deadline, poll;
-  int generation = 0;
-  bool ready = false,
-      documentError = false,
-      intakeError = false,
-      questionError = false,
-      timedOut = false,
-      editing = false,
-      saving = false;
-  int? documents, events, questions;
-  int answeredOrSkipped = 0;
-  String? summary, error;
-  List<String> lines = [];
-  Json intake = {}, questionState = {};
-  ClientCase? record;
-  bool awaitingStoryCorrection = false;
+  final fix = TextEditingController();
+  Timer? poll, patience, reveal;
+  int run = 0, failures = 0;
+  Json? intake, questions;
+  // Which came first, the reading or the facts: a count of what has arrived, in order.
+  int arrivals = 0;
+  int? intakeAt, factsAt;
+
+  /// How long the facts have been showing, in ms, counted by their own tick.
+  int factsElapsed = -1;
+  bool slow = false, lookFailed = false, fixing = false, sendingFix = false;
+  bool factsAsked = false, refreshed = false;
+  List<Json> facts = const [];
+  late String story = widget.story?.trim() ?? '';
+  String? error;
   String get path => '/client/cases/${Uri.encodeComponent(widget.caseId)}';
   String t(String en, String ko) => widget.korean ? ko : en;
-  bool current(int run) => mounted && run == generation;
-  bool get failed => documentError || intakeError || questionError;
-  bool get complete =>
-      ready && documents != null && events != null && questions != null;
-  // A stale narrative can still describe a fact that was just corrected in Questions.
-  bool get showNarrative =>
-      intake['status'] == 'READY' ||
-      (questions != null &&
-          (questionState['correctedDetails'] as Map? ?? const {}).isEmpty);
+  bool live(int at) => mounted && at == run;
 
   @override
   void initState() {
     super.initState();
-    begin();
+    if (story.isEmpty) unawaited(readStory());
+    beginReading();
   }
 
   @override
   void dispose() {
     poll?.cancel();
-    deadline?.cancel();
-    correction.dispose();
+    patience?.cancel();
+    reveal?.cancel();
+    fix.dispose();
     super.dispose();
   }
 
-  void begin() {
-    poll?.cancel();
-    deadline?.cancel();
-    final run = ++generation;
-    ready = documentError = intakeError = questionError = timedOut = false;
-    documents = events = questions = null;
-    answeredOrSkipped = 0;
-    summary = error = null;
-    lines = [];
-    intake = {};
-    questionState = {};
-    record = null;
-    deadline = Timer(const Duration(seconds: 45), () {
-      if (current(run)) setState(() => timedOut = true);
-    });
-    unawaited(readDocuments(run));
-    unawaited(readIntake(run));
-  }
-
-  Future<void> readDocuments(int run) async {
+  Future<void> readStory() async {
     try {
       final saved = await widget.repo.get(widget.caseId);
-      if (current(run)) {
-        setState(() {
-          record = saved;
-          documents = saved.documentCount;
-        });
-      }
+      if (mounted && story.isEmpty) setState(() => story = saved.notes.trim());
     } catch (_) {
-      if (current(run)) setState(() => documentError = true);
+      /* The quote is only shown while reading; the screen is fine without it. */
     }
   }
 
-  Future<void> readIntake(int run) async {
+  /// Waits for the reading from now: [first] is the intake already known (a fix's answer), else
+  /// it's asked for.
+  void beginReading([Json? first]) {
+    final at = ++run;
+    poll?.cancel();
+    patience?.cancel();
+    slow = lookFailed = false;
+    failures = 0;
+    patience = Timer(readingPatience, () {
+      if (live(at)) setState(() => slow = true);
+    });
+    if (first != null) {
+      setIntake(first);
+      if (first['status'] == 'RUNNING') {
+        poll = Timer(readingPoll, () => readIntake(at));
+      }
+    } else {
+      unawaited(readIntake(at));
+    }
+    unawaited(askFacts());
+  }
+
+  Future<void> readIntake(int at) async {
     try {
-      final data = await widget.repo.request('GET', '$path/intake');
-      if (!current(run)) return;
+      final data = await widget.repo.request('GET', '$path/intake') as Json;
+      if (!live(at)) return;
+      failures = 0;
+      setIntake(data);
       if (data['status'] == 'RUNNING') {
-        poll = Timer(const Duration(seconds: 2), () => readIntake(run));
-        return;
-      }
-      if (data['status'] != 'READY' &&
-          (data['status'] != 'STALE' || awaitingStoryCorrection)) {
-        setState(() => intakeError = true);
-        return;
-      }
-      setState(() {
-        ready = true;
-        awaitingStoryCorrection = false;
-        intake = data as Json;
-        summary = data['summary'] as String?;
-        lines = [
-          for (final line
-              in (data['storySoFar'] as List? ?? []).whereType<Map>())
-            if (line['text'] is String)
-              (line['text'] as String).replaceAll('**', ''),
-        ];
-        events = (data['timeline'] as List?)?.length;
-      });
-      final questionSet = await widget.repo.request(
-        'POST',
-        '$path/questions',
-        body: {'mode': 'conversation'},
-      );
-      if (current(run)) {
-        setState(() {
-          questionState = questionSet as Json;
-          questions = questionSet['total'] as int;
-          answeredOrSkipped = questionSet['status'] == 'DONE'
-              ? questions!
-              : (questionSet['answered'] as int? ?? 0) +
-                    (questionSet['skipped'] as int? ?? 0);
-        });
-        widget.repo.refresh();
+        poll = Timer(readingPoll, () => readIntake(at));
       }
     } catch (_) {
-      if (current(run)) {
-        setState(() {
-          if (ready) {
-            questionError = true;
-          } else {
-            intakeError = true;
-          }
-        });
+      if (!live(at)) return;
+      // Tried a few times, as the web's query does, before there's nothing more to wait for here.
+      if (++failures <= 3) {
+        poll = Timer(Duration(seconds: failures), () => readIntake(at));
+      } else {
+        setState(() => lookFailed = true);
       }
     }
+  }
+
+  void setIntake(Json data) {
+    setState(() {
+      intake = data;
+      intakeAt = ++arrivals;
+    });
+    if (rawReading == StoryReading.understood) understood();
+  }
+
+  /// A story case gets a suggested title and type of issue with its reading, and the AI's first
+  /// reply is shown under what we understood.
+  void understood() {
+    if (!refreshed) {
+      refreshed = true;
+      widget.repo.refresh();
+    }
+    unawaited(readReply());
+  }
+
+  Future<void> readReply() async {
+    try {
+      final state = await startQuestions(
+        widget.repo.request,
+        widget.caseId,
+        alive: () => mounted,
+      );
+      if (mounted) setState(() => questions = state);
+    } catch (_) {
+      /* The reply is extra: the Questions step asks again. */
+    }
+  }
+
+  /// The facts picked out of the story, asked for once while it's read. Never retried: the screen
+  /// is fine without them.
+  Future<void> askFacts() async {
+    if (factsAsked) return;
+    factsAsked = true;
+    try {
+      final data = await widget.repo.request(
+        'POST',
+        '$path/story/facts',
+        body: <String, dynamic>{},
+      );
+      final list = ((data as Map?)?['facts'] as List? ?? const [])
+          .whereType<Map>()
+          .map((fact) => fact.cast<String, dynamic>())
+          .where((fact) => fact['label'] is String && fact['value'] is String)
+          .toList();
+      if (!mounted || list.isEmpty) return;
+      setState(() {
+        facts = list;
+        factsAt = ++arrivals;
+        factsElapsed = 0;
+      });
+      final until = factsRevealMs(list.length);
+      reveal = Timer.periodic(const Duration(milliseconds: 100), (timer) {
+        if (!mounted) return timer.cancel();
+        setState(() => factsElapsed += 100);
+        if (factsElapsed >= until) timer.cancel();
+      });
+    } catch (_) {
+      /* No chips, then. */
+    }
+  }
+
+  StoryReading get rawReading {
+    final status = intake?['status'];
+    if (intake == null || status == 'RUNNING') {
+      if (lookFailed) return StoryReading.unread;
+      return slow ? StoryReading.slow : StoryReading.reading;
+    }
+    if (status == 'READY' || status == 'STALE') return StoryReading.understood;
+    return StoryReading.unread;
+  }
+
+  /// Still "reading" while its facts finish popping in. Facts that came after the reading was
+  /// already done never take the screen back.
+  StoryReading get reading {
+    final raw = rawReading;
+    final at = factsAt, read = intakeAt;
+    if (raw == StoryReading.understood &&
+        at != null &&
+        read != null &&
+        at <= read &&
+        factsElapsed < factsRevealMs(facts.length)) {
+      return StoryReading.reading;
+    }
+    return raw;
   }
 
   Future<void> openQuestions() async {
     await widget.onQuestions!();
-    if (mounted) setState(begin);
+    if (mounted && rawReading == StoryReading.understood) {
+      unawaited(readReply());
+    }
   }
 
-  List<String> reviewFacts() {
-    final fields = intake['formFields'] as Map? ?? const {};
-    String values(dynamic rows, String key) => (rows as List? ?? const [])
-        .whereType<Map>()
-        .map((row) => row[key])
-        .whereType<String>()
-        .where((text) => text.trim().isNotEmpty)
-        .join(' · ');
-    final town = fields['incidentTown'] as Map?;
-    final saved = record;
-    final region = widget.ukRegion
-        ? (saved?.ukJurisdiction ?? (town?['ukJurisdiction'] as String?))
-        : null;
-    final compatibleTown =
-        !widget.ukRegion ||
-        saved?.ukJurisdiction == null ||
-        saved?.ukJurisdiction == town?['ukJurisdiction'];
-    final savedTown = saved?.location.trim() ?? '';
-    final place = widget.ukRegion && saved?.outsideUk == true
-        ? saved!.placeLabel(korean: widget.korean)
-        : [
-            if (savedTown.isNotEmpty)
-              savedTown
-            else if (compatibleTown && town?['text'] is String)
-              town!['text'] as String,
-            ?region,
-          ].join(', ');
-    final details = <String, String>{
-      'otherSide': values(fields['opponents'], 'name'),
-      'relationship': values(fields['relationship'], 'text'),
-      'terms': values(fields['roleAndTerms'], 'text'),
-      'reasonGiven': values(fields['reasonGiven'], 'text'),
-      'status': values(fields['currentStatus'], 'text'),
-      'place': place.isNotEmpty ? place : fields['venue'] as String? ?? '',
-      'witnesses': values(fields['witnesses'], 'name'),
-      'goal': values(fields['clientGoals'], 'text'),
-    };
-    final answered = <String, List<String>>{};
-    for (final turn
-        in (questionState['history'] as List? ?? const []).whereType<Map>()) {
-      final value = turn['value'];
-      final id = turn['id'];
-      if (turn['skipped'] != true &&
-          id is String &&
-          value is String &&
-          value.trim().isNotEmpty) {
-        (answered[id.split('.').first] ??= []).add(value.trim());
-      }
-    }
-    for (final entry in answered.entries) {
-      details[entry.key] = entry.value.join(' · ');
-    }
-    final edits = questionState['correctedDetails'] as Map? ?? const {};
-    for (final entry in edits.entries) {
-      if (entry.key is String && entry.value is String) {
-        details[entry.key] = entry.value;
-      }
-    }
-    final labels = {
-      'otherSide': t('The other side', '상대방'),
-      'relationship': t('Relationship', '관계'),
-      'terms': t('Role and terms', '역할과 조건'),
-      'reasonGiven': t('Reason given', '상대방이 밝힌 이유'),
-      'status': t('Where things stand', '현재 상황'),
-      'place': t('Where', '장소'),
-      'witnesses': t('Witnesses', '목격자'),
-      'goal': t('What you want', '원하는 결과'),
-    };
-    return [
-      for (final entry in labels.entries)
-        if (details[entry.key]?.isNotEmpty == true)
-          '${entry.value}: ${details[entry.key]}',
-      if (showNarrative)
-        for (final fact
-            in (intake['facts'] as List? ?? const []).whereType<Map>())
-          if (fact['text'] is String &&
-              (fact['text'] as String).trim().isNotEmpty)
-            fact['text'] as String,
-    ];
-  }
-
-  Future<void> sendCorrection() async {
-    final text = correction.text.trim();
-    if (text.isEmpty || saving) return;
+  Future<void> sendFix() async {
+    final value = fix.text.trim();
+    if (value.isEmpty || sendingFix) return;
     setState(() {
-      saving = true;
+      sendingFix = true;
       error = null;
     });
     try {
-      final messages = questionState['messages'] as List?;
+      final state = await widget.repo.request(
+        'GET',
+        '$path/questions?mode=conversation',
+      );
+      final messages = (state as Map?)?['messages'] as List?;
+      Json? next;
       if (messages == null) {
-        await widget.repo.request('POST', '$path/story', body: {'text': text});
+        final result = await widget.repo.request(
+          'POST',
+          '$path/story',
+          body: {'text': value},
+        );
+        next = (result as Map?)?['intake'] as Json?;
       } else {
-        await widget.repo.request(
+        final updated = await widget.repo.request(
           'POST',
           '$path/questions/conversation',
           body: {
             'after': messages.isEmpty ? null : messages.last['id'],
-            'text': text,
+            'text': value,
           },
         );
+        questions = updated as Json?;
+        next = await widget.repo.request('GET', '$path/intake') as Json?;
       }
       if (!mounted) return;
-      correction.clear();
-      setState(() {
-        editing = false;
-        awaitingStoryCorrection = true;
-        begin();
-      });
-    } catch (_) {
+      fix.clear();
+      setState(() => fixing = false);
+      beginReading(next);
+    } catch (e) {
       if (mounted) {
         setState(
-          () => error = t(
-            'Could not send this correction. Please try again.',
-            '수정 사항을 보내지 못했습니다. 다시 시도해 주세요.',
-          ),
+          () => error = e is ApiException && e.message.isNotEmpty
+              ? e.message
+              : t(
+                  'We couldn’t send your fix. Try again.',
+                  '수정 내용을 보내지 못했습니다. 다시 시도해 주세요.',
+                ),
         );
       }
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (mounted) setState(() => sendingFix = false);
     }
+  }
+
+  Widget quote(int? lines) {
+    final b = Brand.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: b.canvas,
+        border: Border.all(color: b.line),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Text(
+        story,
+        maxLines: lines,
+        overflow: lines == null ? null : TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 15, height: 1.5, color: b.text),
+      ),
+    );
+  }
+
+  Widget factChip(Json fact) {
+    final b = Brand.of(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: factPop),
+      curve: Curves.easeOutBack,
+      builder: (_, v, child) => Opacity(
+        opacity: v.clamp(0, 1),
+        child: Transform.scale(scale: .85 + .15 * v, child: child),
+      ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: b.accent.withValues(alpha: .12),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: fact['label'] as String,
+                style: TextStyle(fontWeight: FontWeight.w600, color: b.accent),
+              ),
+              TextSpan(text: ' ${fact['value']}'),
+            ],
+          ),
+          style: TextStyle(fontSize: 13, height: 1.3, color: b.text),
+        ),
+      ),
+    );
+  }
+
+  Widget storyLines(List<Map> lines) {
+    final b = Brand.of(context);
+    return Semantics(
+      label: t('What we understood', '저희가 이해한 내용'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final line in lines)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: line['kind'] == 'DEADLINE'
+                        ? Icon(
+                            Icons.error_outline,
+                            size: 18,
+                            color: b.danger,
+                            semanticLabel: t('Deadline', '기한'),
+                          )
+                        : Icon(Icons.check, size: 18, color: b.success),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          for (final (part, bold) in storySegments(
+                            line['text'] as String,
+                          ))
+                            TextSpan(
+                              text: part,
+                              style: bold
+                                  ? const TextStyle(fontWeight: FontWeight.w600)
+                                  : null,
+                            ),
+                          if (line['kind'] == 'DEADLINE')
+                            TextSpan(
+                              text:
+                                  ' ${t('We’ll keep that date in front of you.', '이 날짜는 계속 눈에 띄게 보여 드릴게요.')}',
+                              style: TextStyle(color: b.muted),
+                            ),
+                        ],
+                      ),
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        height: 1.5,
+                        color: b.text,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> body(StoryReading now) {
+    final b = Brand.of(context);
+    if (fixing) {
+      return [
+        StoryHeading(
+          eyebrow: t('What we understood', '저희가 이해한 내용'),
+          title: t('What did we get wrong?', '어떤 부분이 틀렸나요?'),
+          subtitle: t(
+            'Tell us what to fix. We’ll read your story again with it.',
+            '고칠 내용을 알려 주세요. 그 내용을 반영해 이야기를 다시 읽을게요.',
+          ),
+        ),
+        const SizedBox(height: 20),
+        TextField(
+          key: const Key('story-fix'),
+          controller: fix,
+          autofocus: true,
+          enabled: !sendingFix,
+          minLines: 4,
+          maxLines: 8,
+          maxLength: storyFixMaxLength,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            labelText: t('What to fix', '고칠 내용'),
+            floatingLabelBehavior: FloatingLabelBehavior.never,
+            hintText: t(
+              'For example: It was my supervisor, not my manager.',
+              '예: 제 상사가 아니라 감독자였어요.',
+            ),
+          ),
+        ),
+      ];
+    }
+    switch (now) {
+      case StoryReading.reading || StoryReading.slow:
+        final shown = facts.take(factsShown(facts.length, factsElapsed));
+        return [
+          StoryHeading(
+            eyebrow: t('Your story', '나의 이야기'),
+            title: t('Understanding your story…', '이야기를 이해하는 중…'),
+            subtitle: now == StoryReading.slow
+                ? t(
+                    'This is taking longer than usual. You can carry on, and it will be on your case when it’s ready.',
+                    '평소보다 오래 걸리고 있어요. 계속 진행하셔도 되고, 준비되면 사건에 표시됩니다.',
+                  )
+                : t('This takes a few seconds.', '몇 초 정도 걸립니다.'),
+          ),
+          const SizedBox(height: 20),
+          if (story.isNotEmpty) quote(6),
+          if (shown.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Semantics(
+              label: t('What we picked out', '파악한 내용'),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [for (final fact in shown) factChip(fact)],
+              ),
+            ),
+          ],
+          const SizedBox(height: 20),
+          WorkingStatus(t('Reading what you told us', '말씀하신 내용을 읽는 중')),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(Icons.check, size: 16, color: b.success),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  t(
+                    'Saved to your cases. You can come back to it any time.',
+                    '내 사건에 저장했어요. 언제든 다시 돌아올 수 있어요.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.45,
+                    color: b.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ];
+      case StoryReading.unread:
+        return [
+          StoryHeading(
+            eyebrow: t('Your story', '나의 이야기'),
+            title: t('We’ve saved your story', '이야기를 저장했습니다'),
+            subtitle: t(
+              'We couldn’t read it just now. You can carry on, and we’ll ask about anything we need.',
+              '지금은 내용을 읽지 못했어요. 계속 진행하시면 필요한 건 저희가 여쭤볼게요.',
+            ),
+          ),
+          if (story.isNotEmpty) ...[const SizedBox(height: 20), quote(null)],
+        ];
+      case StoryReading.understood:
+        final lines = (intake?['storySoFar'] as List? ?? const [])
+            .whereType<Map>()
+            .where((line) => line['text'] is String)
+            .toList();
+        final summary = intake?['summary'] as String?;
+        final messages = questions?['messages'] as List?;
+        final last = messages == null || messages.isEmpty
+            ? null
+            : messages.last as Map;
+        return [
+          StoryHeading(
+            eyebrow: t('What we understood', '저희가 이해한 내용'),
+            title: t('Here’s your story so far', '지금까지 말씀하신 내용이에요'),
+          ),
+          const SizedBox(height: 20),
+          if (lines.isNotEmpty)
+            storyLines(lines)
+          else
+            Text(
+              summary?.isNotEmpty == true ? summary! : story,
+              style: TextStyle(fontSize: 15.5, height: 1.55, color: b.text),
+            ),
+          if (last?['role'] == 'assistant' && last?['text'] is String) ...[
+            const SizedBox(height: 12),
+            Text(
+              last!['text'] as String,
+              style: TextStyle(fontSize: 15.5, height: 1.5, color: b.text),
+            ),
+          ],
+        ];
+    }
+  }
+
+  List<Widget> actions(StoryReading now) {
+    if (fixing) {
+      return [
+        Row(
+          children: [
+            TextButton(
+              onPressed: sendingFix
+                  ? null
+                  : () => setState(() {
+                      error = null;
+                      fixing = false;
+                    }),
+              child: Text(t('Cancel', '취소')),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton.icon(
+                key: const Key('story-send-fix'),
+                onPressed: fix.text.trim().isEmpty || sendingFix
+                    ? null
+                    : sendFix,
+                icon: sendingFix
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const SizedBox.shrink(),
+                label: Text(t('Send fix', '수정 보내기')),
+              ),
+            ),
+          ],
+        ),
+      ];
+    }
+    final big = const Size.fromHeight(48);
+    return [
+      if (widget.onQuestions != null)
+        FilledButton(
+          key: const Key('story-questions'),
+          style: FilledButton.styleFrom(minimumSize: big),
+          onPressed: openQuestions,
+          child: Text(t('Continue conversation', '대화 계속하기')),
+        ),
+      if (now == StoryReading.unread && widget.onEvidence != null)
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: big),
+          onPressed: widget.onEvidence,
+          child: Text(t('Add your proof', '증거 추가하기')),
+        ),
+      OutlinedButton(
+        key: const Key('story-open'),
+        style: OutlinedButton.styleFrom(minimumSize: big),
+        onPressed: widget.onOpen,
+        child: Text(t('Open your case', '내 사건 열기')),
+      ),
+      if (widget.onRequestLawyer != null)
+        OutlinedButton(
+          key: const Key('story-request-lawyer'),
+          style: OutlinedButton.styleFrom(minimumSize: big),
+          onPressed: widget.onRequestLawyer,
+          child: Text(t('Request a lawyer', '변호사 상담 요청')),
+        ),
+      if (now == StoryReading.understood || now == StoryReading.unread)
+        TextButton(
+          key: const Key('story-something-wrong'),
+          onPressed: () => setState(() {
+            error = null;
+            fixing = true;
+          }),
+          child: Text(t('Something’s not right', '틀린 부분이 있어요')),
+        ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final brand = Brand.of(context);
-    final text = Theme.of(context).textTheme;
-    final progress = failed
-        ? t('Some case details could not be loaded.', '일부 사건 정보를 불러오지 못했습니다.')
-        : timedOut && !complete
-        ? t('The review is taking longer than usual.', '검토가 평소보다 오래 걸리고 있습니다.')
-        : !ready
-        ? t('We are preparing your case summary.', '사건 요약을 준비하고 있습니다.')
-        : null;
-    final remaining = ((questions ?? 0) - answeredOrSkipped).clamp(
-      0,
-      questions ?? 0,
-    );
-    final conversational = questionState['messages'] is List;
-    final ask = widget.onQuestions != null && (conversational || remaining > 0);
-    final proof = ready && !ask && widget.onEvidence != null;
-    final open = !ask && !proof;
-    final facts = questions == null ? const <String>[] : reviewFacts();
-    Widget detail(IconData icon, String label) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: brand.muted),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            label,
-            style: text.bodySmall?.copyWith(color: brand.muted),
+    final b = Brand.of(context);
+    final now = reading;
+    final bar = actions(now);
+    return Scaffold(
+      appBar: AppBar(),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: b.line)),
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              10,
+              16,
+              12 + MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, action) in bar.indexed) ...[
+                  if (i > 0) const SizedBox(height: 8),
+                  action,
+                ],
+              ],
+            ),
           ),
         ),
-      ],
-    );
-    Widget link(
-      IconData icon,
-      String label,
-      VoidCallback? action, {
-      Key? key,
-    }) => ListTile(
-      key: key,
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(icon),
-      title: Text(label),
-      trailing: const Icon(Icons.chevron_right, size: 20),
-      onTap: saving ? null : action,
-    );
-    return Scaffold(
-      appBar: AppBar(title: Text(t('Your case', '내 사건'))),
-      bottomNavigationBar: editing
-          ? null
-          : SafeArea(
-              top: false,
-              minimum: const EdgeInsets.fromLTRB(20, 8, 20, 14),
-              child: FilledButton(
-                key: open ? const Key('story-open') : null,
-                onPressed: saving
-                    ? null
-                    : ask
-                    ? openQuestions
-                    : proof
-                    ? widget.onEvidence
-                    : widget.onOpen,
-                child: Text(
-                  ask
-                      ? (conversational
-                            ? t('Continue conversation', '대화 계속하기')
-                            : answeredOrSkipped > 0
-                            ? t('Continue questions', '질문 계속하기')
-                            : t('Start questions', '질문 시작'))
-                      : proof
-                      ? t('Add your proof', '증거 추가하기')
-                      : t('Open your case', '내 사건 열기'),
-                ),
-              ),
-            ),
+      ),
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
           children: [
-            Text(t('Your story is saved', '이야기가 저장되었습니다'), style: display(30)),
-            if (progress != null) ...[
-              const SizedBox(height: 8),
-              Semantics(liveRegion: true, child: Text(progress)),
-              if (failed)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton(
-                    onPressed: saving ? null : () => setState(begin),
-                    child: Text(t('Check again', '다시 확인')),
-                  ),
-                ),
-            ],
-            if (ready) ...[
-              const SizedBox(height: 18),
-              Container(
-                decoration: BoxDecoration(
-                  color: brand.panel,
-                  border: Border.all(color: brand.line),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      t('What we understood', 'AI가 이해한 내용'),
-                      style: text.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    if (showNarrative && summary?.isNotEmpty == true)
-                      Text(summary!, style: text.bodyLarge)
-                    else if (showNarrative)
-                      for (final line in lines)
-                        Text(line, style: text.bodyLarge),
-                    if (facts.isNotEmpty)
-                      Wrap(
-                        spacing: 6,
-                        children: [
-                          for (final fact in facts) Chip(label: Text(fact)),
-                        ],
-                      ),
-                    if (editing) ...[
-                      TextField(
-                        key: const Key('story-correction'),
-                        controller: correction,
-                        minLines: 2,
-                        maxLines: 5,
-                        maxLength: 1500,
-                        decoration: InputDecoration(
-                          labelText: t(
-                            'What should we change?',
-                            '어떤 내용을 수정할까요?',
-                          ),
-                        ),
-                      ),
-                      if (error != null) Text(error!),
-                      Wrap(
-                        children: [
-                          OutlinedButton(
-                            onPressed: saving ? null : sendCorrection,
-                            child: Text(t('Send correction', '수정 사항 보내기')),
-                          ),
-                          TextButton(
-                            onPressed: saving
-                                ? null
-                                : () => setState(() => editing = false),
-                            child: Text(t('Cancel', '취소')),
-                          ),
-                        ],
-                      ),
-                    ] else
-                      TextButton.icon(
-                        onPressed: () => setState(() => editing = true),
-                        icon: const Icon(Icons.edit_outlined, size: 16),
-                        label: Text(t('Correct the story', '이야기 수정')),
-                      ),
-                  ],
-                ),
+            ...body(now),
+            if (error != null) ...[
+              const SizedBox(height: 12),
+              Semantics(
+                liveRegion: true,
+                child: Text(error!, style: TextStyle(color: b.danger)),
               ),
             ],
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 18,
-              runSpacing: 8,
-              children: [
-                if (events != null)
-                  detail(
-                    Icons.event_outlined,
-                    events == 0
-                        ? t('No timeline events yet', '아직 일정이 없습니다')
-                        : t(
-                            '$events timeline ${events == 1 ? 'event' : 'events'}',
-                            '일정 $events개',
-                          ),
-                  ),
-                if (documents != null)
-                  detail(
-                    Icons.attach_file,
-                    documents == 0
-                        ? t('No documents attached', '첨부한 문서가 없습니다')
-                        : t(
-                            '$documents ${documents == 1 ? 'document' : 'documents'} attached',
-                            '첨부 문서 $documents개',
-                          ),
-                  ),
-              ],
-            ),
-            if (conversational &&
-                (questionState['messages'] as List).isNotEmpty &&
-                (questionState['messages'] as List).last['role'] == 'assistant')
-              Text((questionState['messages'] as List).last['text'] as String),
-            if (ask && !conversational) ...[
-              const SizedBox(height: 20),
-              Text(t('Follow-up questions', '추가 질문'), style: text.titleMedium),
-              const SizedBox(height: 4),
-              Text(
-                t(
-                  '$remaining ${remaining == 1 ? 'question' : 'questions'} remaining',
-                  '남은 질문 $remaining개',
-                ),
-                style: text.bodyMedium?.copyWith(color: brand.muted),
-              ),
-            ],
-            const SizedBox(height: 16),
-            const Divider(height: 1),
-            if (!proof && widget.onEvidence != null)
-              link(
-                Icons.add_photo_alternate_outlined,
-                t('Add your proof', '증거 추가하기'),
-                widget.onEvidence,
-              ),
-            if (!open || editing)
-              link(
-                Icons.folder_open_outlined,
-                t('Open your case', '내 사건 열기'),
-                widget.onOpen,
-                key: const Key('story-open'),
-              ),
-            if (widget.onRequestLawyer != null)
-              link(
-                Icons.person_outline,
-                t('Request a lawyer', '변호사 상담 요청'),
-                widget.onRequestLawyer,
-                key: const Key('story-request-lawyer'),
-              ),
           ],
         ),
       ),

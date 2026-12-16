@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../features/settings/native_settings.dart';
 import '../features/session/account_flow_page.dart';
+import '../features/session/onboarding_privacy_page.dart';
 import '../design_system/theme.dart';
 import '../features/cases/case_pages.dart';
 import '../features/cases/client_shell.dart';
@@ -47,6 +48,8 @@ class _ClientAppState extends State<ClientApp> {
   String? previousAccount, draftMarket;
   bool resumeReview = false;
   final storyAttachments = <String, StoryAttachments>{};
+  // What each story said as it was sent, for "Understanding your story…" while it's read.
+  final storyTexts = <String, String>{};
   String? queuedCase;
   List<XFile> queuedFiles = const [];
 
@@ -80,6 +83,22 @@ class _ClientAppState extends State<ClientApp> {
     await router.push<void>(Uri(path: path, queryParameters: args).toString());
   }
 
+  /// The Terms at sign-up, to be read to the end; true when the client agreed there.
+  Future<bool> reviewTerms(String tenant) async {
+    draftMarket = tenant;
+    final agreed = await router.push<bool>(
+      Uri(
+        path: '/terms',
+        queryParameters: {'market': tenant, 'agree': '1'},
+      ).toString(),
+    );
+    return agreed == true;
+  }
+
+  /// Where a sign-in first lands: the new-client flow's step 2, which goes on to [next] for a
+  /// client who already has a case (OnboardingPrivacyPage).
+  static const onboardingPath = '/start/privacy';
+
   Future<bool> openDestination(Uri target) async {
     if (target.hasScheme || target.hasAuthority || target.hasFragment) {
       return false;
@@ -109,6 +128,7 @@ class _ClientAppState extends State<ClientApp> {
       uploads.dispose();
     }
     storyAttachments.clear();
+    storyTexts.clear();
     draft = const IntakeDraft();
     resumeReview = false;
     draftMarket = null;
@@ -228,9 +248,14 @@ class _ClientAppState extends State<ClientApp> {
                 ).toString();
         }
         if (session.signedIn) {
-          // '/signup': a Google sign-up there signs the client straight in.
-          if (['/', '/signin', '/restore', '/signup'].contains(path)) {
-            return next;
+          if (['/', '/restore'].contains(path)) return next;
+          // A sign-in just now (password, Google, or the sign-up code): a client with no case
+          // goes on to its first, through step 2, instead of an empty list.
+          if (path == '/signin' || accounts.contains(path)) {
+            return Uri(
+              path: onboardingPath,
+              queryParameters: {'next': next},
+            ).toString();
           }
           if (casePath.hasMatch(path) &&
               s.uri.queryParameters['tab'] == 'docs' &&
@@ -247,6 +272,7 @@ class _ClientAppState extends State<ClientApp> {
                   queryParameters: {'next': next},
                 ).toString();
         }
+        if (path == onboardingPath) return native ? '/signin' : '/';
         if (protected(path)) {
           return native
               ? Uri(
@@ -304,7 +330,8 @@ class _ClientAppState extends State<ClientApp> {
                 session: session,
                 tenant: tenant,
                 path: s.uri,
-                onTerms: (_, t) => openAccount(t, Uri(path: '/terms')),
+                onTerms: (_, t) => reviewTerms(t),
+                onPrivacy: () => openAccount(tenant, Uri(path: '/privacy')),
                 onSignIn: () => router.go(
                   Uri(
                     path: '/signin',
@@ -330,9 +357,22 @@ class _ClientAppState extends State<ClientApp> {
                 tenant: pageMarket(s.uri),
                 path: path,
                 session: session,
+                agree: s.uri.queryParameters['agree'] == '1',
               ),
             ),
           ),
+        GoRoute(
+          path: onboardingPath,
+          builder: (_, s) => OnboardingPrivacyPage(
+            key: ValueKey('${session.tenantCode}/${session.userId}'),
+            session: session,
+            listCases: cases.list,
+            next: allowed(s.uri.queryParameters['next']),
+            go: (path) => router.go(path),
+            onPrivacy: () =>
+                openAccount(session.tenantCode!, Uri(path: '/privacy')),
+          ),
+        ),
         GoRoute(
           path: '/contact',
           builder: (context, s) => Localizations.override(
@@ -470,7 +510,9 @@ class _ClientAppState extends State<ClientApp> {
                 confirmConsent: (ctx) => confirmStoryConsent(ctx, session),
                 confirmRecording: (ctx) =>
                     confirmStoryConsent(ctx, session, recording: true),
-                onStoryCreated: (id, files) {
+                onStoryChanged: (story) => draft = draft.copyWith(story: story),
+                onStoryCreated: (id, files, story) {
+                  storyTexts[id] = story;
                   if (files.isNotEmpty) {
                     storyAttachments.putIfAbsent(
                       id,
@@ -513,7 +555,7 @@ class _ClientAppState extends State<ClientApp> {
                       key: ValueKey(id),
                       repo: cases,
                       caseId: id,
-                      ukRegion: session.tenantCode == 'UK',
+                      story: storyTexts[id],
                       korean:
                           session.tenantCode == 'KR' &&
                           Localizations.localeOf(ctx).languageCode == 'ko',
