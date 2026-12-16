@@ -12,7 +12,7 @@ import 'turnstile.dart';
 
 // Help and support, as the client web app's support sheet (components/support/*): the assistant
 // walks the help topics ilovelawyer-api publishes, runs the account actions they ask for (payments,
-// credits, lawyer requests, a password reset, the data export, closing the account), and hands over
+// lawyer requests, a password reset, the data export, closing the account), and hands over
 // to a person. A signed-in client's conversation with the team is a thread that refreshes while
 // it's open; a visitor who isn't signed in writes with an email address and a Turnstile check, and
 // is answered by email.
@@ -256,7 +256,7 @@ class _SupportState extends State<SupportPage> with WidgetsBindingObserver {
     });
   }
 
-  /// Payments, credits, lawyer requests and a password reset run straight away.
+  /// Payments, lawyer requests and a password reset run straight away.
   Future<void> runAction() async {
     final s = chat;
     final prompt = s?.prompt;
@@ -304,24 +304,6 @@ class _SupportState extends State<SupportPage> with WidgetsBindingObserver {
                     '최근 30일 동안의 결제입니다.',
                   ),
                   card: SupportCard('PAYMENTS', p),
-                );
-        case 'SHOW_CREDITS':
-          final c = rows('cases');
-          return c.isEmpty
-              ? ActionResult(
-                  true,
-                  text: t(
-                    "You don't have any cases with Chat Credits yet.",
-                    '아직 채팅 크레딧이 있는 사건이 없습니다.',
-                  ),
-                )
-              : ActionResult(
-                  true,
-                  text: t(
-                    'Here are the Chat Credits on each of your cases.',
-                    '사건별 채팅 크레딧입니다.',
-                  ),
-                  card: SupportCard('CREDITS', c),
                 );
         case 'SHOW_LAWYER_REQUESTS':
           final r = rows('requests');

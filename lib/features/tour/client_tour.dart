@@ -124,12 +124,11 @@ class TourStep {
 }
 
 /// The case tour's steps (web's T3). `ai`: the site's AI interview is open; `lawyers`: its lawyers
-/// take requests; `credits`: its AI uses chat credits.
+/// take requests.
 List<TourStep> caseTourSteps({
   required bool ko,
   required bool ai,
   required bool lawyers,
-  required bool credits,
 }) {
   String t(String en, String kr) => ko ? kr : en;
   if (!ai) {
@@ -184,12 +183,6 @@ List<TourStep> caseTourSteps({
       ),
       target: 'tab-docs',
     ),
-    if (credits)
-      TourStep(
-        'case-credits',
-        t('Credits', '크레딧'),
-        t('Each AI reply uses a credit.', 'AI 답변마다 크레딧이 하나씩 사용됩니다.'),
-      ),
     if (lawyers)
       TourStep(
         'get-lawyer',
@@ -435,10 +428,6 @@ Future<void> showCaseGuide(
   final questions = [
     (t('Where do I add documents?', '서류는 어디에 추가하나요?'), stepFor('tab-docs')),
     (t('How do I get a lawyer?', '변호사는 어떻게 요청하나요?'), stepFor('get-lawyer')),
-    (
-      t('How many credits do I have?', '크레딧은 얼마나 남았나요?'),
-      stepFor('case-credits'),
-    ),
   ].where((q) => q.$2 != null).toList();
   return showModalBottomSheet<void>(
     context: context,

@@ -352,8 +352,6 @@ class _CaseFolder extends StatelessWidget {
       // An older API sends no progress: keep the counts it does send on this line.
       if (progress == null && item.documentCount != null)
         '${item.documentCount} ${label(context, 'documents', '서류')}',
-      if (progress == null && item.credits != null)
-        '${item.credits} ${label(context, 'credits', '크레딧')}',
     ].join(' · ');
     final arrow = Icon(Icons.arrow_forward, size: 18, color: b.accent);
     return Semantics(
@@ -539,7 +537,6 @@ class MyCases extends StatefulWidget {
 }
 
 class _MyCasesState extends State<MyCases> {
-  late final Future<int?> pricing = widget.repo.caseCredits();
   int revision = 0;
   bool archived = false, newest = true;
   String query = '';
@@ -612,23 +609,12 @@ class _MyCasesState extends State<MyCases> {
                 ),
               ],
             ),
-            FutureBuilder<int?>(
-              future: pricing,
-              builder: (context, snapshot) {
-                final credits = snapshot.data;
-                if (credits == null) return const SizedBox(height: 6);
-                return Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    label(
-                      context,
-                      'Each case is free and includes $credits chat credits.',
-                      '사건은 무료이며 채팅 크레딧 $credits개가 포함됩니다.',
-                    ),
-                    style: TextStyle(fontSize: 13, color: b.muted),
-                  ),
-                );
-              },
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                label(context, 'Each case is free.', '사건은 무료입니다.'),
+                style: TextStyle(fontSize: 13, color: b.muted),
+              ),
             ),
             Align(
               alignment: AlignmentDirectional.centerStart,
@@ -848,7 +834,6 @@ class CaseDetails extends StatelessWidget {
               ko: ko,
               ai: aiOpen,
               lawyers: tenant != 'PH',
-              credits: tenant != 'KR',
             );
             if (!showLawyer) {
               host?.firstVisit(

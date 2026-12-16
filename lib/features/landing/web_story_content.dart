@@ -88,7 +88,7 @@ const krStory = (
   feesTitle: "수락하기 전에 모든 비용을 확인하세요",
   feesLead: "사건 정리와 변호사 상담 요청은 무료입니다.",
   fees: <(String, String)>[
-    ("사건 생성은 무료", "사건마다 무료 AI 메시지 50개가 제공됩니다."),
+    ("사건 생성은 무료", "사건에 관해 AI와 대화하는 것도 무료입니다."),
     (
       "변호사 보수",
       "변호사를 직접 고르고, 보수는 그 변호사와 직접 약정하고 결제합니다. ilovelawyer는 변호사 보수에서 어떤 수수료도 받지 않습니다.",
@@ -175,7 +175,7 @@ const ukStory = (
     ),
     (
       "How ilovelawyer is paid",
-      "You can buy chat credits for your case. If you hire a solicitor, you pay the solicitor directly. ilovelawyer takes no part of their fee.",
+      "Solicitors pay ilovelawyer to use its software. You don't pay us anything. If you hire a solicitor, you pay the solicitor directly. ilovelawyer takes no part of their fee.",
     ),
     (
       "Your data and AI",

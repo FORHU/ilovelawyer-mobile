@@ -667,12 +667,12 @@ const krFaq = <(String, String)>[
   ),
   (
     "비용은 얼마인가요?",
-    "사건 생성, 사건당 AI 메시지 50개, 변호사 상담 요청은 무료입니다. 변호사 보수는 변호사와 직접 정합니다.",
+    "사건 생성, AI와의 대화, 변호사 상담 요청은 무료입니다. 변호사 보수는 변호사와 직접 정합니다.",
   ),
   ("ilovelawyer는 어떻게 수익을 얻나요?", "변호사용 업무 소프트웨어 구독료에서 수익을 얻습니다."),
   (
     "환불받을 수 있나요?",
-    "과거에 구매한 미사용 크레딧은 환불 정책에서 안내합니다. 현재 한국에서는 유료 크레딧을 판매하지 않습니다.",
+    "과거 구매에 대한 환불은 환불 정책에서 안내합니다.",
   ),
   (
     "어떤 사건을 다루나요?",
@@ -707,15 +707,15 @@ const ukFaq = <(String, String)>[
   ),
   (
     "How much does it cost?",
-    "Creating a case is free, and each new case includes chat credits. You can buy more at the price shown before you pay. Requesting a solicitor is free. If you hire one, you pay the solicitor directly.",
+    "Creating a case is free, and so is chatting with the AI. Requesting a solicitor is free. If you hire one, you pay the solicitor directly.",
   ),
   (
     "How does ilovelawyer make money?",
-    "You can buy additional chat credits for your case. You agree legal fees with your solicitor and pay them directly. See How ilovelawyer is paid above.",
+    "Solicitors pay ilovelawyer to use its software. You agree legal fees with your solicitor and pay them directly. See How ilovelawyer is paid above.",
   ),
   (
     "Can I get a refund?",
-    "Our Refunds Policy explains refunds for AI credit purchases, including your right to cancel within 14 days. For a refund of legal fees, contact the solicitor you paid.",
+    "Our Refunds Policy explains how to ask about a past purchase. For a refund of legal fees, contact the solicitor you paid.",
   ),
   (
     "What if my solicitor cannot take my case?",
