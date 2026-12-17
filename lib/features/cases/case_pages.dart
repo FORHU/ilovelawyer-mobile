@@ -915,10 +915,14 @@ class CaseDetails extends StatelessWidget {
                               ko ? '대화 계속하기' : 'Continue conversation',
                             ),
                           ),
-                          PopupMenuItem(
-                            value: 'map',
-                            child: Text(ko ? '사건 관계도' : 'Case map'),
-                          ),
+                          // The graph, for a case whose Graph tab is hidden; as on the web, the
+                          // tab itself is the way in where it shows.
+                          if (!(graphTabs?.shows(id) ?? false))
+                            PopupMenuItem(
+                              key: const ValueKey('case-menu-graph'),
+                              value: 'graph',
+                              child: Text(ko ? '관계도' : 'Graph'),
+                            ),
                           PopupMenuItem(
                             value: 'evidence',
                             child: Text(ko ? '증거 추가' : 'Add proof'),

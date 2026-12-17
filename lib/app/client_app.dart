@@ -18,7 +18,6 @@ import '../features/cases/case_repository.dart';
 import '../features/cases/create_case.dart';
 import '../features/cases/conversation_repository.dart';
 import '../features/cases/conversation_page.dart';
-import '../features/cases/conversation_map.dart';
 import '../features/cases/story_review.dart';
 import '../features/cases/story_attachments.dart';
 import '../features/documents/case_documents.dart';
@@ -613,14 +612,11 @@ class _ClientAppState extends State<ClientApp> {
                   builder: (_, s) =>
                       conversationPage(caseId: s.pathParameters['id']),
                 ),
+                // The old Case map screen: the graph is the one screen now, as on the web.
                 GoRoute(
                   path: 'map',
-                  builder: (_, s) => ConversationMapPage(
-                    repo: conversations,
-                    filipino: replyLanguage == 'tl',
-                    documents: documents,
-                    caseId: s.pathParameters['id']!,
-                  ),
+                  redirect: (_, s) =>
+                      '/cases/${Uri.encodeComponent(s.pathParameters['id']!)}/graph',
                 ),
                 GoRoute(
                   path: 'story',
