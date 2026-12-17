@@ -103,6 +103,9 @@ class GraphViewport extends ChangeNotifier {
   double get zoom => _scale / _fitScale;
   bool get fitted => _fitted;
 
+  /// Fit again on the next layout, as after the dots have moved.
+  void refit() => _fitted = false;
+
   Offset toScreen(double x, double y) =>
       Offset(x * _scale + _offset.dx, y * _scale + _offset.dy);
   Offset toGraph(Offset screen) => (screen - _offset) / _scale;
