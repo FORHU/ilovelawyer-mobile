@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../documents/case_documents.dart';
+import '../graph/case_graph_page.dart';
 import 'case_edit.dart';
 import 'case_removal.dart';
 import 'case_timeline.dart';
@@ -802,9 +803,13 @@ class CaseDetails extends StatelessWidget {
     this.showLawyer = false,
     this.attachments,
     this.tour,
+    this.graphTabs,
   });
   final CaseRepository repo;
   final DocumentsRepository docs;
+
+  /// Which cases show the Graph tab; no Graph tab when null.
+  final GraphAvailability? graphTabs;
 
   /// Where the client is in the guided tour; none, no tour.
   final TourProgress? tour;
@@ -830,11 +835,8 @@ class CaseDetails extends StatelessWidget {
             // The intake overview is the AI's work: not where the AI isn't open (PH today).
             final aiOpen = tenant != 'PH';
             final host = CaseTourHost.maybeOf(context);
-            List<TourStep> tourSteps() => caseTourSteps(
-              ko: ko,
-              ai: aiOpen,
-              lawyers: tenant != 'PH',
-            );
+            List<TourStep> tourSteps() =>
+                caseTourSteps(ko: ko, ai: aiOpen, lawyers: tenant != 'PH');
             if (!showLawyer) {
               host?.firstVisit(
                 steps: tourSteps,
@@ -961,23 +963,32 @@ class CaseDetails extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                _CaseTabs(
-                  keys: [
-                    host?.keyFor('tab-chat'),
-                    host?.keyFor('tab-overview'),
-                    host?.keyFor('tab-docs'),
-                  ],
-                  items: [
-                    (ko ? '대화' : 'Conversation', false, '$path/conversation'),
-                    (ko ? '개요' : 'Overview', !showLawyer, '$path?tab=overview'),
-                    (
-                      AppLocalizations.of(context)!.documents,
-                      false,
-                      '$path/documents',
-                    ),
-                    if (showLawyer)
-                      (ko ? '변호사' : 'Lawyer', true, '$path?tab=lawyer'),
-                  ],
+                ListenableBuilder(
+                  listenable: graphTabs ?? const _NoGraphTabs(),
+                  builder: (context, _) => _CaseTabs(
+                    keys: [
+                      host?.keyFor('tab-chat'),
+                      host?.keyFor('tab-overview'),
+                      host?.keyFor('tab-docs'),
+                    ],
+                    items: [
+                      (ko ? '대화' : 'Conversation', false, '$path/conversation'),
+                      (
+                        ko ? '개요' : 'Overview',
+                        !showLawyer,
+                        '$path?tab=overview',
+                      ),
+                      (
+                        AppLocalizations.of(context)!.documents,
+                        false,
+                        '$path/documents',
+                      ),
+                      if (graphTabs?.shows(id) ?? false)
+                        (ko ? '관계도' : 'Graph', false, '$path/graph'),
+                      if (showLawyer)
+                        (ko ? '변호사' : 'Lawyer', true, '$path?tab=lawyer'),
+                    ],
+                  ),
                 ),
                 Expanded(
                   child: showLawyer
@@ -1133,6 +1144,15 @@ Future<void> _openOriginal(
 }
 
 /// Text tabs with a brass underline under the current one.
+/// Stands in for the Graph tab's availability when the screen has none: never changes.
+class _NoGraphTabs implements Listenable {
+  const _NoGraphTabs();
+  @override
+  void addListener(VoidCallback listener) {}
+  @override
+  void removeListener(VoidCallback listener) {}
+}
+
 class _CaseTabs extends StatelessWidget {
   const _CaseTabs({required this.items, this.keys = const []});
   final List<(String, bool, String)> items;

@@ -1,0 +1,603 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../design_system/theme.dart';
+import '../cases/client_shell.dart';
+import '../documents/add_proof_sheet.dart';
+import '../documents/documents_repository.dart';
+import 'document_graph.dart';
+import 'force_layout.dart';
+import 'graph_canvas.dart';
+import 'graph_progress.dart';
+import 'graph_repository.dart';
+import 'graph_view.dart';
+
+// The case's Graph tab, as the web client's app/(app)/cases/[id] Graph tab (case-graph.tsx and
+// graph-status.tsx): an opening "Reading your case" orb, then the graph, or the empty, building or
+// error state. The app has no socket, so it asks again every [graphProgressPoll] while the graph is
+// still being built, and stops when it is done or the screen closes.
+
+/// Lays a graph out; [layoutGraph] in the app, a plain call in tests.
+typedef GraphLayout = Future<Float32List> Function(LayoutInput input);
+
+/// Which cases show a Graph tab. The tab shows only once a graph request for the case has
+/// succeeded; GRAPHIFY_DISABLED, or any other failure, keeps it hidden.
+class GraphAvailability extends ChangeNotifier {
+  GraphAvailability(this.graphs);
+  final GraphRepository graphs;
+  final _known = <String, bool>{};
+  final _asked = <String>{};
+
+  /// Whether [caseId] has a Graph tab: false until the first check comes back, which this starts.
+  bool shows(String caseId) {
+    final known = _known[caseId];
+    if (known != null) return known;
+    if (_asked.add(caseId)) unawaited(_check(caseId));
+    return false;
+  }
+
+  Future<void> _check(String caseId) async {
+    try {
+      await graphs.caseGraph(caseId);
+      remember(caseId, true);
+    } catch (_) {
+      remember(caseId, false);
+    }
+  }
+
+  /// What the Graph tab itself learned: the graph loaded, or the feature is off.
+  void remember(String caseId, bool shown) {
+    if (_known[caseId] == shown) return;
+    _known[caseId] = shown;
+    notifyListeners();
+  }
+}
+
+class CaseGraphPage extends StatefulWidget {
+  const CaseGraphPage({
+    super.key,
+    required this.caseId,
+    required this.graphs,
+    required this.documents,
+    required this.tenant,
+    this.availability,
+    this.layout = layoutGraph,
+    this.clock,
+  });
+  final String caseId;
+  final GraphRepository graphs;
+  final DocumentsRepository documents;
+  final String tenant;
+  final GraphAvailability? availability;
+  final GraphLayout layout;
+
+  /// The time now, for the progress; the device's clock when null.
+  final DateTime Function()? clock;
+
+  @override
+  State<CaseGraphPage> createState() => CaseGraphPageState();
+}
+
+enum _Failure { none, disabled, unavailable, other }
+
+class CaseGraphPageState extends State<CaseGraphPage> {
+  DocumentGraph? _graph;
+  List<ProgressDocument> _documents = const [];
+  _Failure _failure = _Failure.none;
+  bool _loaded = false;
+  bool _loading = false;
+  Timer? _poll;
+
+  CanvasGraph? _canvas;
+  Map<String, Offset>? _positions;
+  String? _laidOut;
+  bool _layoutFailed = false;
+  final _viewport = GraphViewport();
+  final _search = TextEditingController();
+  String? _selected;
+  Set<String>? _matches;
+
+  /// Whether the page is waiting to ask for the graph again; for tests.
+  @visibleForTesting
+  bool get polling => _poll?.isActive ?? false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _viewport.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  GraphProgress get _progress => graphProgress(
+    _documents,
+    _graph,
+    now: widget.clock?.call() ?? DateTime.now(),
+  );
+
+  Future<void> _load() async {
+    if (_loading) return;
+    _loading = true;
+    _poll?.cancel();
+    DocumentGraph? graph;
+    var failure = _Failure.none;
+    List<ProgressDocument>? documents;
+    await Future.wait([
+      widget.graphs.caseGraph(widget.caseId).then((g) => graph = g).catchError((
+        Object e,
+      ) {
+        failure = isGraphDisabled(e)
+            ? _Failure.disabled
+            : isGraphUnavailable(e)
+            ? _Failure.unavailable
+            : _Failure.other;
+        return const DocumentGraph(nodes: [], edges: []);
+      }),
+      widget.documents
+          .load(widget.caseId)
+          .then(
+            (library) => documents = [
+              for (final f in library.files)
+                ProgressDocument(f.status, f.added),
+            ],
+          )
+          .catchError((Object _) => <ProgressDocument>[]),
+    ]);
+    _loading = false;
+    if (!mounted) return;
+    if (failure == _Failure.disabled) {
+      widget.availability?.remember(widget.caseId, false);
+    } else if (failure == _Failure.none) {
+      widget.availability?.remember(widget.caseId, true);
+    }
+    setState(() {
+      _loaded = true;
+      _failure = failure;
+      if (failure == _Failure.none) _graph = graph;
+      if (documents != null) _documents = documents!;
+    });
+    if (failure == _Failure.none) {
+      await _layOut();
+      if (mounted && _progress.building) {
+        _poll = Timer(graphProgressPoll, _load);
+      }
+    }
+  }
+
+  /// Lays the graph out again only when its dots or links have changed since the last time.
+  Future<void> _layOut() async {
+    final graph = _graph;
+    if (graph == null) return;
+    final canvas = toCanvasGraph(graph, GraphViewOptions.defaults(graph));
+    final signature = [
+      for (final n in canvas.nodes) n.key,
+      '|',
+      for (final e in canvas.edges) e.key,
+    ].join(',');
+    if (signature == _laidOut) {
+      setState(() => _canvas = canvas);
+      return;
+    }
+    final index = {for (final (i, n) in canvas.nodes.indexed) n.key: i};
+    try {
+      final xy = await widget.layout(
+        LayoutInput(
+          ids: [for (final n in canvas.nodes) n.key],
+          sources: [for (final e in canvas.edges) index[e.source]!],
+          targets: [for (final e in canvas.edges) index[e.target]!],
+          weights: [for (final e in canvas.edges) e.weight],
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _canvas = canvas;
+        _positions = {
+          for (final (i, n) in canvas.nodes.indexed)
+            n.key: Offset(xy[i * 2], xy[i * 2 + 1]),
+        };
+        _laidOut = signature;
+        _layoutFailed = false;
+        _viewport.refit();
+        _matches = searchMatches(canvas.nodes, _search.text, _names);
+      });
+    } catch (_) {
+      if (mounted) setState(() => _layoutFailed = true);
+    }
+  }
+
+  Map<String, List<String>> get _names =>
+      _graph == null ? const {} : namesByDocument(_graph!);
+
+  void _onSearch(String query) {
+    final canvas = _canvas;
+    if (canvas == null) return;
+    final matches = searchMatches(canvas.nodes, query, _names);
+    setState(() {
+      _matches = matches;
+      if (matches != null && matches.isNotEmpty) {
+        _selected = canvas.nodes.firstWhere((n) => matches.contains(n.key)).key;
+      } else if (matches == null) {
+        _selected = null;
+      }
+    });
+  }
+
+  Future<void> _addProof() async {
+    final added = await showAddProofSheet(
+      context,
+      documents: widget.documents,
+      caseId: widget.caseId,
+      tenant: widget.tenant,
+    );
+    if (added && mounted) unawaited(_load());
+  }
+
+  void _retry() {
+    setState(() => _loaded = false);
+    unawaited(_load());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    final path = '/cases/${Uri.encodeComponent(widget.caseId)}';
+    return Scaffold(
+      backgroundColor: b.canvas,
+      appBar: AppBar(
+        backgroundColor: b.canvas,
+        foregroundColor: b.text,
+        elevation: 0,
+        leading: IconButton(
+          tooltip: label(context, 'Back to the case', '사건으로 돌아가기'),
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.canPop() ? context.pop() : context.go(path),
+        ),
+        title: Text(label(context, 'Graph', '관계도')),
+      ),
+      body: SafeArea(child: _body(context)),
+    );
+  }
+
+  Widget _body(BuildContext context) {
+    final graph = _graph;
+    final progress = _progress;
+    if (!_loaded ||
+        (graph != null &&
+            graph.nodes.isNotEmpty &&
+            _positions == null &&
+            !_layoutFailed)) {
+      return const GraphOpeningOrb();
+    }
+    switch (_failure) {
+      case _Failure.disabled:
+        return _Message(
+          title: label(context, 'The graph is off', '관계도를 사용할 수 없습니다'),
+          body: label(
+            context,
+            'The graph isn’t switched on for this case.',
+            '이 사건에는 관계도가 켜져 있지 않습니다.',
+          ),
+        );
+      case _Failure.unavailable:
+      case _Failure.other:
+        return _Message(
+          title: label(
+            context,
+            'We couldn’t load the graph',
+            '관계도를 불러오지 못했습니다',
+          ),
+          body: _failure == _Failure.unavailable
+              ? label(
+                  context,
+                  'The graph service isn’t answering just now.',
+                  '지금은 관계도 서비스가 응답하지 않습니다.',
+                )
+              : label(
+                  context,
+                  'Check your connection and try again.',
+                  '연결을 확인하고 다시 시도해 주세요.',
+                ),
+          action: label(context, 'Try again', '다시 시도'),
+          onAction: _retry,
+        );
+      case _Failure.none:
+        break;
+    }
+    if (progress.stage == GraphStage.empty) {
+      return _Message(
+        title: label(context, 'No documents yet', '아직 문서가 없습니다'),
+        body: label(
+          context,
+          'Add proof to see how your documents connect.',
+          '증거를 추가하면 문서들이 어떻게 연결되는지 볼 수 있습니다.',
+        ),
+        action: label(context, 'Add proof', '증거 추가'),
+        onAction: _addProof,
+      );
+    }
+    final canvas = _canvas;
+    final positions = _positions;
+    final hasDots =
+        canvas != null && positions != null && canvas.nodes.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (progress.building) GraphBuilding(progress: progress),
+        if (hasDots) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: TextField(
+              key: const Key('graph-search'),
+              controller: _search,
+              onChanged: _onSearch,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                isDense: true,
+                prefixIcon: const Icon(Icons.search, size: 20),
+                hintText: label(
+                  context,
+                  'Search documents and names',
+                  '문서와 이름 검색',
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Text(
+              graphCountLabel(context, graph!),
+              key: const Key('graph-count'),
+              style: TextStyle(fontSize: 12, color: Brand.of(context).muted),
+            ),
+          ),
+          Expanded(
+            child: GraphCanvas(
+              graph: canvas,
+              positions: positions,
+              viewport: _viewport,
+              selected: _selected,
+              matches: _matches,
+              onTapDot: (key) => setState(() => _selected = key),
+              semanticLabel: graphCountLabel(context, graph),
+            ),
+          ),
+        ] else if (_layoutFailed)
+          Expanded(
+            child: _Message(
+              title: label(
+                context,
+                'We couldn’t draw the graph',
+                '관계도를 그리지 못했습니다',
+              ),
+              body: label(
+                context,
+                'Try again in a moment.',
+                '잠시 후 다시 시도해 주세요.',
+              ),
+              action: label(context, 'Try again', '다시 시도'),
+              onAction: _retry,
+            ),
+          )
+        else if (!progress.building)
+          Expanded(
+            child: _Message(
+              title: label(context, 'No links yet', '아직 연결이 없습니다'),
+              body: label(
+                context,
+                'Your documents are read, but none of them link to each other yet.',
+                '문서는 읽었지만 아직 서로 연결된 문서가 없습니다.',
+              ),
+            ),
+          )
+        else
+          const Spacer(),
+      ],
+    );
+  }
+}
+
+/// "12 documents, 18 links".
+String graphCountLabel(BuildContext context, DocumentGraph graph) {
+  final docs = graph.documentCount;
+  final links = graph.linkCount;
+  return label(
+    context,
+    '$docs ${docs == 1 ? 'document' : 'documents'}, '
+        '$links ${links == 1 ? 'link' : 'links'}',
+    '문서 $docs개, 연결 $links개',
+  );
+}
+
+/// The words for where the build is: "Reading documents (3 of 12)".
+String graphStageLabel(
+  BuildContext context,
+  GraphProgress progress,
+) => switch (progress.stage) {
+  GraphStage.reading => label(
+    context,
+    'Reading documents (${progress.read} of ${progress.total - progress.failed})',
+    '문서를 읽는 중 (${progress.total - progress.failed}개 중 ${progress.read}개)',
+  ),
+  GraphStage.connecting => label(
+    context,
+    'Finding links between documents',
+    '문서 사이의 연결을 찾는 중',
+  ),
+  GraphStage.grouping => label(context, 'Grouping documents', '문서를 묶는 중'),
+  GraphStage.empty || GraphStage.done => '',
+};
+
+class GraphBuilding extends StatelessWidget {
+  const GraphBuilding({super.key, required this.progress});
+  final GraphProgress progress;
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            graphStageLabel(context, progress),
+            style: TextStyle(fontSize: 13, color: b.text),
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: progress.fraction,
+              minHeight: 4,
+              color: b.accent,
+              backgroundColor: b.line,
+              semanticsLabel: graphStageLabel(context, progress),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The opening "Reading your case" circle, as the web client's opening orb: it holds while the
+/// first load and layout run, so the graph never shows half drawn.
+class GraphOpeningOrb extends StatefulWidget {
+  const GraphOpeningOrb({super.key});
+  @override
+  State<GraphOpeningOrb> createState() => _GraphOpeningOrbState();
+}
+
+class _GraphOpeningOrbState extends State<GraphOpeningOrb>
+    with SingleTickerProviderStateMixin {
+  late final _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (still) {
+      _pulse.stop();
+      _pulse.value = 0.5;
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    final words = label(context, 'Reading your case', '사건을 읽는 중');
+    return Center(
+      child: Semantics(
+        liveRegion: true,
+        label: words,
+        child: ExcludeSemantics(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedBuilder(
+                animation: _pulse,
+                builder: (context, _) {
+                  final t = Curves.easeInOut.transform(_pulse.value);
+                  final size = 96 + 16 * t;
+                  return SizedBox(
+                    width: 120,
+                    height: 120,
+                    child: Center(
+                      child: Container(
+                        width: size,
+                        height: size,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              b.accent.withValues(alpha: 0.55 + 0.25 * t),
+                              b.accent.withValues(alpha: 0.08),
+                            ],
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: b.accent.withValues(alpha: 0.2 * t),
+                              blurRadius: 24,
+                              spreadRadius: math.max(0, 4 * t),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              Text(words, style: TextStyle(fontSize: 15, color: b.text)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Message extends StatelessWidget {
+  const _Message({
+    required this.title,
+    required this.body,
+    this.action,
+    this.onAction,
+  });
+  final String title, body;
+  final String? action;
+  final VoidCallback? onAction;
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                color: b.text,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              body,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, color: b.muted),
+            ),
+            if (action != null) ...[
+              const SizedBox(height: 16),
+              FilledButton(onPressed: onAction, child: Text(action!)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -22,6 +22,8 @@ import '../features/cases/conversation_map.dart';
 import '../features/cases/story_review.dart';
 import '../features/cases/story_attachments.dart';
 import '../features/documents/case_documents.dart';
+import '../features/graph/case_graph_page.dart';
+import '../features/graph/graph_repository.dart';
 import '../features/landing/landing.dart';
 import '../features/session/session_controller.dart';
 import '../features/session/session_sign_in_page.dart';
@@ -47,6 +49,8 @@ class _ClientAppState extends State<ClientApp> {
   late final TourProgress tours;
   late final ConversationRepository conversations;
   late final DocumentsRepository documents;
+  late final GraphRepository graphs;
+  late final GraphAvailability graphTabs;
 
   IntakeDraft draft = const IntakeDraft();
   String? previousAccount, draftMarket;
@@ -236,6 +240,8 @@ class _ClientAppState extends State<ClientApp> {
       apiOrigin: session.apiOrigin,
       clientWebOrigin: () => originalSite(session.tenantCode),
     );
+    graphs = GraphRepository(session.request);
+    graphTabs = GraphAvailability(graphs);
     if (native) session.restore();
     router = GoRouter(
       refreshListenable: session,
@@ -592,6 +598,7 @@ class _ClientAppState extends State<ClientApp> {
                   key: ValueKey(id),
                   repo: cases,
                   docs: documents,
+                  graphTabs: graphTabs,
                   tenant: session.tenantCode!,
                   openClient: openDestination,
                   id: id,
@@ -661,6 +668,17 @@ class _ClientAppState extends State<ClientApp> {
                     tenant: session.tenantCode!,
                     request: session.request,
                     openClient: openDestination,
+                  ),
+                ),
+                GoRoute(
+                  path: 'graph',
+                  builder: (_, s) => CaseGraphPage(
+                    key: ValueKey(s.pathParameters['id']),
+                    caseId: s.pathParameters['id']!,
+                    graphs: graphs,
+                    documents: documents,
+                    tenant: session.tenantCode!,
+                    availability: graphTabs,
                   ),
                 ),
                 GoRoute(
