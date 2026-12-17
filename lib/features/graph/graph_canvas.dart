@@ -272,6 +272,7 @@ class GraphCanvas extends StatefulWidget {
     this.linkLabels,
     this.statusOf,
     this.dimmed,
+    this.packed,
     this.cards,
     this.thumbs,
     this.cardGroups,
@@ -316,6 +317,9 @@ class GraphCanvas extends StatefulWidget {
 
   /// Dots the map's filters leave out: they fade.
   final Set<String>? dimmed;
+
+  /// Items in the client's reply pack: they take the pack's green.
+  final Set<String>? packed;
 
   /// The documents that show as cards from [cardZoom], by key, with what their cards say.
   final Map<String, CardInfo>? cards;
@@ -529,6 +533,7 @@ class _GraphCanvasState extends State<GraphCanvas> {
                     linkLabels: widget.linkLabels,
                     statusOf: widget.statusOf,
                     dimmed: widget.dimmed,
+                    packed: widget.packed,
                     cards: widget.cards,
                     thumbs: widget.thumbs,
                     cardLayout: _cards,
@@ -559,6 +564,7 @@ class GraphPainter extends CustomPainter {
     this.linkLabels,
     this.statusOf,
     this.dimmed,
+    this.packed,
     this.cards,
     this.thumbs,
     this.cardLayout,
@@ -578,6 +584,9 @@ class GraphPainter extends CustomPainter {
   final Map<String, String>? linkLabels;
   final Map<String, String>? statusOf;
   final Set<String>? dimmed;
+
+  /// Items in the client's reply pack: they take the pack's green.
+  final Set<String>? packed;
   final Map<String, CardInfo>? cards;
   final ThumbCache? thumbs;
   final CardLayout? Function()? cardLayout;
@@ -599,6 +608,7 @@ class GraphPainter extends CustomPainter {
 
   Color _dotColor(CanvasNode node) {
     if (node.kind == CanvasNodeKind.entity) return brand.muted;
+    if (packed?.contains(node.key) ?? false) return packColor;
     final group = colors?[node.key] ?? groupColor(node.group) ?? brand.muted;
     final marks = statusOf;
     if (marks == null) return group;
@@ -874,6 +884,7 @@ class GraphPainter extends CustomPainter {
       old.linkLabels != linkLabels ||
       old.statusOf != statusOf ||
       old.dimmed != dimmed ||
+      old.packed != packed ||
       old.cards != cards ||
       old.thumbs != thumbs ||
       old.brand != brand;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../design_system/theme.dart';
+import 'case_map.dart';
 import 'connection_list.dart';
 import 'document_graph.dart';
 import 'graph_labels.dart';
@@ -49,6 +50,8 @@ Future<void> showDocumentSheet(
   VoidCallback? onHidden,
   bool? filipino,
   ValueChanged<String>? onAsk,
+  bool inPack = false,
+  VoidCallback? onTogglePack,
 }) {
   // The sheet is a new route, so it carries the page's language down itself.
   final speaksFilipino = filipino ?? GraphLanguage.filipinoOf(context);
@@ -87,6 +90,8 @@ Future<void> showDocumentSheet(
                   Navigator.pop(sheet);
                   onAsk(id);
                 },
+          inPack: inPack,
+          onTogglePack: onTogglePack,
         ),
       ),
     ),
@@ -106,6 +111,8 @@ class DocumentSheet extends StatefulWidget {
     this.scroll,
     this.onHidden,
     this.onAsk,
+    this.inPack = false,
+    this.onTogglePack,
   });
   final DocumentGraph graph;
   final String documentId, caseId;
@@ -118,6 +125,12 @@ class DocumentSheet extends StatefulWidget {
   /// Puts the document in the chat box, for a question about it; no button when null.
   final ValueChanged<String>? onAsk;
 
+  /// Whether the document is in the client's reply pack when the sheet opens.
+  final bool inPack;
+
+  /// Adds the document to the reply pack, or takes it out; no button when null.
+  final VoidCallback? onTogglePack;
+
   @override
   State<DocumentSheet> createState() => _DocumentSheetState();
 }
@@ -125,6 +138,7 @@ class DocumentSheet extends StatefulWidget {
 class _DocumentSheetState extends State<DocumentSheet> {
   String? _opening;
   bool _openFailed = false;
+  late bool _inPack = widget.inPack;
 
   Future<void> _open(String id, String name) async {
     setState(() {
@@ -311,6 +325,50 @@ class _DocumentSheetState extends State<DocumentSheet> {
                   ),
                 ),
               ),
+            ),
+          ),
+        if (widget.onTogglePack case final toggle?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: SizedBox(
+              width: double.infinity,
+              child: _inPack
+                  ? OutlinedButton.icon(
+                      key: const Key('graph-pack-toggle'),
+                      onPressed: () {
+                        toggle();
+                        setState(() => _inPack = false);
+                      },
+                      icon: const Icon(Icons.remove_circle_outline, size: 18),
+                      label: Text(
+                        words(
+                          context,
+                          'Remove from reply pack',
+                          '답장 묶음에서 빼기',
+                          'Alisin sa reply pack',
+                        ),
+                      ),
+                    )
+                  : FilledButton.icon(
+                      key: const Key('graph-pack-toggle'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: packColor,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () {
+                        toggle();
+                        setState(() => _inPack = true);
+                      },
+                      icon: const Icon(Icons.add, size: 18),
+                      label: Text(
+                        words(
+                          context,
+                          'Add to reply pack',
+                          '답장 묶음에 담기',
+                          'Idagdag sa reply pack',
+                        ),
+                      ),
+                    ),
             ),
           ),
         if (_openFailed)

@@ -13,6 +13,7 @@ import 'package:ilovelawyer_mobile/features/graph/force_layout.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_groups.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_repository.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_settings.dart';
+import 'package:ilovelawyer_mobile/features/graph/reply_pack.dart';
 import 'package:ilovelawyer_mobile/features/graph/thumb_cache.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 
@@ -152,6 +153,15 @@ class MemoryThumbStore implements ThumbStore {
   Future<void> write(String key, Uint8List bytes) async => kept[key] = bytes;
 }
 
+/// Reply packs kept in memory, as the phone's settings would keep them.
+class MemoryPackStore implements ReplyPackStore {
+  final kept = <String, String>{};
+  @override
+  Future<String?> read(String key) async => kept[key];
+  @override
+  Future<void> write(String key, String value) async => kept[key] = value;
+}
+
 Widget app(
   FakeCase fake, {
   GraphAvailability? availability,
@@ -164,6 +174,7 @@ Widget app(
   String? name,
   DateTime Function()? clock,
   bool chat = false,
+  ReplyPackStore? packStore,
 }) {
   final graphPrefs =
       prefs ?? (GraphPrefs(stored: false)..groupMode = groupMode);
@@ -189,6 +200,7 @@ Widget app(
           timeZone: () => 'UTC',
           loadName: name == null ? null : () async => name,
           thumbStore: MemoryThumbStore(),
+          packStore: packStore ?? MemoryPackStore(),
           openOriginal: openOriginal,
           filipino: filipino,
           prefs: graphPrefs,

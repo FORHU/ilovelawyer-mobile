@@ -36,6 +36,7 @@ import 'graph_view.dart';
 import 'greeting_header.dart';
 import 'map_filters.dart';
 import 'map_item_sheet.dart';
+import 'reply_pack.dart';
 import 'thumb_cache.dart';
 
 // The case's Graph tab, as the web client's app/(app)/cases/[id] Graph tab (case-graph.tsx and
@@ -99,6 +100,7 @@ class CaseGraphPage extends StatefulWidget {
     this.thumbStore,
     this.conversations,
     this.confirmConsent,
+    this.packStore,
   });
   final String caseId;
   final GraphRepository graphs;
@@ -133,6 +135,9 @@ class CaseGraphPage extends StatefulWidget {
 
   /// The conversation's consent step, before the first question.
   final Future<bool> Function(BuildContext context)? confirmConsent;
+
+  /// Where the reply pack is kept; the phone's own settings when null.
+  final ReplyPackStore? packStore;
 
   /// The time now, for the progress; the device's clock when null.
   final DateTime Function()? clock;
@@ -332,6 +337,9 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   @override
   void dispose() {
     _chat?.dispose();
+    _pack
+      ..removeListener(_onPack)
+      ..dispose();
     _prefs.removeListener(_onPrefs);
     _filters.dispose();
     _poll?.cancel();
@@ -344,6 +352,44 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     _thumbs.dispose();
     super.dispose();
   }
+
+  /// The client's reply pack for this case, kept on the phone.
+  late final _pack = ReplyPackController(
+    caseId: widget.caseId,
+    store: widget.packStore ?? const PrefsReplyPackStore(),
+  )..addListener(_onPack);
+
+  void _onPack() {
+    if (mounted) setState(() {});
+  }
+
+  /// The pack belongs to the case's whole map, as on the web.
+  bool get _withPack => _map != null && _localCenter == null;
+
+  Set<String>? get _packed => _withPack ? {..._pack.pack.ids} : null;
+
+  void _openPack() {
+    _briefing.pause();
+    final chat = _chat;
+    unawaited(
+      showReplyPackSheet(
+        context,
+        pack: _pack,
+        titleOf: (key) => _onCanvas(key) ? _askTargetOf(key)?.title : null,
+        onPick: _tapDot,
+        onPutInChat: chat == null
+            ? null
+            : (text) {
+                // In the box for the client to read and send themselves; never sent from here.
+                chat.input.text = text;
+                _openAssistant();
+              },
+      ),
+    );
+  }
+
+  bool _onCanvas(String key) =>
+      _canvas?.nodes.any((n) => n.key == key) ?? false;
 
   /// The chat box under the map, on the case's own conversation.
   late final GraphChat? _chat = widget.conversations == null
@@ -909,6 +955,10 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         filipino: widget.filipino,
         onHidden: _refresh,
         onAsk: _chat == null ? null : _ask,
+        inPack: _pack.contains(documentId),
+        onTogglePack: _withPack && graph.nodes.any((n) => n.key == documentId)
+            ? () => _pack.toggle(documentId)
+            : null,
       ),
     );
   }
@@ -1252,6 +1302,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                                 look: _prefs.settings.look,
                                 statusOf: marks?.statusOf,
                                 dimmed: dimmed,
+                                packed: _packed,
                                 cards: _cardsFor(context, shown),
                                 thumbs: _thumbs,
                                 cardGroups: arranged.cardGroups,
@@ -1275,6 +1326,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                                 look: _prefs.settings.look,
                                 statusOf: marks?.statusOf,
                                 dimmed: dimmed,
+                                packed: _packed,
                                 cards: _cardsFor(context, shown),
                                 thumbs: _thumbs,
                                 semanticLabel: graphCanvasLabel(context, shown),
@@ -1336,6 +1388,10 @@ class CaseGraphPageState extends State<CaseGraphPage> {
           onPlay: _playBriefing,
           folded: !wide,
         );
+        final packed = _withPack ? _pack.pack.ids.where(_onCanvas).length : 0;
+        final pill = packed > 0
+            ? ReplyPackPill(count: packed, onOpen: _openPack)
+            : null;
         return Stack(
           children: [
             Positioned.fill(child: canvas),
@@ -1348,18 +1404,38 @@ class CaseGraphPageState extends State<CaseGraphPage> {
               child: playing
                   ? BriefingBar(player: _briefing)
                   : wide
-                  ? Align(
-                      alignment: AlignmentDirectional.bottomEnd,
-                      child: GraphLegend(
-                        statuses: {...marks.statusOf.values},
-                        onMap: true,
-                        folded: false,
-                      ),
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (pill != null) ...[pill, const SizedBox(width: 12)],
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.bottomEnd,
+                            child: GraphLegend(
+                              statuses: {...marks.statusOf.values},
+                              onMap: true,
+                              folded: false,
+                            ),
+                          ),
+                        ),
+                      ],
                     )
                   : Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Flexible(child: greeting),
+                        Flexible(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (pill != null) ...[
+                                pill,
+                                const SizedBox(height: 8),
+                              ],
+                              greeting,
+                            ],
+                          ),
+                        ),
                         const Spacer(),
                         GraphLegend(
                           statuses: {...marks.statusOf.values},
