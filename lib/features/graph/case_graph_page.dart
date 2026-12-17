@@ -181,6 +181,9 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   /// Whether the documents show as a list in place of the canvas.
   bool _asList = false;
 
+  /// How the list orders its rows, for this visit.
+  ListOrder _listOrder = ListOrder.important;
+
   /// What the settings leave out and which names show as dots, for this visit.
   final _filters = ValueNotifier(const GraphFilters());
 
@@ -1264,6 +1267,8 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                     graphs: widget.graphs,
                     only: _matches,
                     groups: _listSections(context),
+                    order: _listOrder,
+                    onOrder: (order) => setState(() => _listOrder = order),
                     note: _layoutFailed
                         ? words(
                             context,
