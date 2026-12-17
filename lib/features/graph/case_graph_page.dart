@@ -47,8 +47,9 @@ import 'thumb_cache.dart';
 /// Lays a graph out; [layoutGraph] in the app, a plain call in tests.
 typedef GraphLayout = Future<Float32List> Function(LayoutInput input);
 
-/// Which cases show a Graph tab. The tab shows only once a graph request for the case has
-/// succeeded; GRAPHIFY_DISABLED, or any other failure, keeps it hidden.
+/// Which cases show a Graph tab. As on the web, only GRAPHIFY_DISABLED hides it: a graph that
+/// loads, is building or fails keeps the tab, which then draws the case map's own items. Hidden
+/// until the first check comes back.
 class GraphAvailability extends ChangeNotifier {
   GraphAvailability(this.graphs);
   final GraphRepository graphs;
@@ -67,8 +68,8 @@ class GraphAvailability extends ChangeNotifier {
     try {
       await graphs.caseGraph(caseId);
       remember(caseId, true);
-    } catch (_) {
-      remember(caseId, false);
+    } catch (e) {
+      remember(caseId, !isGraphDisabled(e));
     }
   }
 
@@ -534,17 +535,18 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     }
     _loading = false;
     if (!mounted) return;
-    // A graph that fails still leaves the map's own items and links to draw.
-    if (map != null &&
-        failure != _Failure.none &&
-        failure != _Failure.disabled) {
-      failure = _Failure.none;
-      graph = null;
-    }
+    // The Graph tab hides only where the graph service is switched off, as on the web; a graph
+    // that is building or failing keeps it.
     if (failure == _Failure.disabled) {
       widget.availability?.remember(widget.caseId, false);
-    } else if (failure == _Failure.none) {
+    } else {
       widget.availability?.remember(widget.caseId, true);
+    }
+    // A graph that fails, or is switched off, still leaves the map's own items to draw: the
+    // case's documents, photos, missing items and dates.
+    if (map != null && failure != _Failure.none) {
+      failure = _Failure.none;
+      graph = null;
     }
     setState(() {
       _loaded = true;
@@ -552,7 +554,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
       if (failure == _Failure.none) _graph = graph;
       if (documents != null) _documents = documents!;
       if (onCase != null) _onCase = onCase;
-      _map = failure == _Failure.disabled ? null : map;
+      _map = map;
       _merged = _map == null
           ? _graph
           : withMapItems(_graph, _map!, onCase: _onCase);

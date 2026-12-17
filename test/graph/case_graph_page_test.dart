@@ -129,7 +129,7 @@ void main() {
     expect(tabs.shows('c1'), isFalse);
   });
 
-  test('shows the Graph tab only once a graph request succeeds', () async {
+  test('hides the Graph tab only where the graph is switched off', () async {
     final fake = FakeCase();
     final tabs = GraphAvailability(GraphRepository(fake.request));
     var changes = 0;
@@ -152,5 +152,12 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(offTabs.shows('c1'), isFalse);
     expect(off.graphCalls, 1);
+
+    // A graph that fails for any other reason keeps the tab, as on the web.
+    final down = FakeCase()..graph = Exception('graph down');
+    final downTabs = GraphAvailability(GraphRepository(down.request));
+    expect(downTabs.shows('c1'), isFalse);
+    await Future<void>.delayed(Duration.zero);
+    expect(downTabs.shows('c1'), isTrue);
   });
 }

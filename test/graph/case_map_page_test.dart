@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ilovelawyer_mobile/features/graph/briefing_player.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_canvas.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_groups.dart';
+import 'package:ilovelawyer_mobile/features/graph/case_graph_page.dart';
+import 'package:ilovelawyer_mobile/features/graph/graph_repository.dart';
+import 'package:ilovelawyer_mobile/core/network/api_client.dart';
 
 import 'graph_page_fixtures.dart';
 
@@ -280,4 +283,24 @@ void main() {
     final keys = {for (final n in canvas(tester).graph.nodes) n.key};
     expect(keys, {'d1', 'd2', 'missing:m1', 'date:t1'});
   });
+
+  testWidgets(
+    "with the graph switched off, the map's items still draw and the tab hides",
+    (tester) async {
+      phone(tester);
+      final fake = withMap()
+        ..graph = const ApiException(
+          404,
+          'Graph is off',
+          code: 'GRAPHIFY_DISABLED',
+        );
+      final tabs = GraphAvailability(GraphRepository(fake.request));
+      await tester.pumpWidget(app(fake, availability: tabs));
+      await settle(tester);
+      expect(find.text('The graph is off'), findsNothing);
+      final keys = {for (final n in canvas(tester).graph.nodes) n.key};
+      expect(keys, {'d1', 'd2', 'missing:m1', 'date:t1'});
+      expect(tabs.shows('c1'), isFalse);
+    },
+  );
 }
