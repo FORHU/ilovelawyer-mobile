@@ -79,6 +79,7 @@ Widget app(
   FakeCase fake, {
   GraphAvailability? availability,
   Future<void> Function(BuildContext, String, String)? openOriginal,
+  GraphLayout? layout,
 }) {
   final router = GoRouter(
     initialLocation: '/cases/c1/graph',
@@ -96,7 +97,7 @@ Widget app(
           ),
           tenant: 'UK',
           availability: availability,
-          layout: (input) async => runLayout(input),
+          layout: layout ?? (input) async => runLayout(input),
           clock: () => DateTime.utc(2026, 12, 1, 9, 5),
           openOriginal: openOriginal,
         ),

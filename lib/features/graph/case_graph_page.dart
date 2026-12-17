@@ -14,6 +14,7 @@ import 'document_graph.dart';
 import 'document_sheet.dart';
 import 'force_layout.dart';
 import 'graph_canvas.dart';
+import 'graph_list_view.dart';
 import 'graph_progress.dart';
 import 'graph_repository.dart';
 import 'graph_view.dart';
@@ -115,6 +116,9 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   DocumentGraph? _localGraph;
   bool _localLoading = false;
   bool _localFailed = false;
+
+  /// Whether the documents show as a list in place of the canvas.
+  bool _asList = false;
 
   /// The graph on screen: the local one around a document, or the whole case's.
   DocumentGraph? get _shown => _localCenter != null ? _localGraph : _graph;
@@ -229,7 +233,15 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         _matches = searchMatches(canvas.nodes, _search.text, _names);
       });
     } catch (_) {
-      if (mounted) setState(() => _layoutFailed = true);
+      if (mounted) {
+        setState(() {
+          _canvas = canvas;
+          _positions = null;
+          _laidOut = null;
+          _layoutFailed = true;
+          _matches = searchMatches(canvas.nodes, _search.text, _names);
+        });
+      }
     }
   }
 
@@ -431,8 +443,11 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     }
     final canvas = _canvas;
     final positions = _positions;
+    final shown = _shown;
     final hasDots =
         canvas != null && positions != null && canvas.nodes.isNotEmpty;
+    final hasDocuments = shown != null && shown.nodes.isNotEmpty;
+    final asList = hasDocuments && (_asList || _layoutFailed);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -456,7 +471,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
               onAction: () => _showLocal(_localCenter!, _localDepth),
             ),
           )
-        else if (hasDots) ...[
+        else if (hasDots || asList) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: TextField(
@@ -476,42 +491,79 @@ class CaseGraphPageState extends State<CaseGraphPage> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Text(
-              graphCountLabel(context, _shown!),
-              key: const Key('graph-count'),
-              style: TextStyle(fontSize: 12, color: Brand.of(context).muted),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    graphCountLabel(context, shown!),
+                    key: const Key('graph-count'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Brand.of(context).muted,
+                    ),
+                  ),
+                ),
+                if (!_layoutFailed)
+                  SegmentedButton<bool>(
+                    key: const Key('graph-view-mode'),
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    segments: [
+                      ButtonSegment(
+                        value: false,
+                        icon: const Icon(Icons.hub_outlined, size: 16),
+                        label: Text(label(context, 'Graph', '관계도')),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        icon: const Icon(Icons.view_list_outlined, size: 16),
+                        label: Text(label(context, 'List', '목록')),
+                      ),
+                    ],
+                    selected: {_asList},
+                    onSelectionChanged: (picked) =>
+                        setState(() => _asList = picked.first),
+                  ),
+              ],
             ),
           ),
           Expanded(
-            child: GraphCanvas(
-              graph: canvas,
-              positions: positions,
-              viewport: _viewport,
-              selected: _selected,
-              matches: _matches,
-              onTapDot: _tapDot,
-              semanticLabel: graphCountLabel(context, _shown!),
-            ),
+            child: asList
+                ? GraphListView(
+                    caseId: widget.caseId,
+                    graph: shown,
+                    graphs: widget.graphs,
+                    only: _matches,
+                    note: _layoutFailed
+                        ? label(
+                            context,
+                            'The graph couldn’t be drawn, so here are your documents and how they connect.',
+                            '관계도를 그릴 수 없어 문서와 연결을 목록으로 보여 드립니다.',
+                          )
+                        : null,
+                    onOpenDocument: (id, name) =>
+                        (widget.openOriginal ?? _openCaseOriginal)(
+                          context,
+                          id,
+                          name,
+                        ),
+                    onHidden: _refresh,
+                  )
+                : GraphCanvas(
+                    graph: canvas!,
+                    positions: positions!,
+                    viewport: _viewport,
+                    selected: _selected,
+                    matches: _matches,
+                    onTapDot: _tapDot,
+                    semanticLabel: graphCanvasLabel(context, shown),
+                  ),
           ),
-        ] else if (_layoutFailed)
-          Expanded(
-            child: _Message(
-              title: label(
-                context,
-                'We couldn’t draw the graph',
-                '관계도를 그리지 못했습니다',
-              ),
-              body: label(
-                context,
-                'Try again in a moment.',
-                '잠시 후 다시 시도해 주세요.',
-              ),
-              action: label(context, 'Try again', '다시 시도'),
-              onAction: _retry,
-            ),
-          )
-        else if (!progress.building)
+        ] else if (!progress.building)
           Expanded(
             child: _Message(
               title: label(context, 'No links yet', '아직 연결이 없습니다'),
@@ -596,6 +648,13 @@ extension on CaseGraphPageState {
     );
   }
 }
+
+/// What a screen reader hears on the canvas: the counts, and that the list reads more easily.
+String graphCanvasLabel(BuildContext context, DocumentGraph graph) => label(
+  context,
+  'Graph of ${graphCountLabel(context, graph)}. Switch to List to read them one by one.',
+  '관계도: ${graphCountLabel(context, graph)}. 목록으로 바꾸면 하나씩 읽을 수 있습니다.',
+);
 
 /// "12 documents, 18 links".
 String graphCountLabel(BuildContext context, DocumentGraph graph) {
