@@ -6,11 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../design_system/theme.dart';
-import '../cases/client_shell.dart';
 import '../documents/add_proof_sheet.dart';
 import '../documents/documents_repository.dart';
 import '../documents/original_preview.dart';
 import 'document_graph.dart';
+import 'graph_labels.dart';
 import 'document_sheet.dart';
 import 'force_layout.dart';
 import 'graph_canvas.dart';
@@ -71,6 +71,7 @@ class CaseGraphPage extends StatefulWidget {
     this.layout = layoutGraph,
     this.clock,
     this.openOriginal,
+    this.filipino = false,
   });
   final String caseId;
   final GraphRepository graphs;
@@ -78,6 +79,9 @@ class CaseGraphPage extends StatefulWidget {
   final String tenant;
   final GraphAvailability? availability;
   final GraphLayout layout;
+
+  /// Whether the client reads the app in Filipino.
+  final bool filipino;
 
   /// The time now, for the progress; the device's clock when null.
   final DateTime Function()? clock;
@@ -323,6 +327,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
           if (shown != null) _openSheet(shown, id);
         },
         onShowLocal: (id) => unawaited(_showLocal(id)),
+        filipino: widget.filipino,
         onHidden: _refresh,
       ),
     );
@@ -367,6 +372,13 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   Widget build(BuildContext context) {
     final b = Brand.of(context);
     final path = '/cases/${Uri.encodeComponent(widget.caseId)}';
+    return GraphLanguage(
+      filipino: widget.filipino,
+      child: Builder(builder: (context) => _page(context, b, path)),
+    );
+  }
+
+  Widget _page(BuildContext context, Brand b, String path) {
     return Scaffold(
       backgroundColor: b.canvas,
       appBar: AppBar(
@@ -374,11 +386,16 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         foregroundColor: b.text,
         elevation: 0,
         leading: IconButton(
-          tooltip: label(context, 'Back to the case', '사건으로 돌아가기'),
+          tooltip: words(
+            context,
+            'Back to the case',
+            '사건으로 돌아가기',
+            'Bumalik sa kaso',
+          ),
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.canPop() ? context.pop() : context.go(path),
         ),
-        title: Text(label(context, 'Graph', '관계도')),
+        title: Text(words(context, 'Graph', '관계도', 'Graph')),
       ),
       body: SafeArea(child: _body(context)),
     );
@@ -397,33 +414,42 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     switch (_failure) {
       case _Failure.disabled:
         return _Message(
-          title: label(context, 'The graph is off', '관계도를 사용할 수 없습니다'),
-          body: label(
+          title: words(
+            context,
+            'The graph is off',
+            '관계도를 사용할 수 없습니다',
+            'Naka-off ang graph',
+          ),
+          body: words(
             context,
             'The graph isn’t switched on for this case.',
             '이 사건에는 관계도가 켜져 있지 않습니다.',
+            'Hindi naka-on ang graph para sa kasong ito.',
           ),
         );
       case _Failure.unavailable:
       case _Failure.other:
         return _Message(
-          title: label(
+          title: words(
             context,
             'We couldn’t load the graph',
             '관계도를 불러오지 못했습니다',
+            'Hindi namin ma-load ang graph',
           ),
           body: _failure == _Failure.unavailable
-              ? label(
+              ? words(
                   context,
                   'The graph service isn’t answering just now.',
                   '지금은 관계도 서비스가 응답하지 않습니다.',
+                  'Hindi sumasagot ang graph sa ngayon.',
                 )
-              : label(
+              : words(
                   context,
                   'Check your connection and try again.',
                   '연결을 확인하고 다시 시도해 주세요.',
+                  'Tingnan ang iyong koneksyon at subukan ulit.',
                 ),
-          action: label(context, 'Try again', '다시 시도'),
+          action: words(context, 'Try again', '다시 시도', 'Subukan ulit'),
           onAction: _retry,
         );
       case _Failure.none:
@@ -431,13 +457,19 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     }
     if (progress.stage == GraphStage.empty) {
       return _Message(
-        title: label(context, 'No documents yet', '아직 문서가 없습니다'),
-        body: label(
+        title: words(
+          context,
+          'No documents yet',
+          '아직 문서가 없습니다',
+          'Wala pang dokumento',
+        ),
+        body: words(
           context,
           'Add proof to see how your documents connect.',
           '증거를 추가하면 문서들이 어떻게 연결되는지 볼 수 있습니다.',
+          'Magdagdag ng patunay para makita kung paano magkakaugnay ang iyong mga dokumento.',
         ),
-        action: label(context, 'Add proof', '증거 추가'),
+        action: words(context, 'Add proof', '증거 추가', 'Magdagdag ng patunay'),
         onAction: _addProof,
       );
     }
@@ -457,17 +489,19 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         if (_localFailed)
           Expanded(
             child: _Message(
-              title: label(
+              title: words(
                 context,
                 'We couldn’t load the linked documents',
                 '연결된 문서를 불러오지 못했습니다',
+                'Hindi namin ma-load ang mga kaugnay na dokumento',
               ),
-              body: label(
+              body: words(
                 context,
                 'Check your connection and try again.',
                 '연결을 확인하고 다시 시도해 주세요.',
+                'Tingnan ang iyong koneksyon at subukan ulit.',
               ),
-              action: label(context, 'Try again', '다시 시도'),
+              action: words(context, 'Try again', '다시 시도', 'Subukan ulit'),
               onAction: () => _showLocal(_localCenter!, _localDepth),
             ),
           )
@@ -482,10 +516,11 @@ class CaseGraphPageState extends State<CaseGraphPage> {
               decoration: InputDecoration(
                 isDense: true,
                 prefixIcon: const Icon(Icons.search, size: 20),
-                hintText: label(
+                hintText: words(
                   context,
                   'Search documents and names',
                   '문서와 이름 검색',
+                  'Maghanap ng dokumento at pangalan',
                 ),
               ),
             ),
@@ -516,12 +551,12 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                       ButtonSegment(
                         value: false,
                         icon: const Icon(Icons.hub_outlined, size: 16),
-                        label: Text(label(context, 'Graph', '관계도')),
+                        label: Text(words(context, 'Graph', '관계도', 'Graph')),
                       ),
                       ButtonSegment(
                         value: true,
                         icon: const Icon(Icons.view_list_outlined, size: 16),
-                        label: Text(label(context, 'List', '목록')),
+                        label: Text(words(context, 'List', '목록', 'Listahan')),
                       ),
                     ],
                     selected: {_asList},
@@ -539,10 +574,11 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                     graphs: widget.graphs,
                     only: _matches,
                     note: _layoutFailed
-                        ? label(
+                        ? words(
                             context,
                             'The graph couldn’t be drawn, so here are your documents and how they connect.',
                             '관계도를 그릴 수 없어 문서와 연결을 목록으로 보여 드립니다.',
+                            'Hindi maiguhit ang graph, kaya narito ang iyong mga dokumento at kung paano sila magkakaugnay.',
                           )
                         : null,
                     onOpenDocument: (id, name) =>
@@ -566,11 +602,17 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         ] else if (!progress.building)
           Expanded(
             child: _Message(
-              title: label(context, 'No links yet', '아직 연결이 없습니다'),
-              body: label(
+              title: words(
+                context,
+                'No links yet',
+                '아직 연결이 없습니다',
+                'Wala pang ugnayan',
+              ),
+              body: words(
                 context,
                 'Your documents are read, but none of them link to each other yet.',
                 '문서는 읽었지만 아직 서로 연결된 문서가 없습니다.',
+                'Nabasa na ang iyong mga dokumento, pero wala pang magkakaugnay sa kanila.',
               ),
             ),
           )
@@ -599,11 +641,17 @@ extension on CaseGraphPageState {
               Expanded(
                 child: Text(
                   center == null
-                      ? label(context, 'Linked documents', '연결된 문서')
-                      : label(
+                      ? words(
+                          context,
+                          'Linked documents',
+                          '연결된 문서',
+                          'Mga kaugnay na dokumento',
+                        )
+                      : words(
                           context,
                           'Linked to $center',
                           '$center와(과) 연결된 문서',
+                          'Kaugnay ng $center',
                         ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -614,7 +662,12 @@ extension on CaseGraphPageState {
                 onPressed: _backToAll,
                 icon: const Icon(Icons.arrow_back, size: 16),
                 label: Text(
-                  label(context, 'Back to all documents', '전체 문서로 돌아가기'),
+                  words(
+                    context,
+                    'Back to all documents',
+                    '전체 문서로 돌아가기',
+                    'Bumalik sa lahat ng dokumento',
+                  ),
                 ),
               ),
             ],
@@ -622,7 +675,7 @@ extension on CaseGraphPageState {
           Row(
             children: [
               Text(
-                label(context, 'Steps away', '거리'),
+                words(context, 'Steps away', '연결 단계', 'Layo'),
                 style: TextStyle(fontSize: 13, color: b.muted),
               ),
               const SizedBox(width: 8),
@@ -650,21 +703,23 @@ extension on CaseGraphPageState {
 }
 
 /// What a screen reader hears on the canvas: the counts, and that the list reads more easily.
-String graphCanvasLabel(BuildContext context, DocumentGraph graph) => label(
+String graphCanvasLabel(BuildContext context, DocumentGraph graph) => words(
   context,
   'Graph of ${graphCountLabel(context, graph)}. Switch to List to read them one by one.',
   '관계도: ${graphCountLabel(context, graph)}. 목록으로 바꾸면 하나씩 읽을 수 있습니다.',
+  'Graph ng ${graphCountLabel(context, graph)}. Lumipat sa Listahan para basahin isa-isa.',
 );
 
 /// "12 documents, 18 links".
 String graphCountLabel(BuildContext context, DocumentGraph graph) {
   final docs = graph.documentCount;
   final links = graph.linkCount;
-  return label(
+  return words(
     context,
     '$docs ${docs == 1 ? 'document' : 'documents'}, '
         '$links ${links == 1 ? 'link' : 'links'}',
     '문서 $docs개, 연결 $links개',
+    '$docs dokumento, $links ugnayan',
   );
 }
 
@@ -673,17 +728,24 @@ String graphStageLabel(
   BuildContext context,
   GraphProgress progress,
 ) => switch (progress.stage) {
-  GraphStage.reading => label(
+  GraphStage.reading => words(
     context,
     'Reading documents (${progress.read} of ${progress.total - progress.failed})',
     '문서를 읽는 중 (${progress.total - progress.failed}개 중 ${progress.read}개)',
+    'Binabasa ang mga dokumento (${progress.read} sa ${progress.total - progress.failed})',
   ),
-  GraphStage.connecting => label(
+  GraphStage.connecting => words(
     context,
     'Finding links between documents',
     '문서 사이의 연결을 찾는 중',
+    'Hinahanap ang ugnayan ng mga dokumento',
   ),
-  GraphStage.grouping => label(context, 'Grouping documents', '문서를 묶는 중'),
+  GraphStage.grouping => words(
+    context,
+    'Grouping documents',
+    '관련 문서를 묶는 중',
+    'Pinagpapangkat ang mga dokumento',
+  ),
   GraphStage.empty || GraphStage.done => '',
 };
 
@@ -755,11 +817,16 @@ class _GraphOpeningOrbState extends State<GraphOpeningOrb>
   @override
   Widget build(BuildContext context) {
     final b = Brand.of(context);
-    final words = label(context, 'Reading your case', '사건을 읽는 중');
+    final title = words(
+      context,
+      'Reading your case',
+      '사건 자료를 읽는 중',
+      'Binabasa ang iyong kaso',
+    );
     return Center(
       child: Semantics(
         liveRegion: true,
-        label: words,
+        label: title,
         child: ExcludeSemantics(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -798,7 +865,7 @@ class _GraphOpeningOrbState extends State<GraphOpeningOrb>
                 },
               ),
               const SizedBox(height: 16),
-              Text(words, style: TextStyle(fontSize: 15, color: b.text)),
+              Text(title, style: TextStyle(fontSize: 15, color: b.text)),
             ],
           ),
         ),

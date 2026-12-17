@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../design_system/theme.dart';
-import '../cases/client_shell.dart';
 import 'document_graph.dart';
 import 'graph_labels.dart';
 import 'graph_repository.dart';
@@ -63,7 +62,12 @@ class _ConnectionListState extends State<ConnectionList> {
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return Semantics(
-            label: label(context, 'Loading connections', '연결을 불러오는 중'),
+            label: words(
+              context,
+              'Loading connections',
+              '연결을 불러오는 중',
+              'Nilo-load ang mga ugnayan',
+            ),
             child: Column(
               children: [
                 for (var i = 0; i < 3; i++)
@@ -88,17 +92,20 @@ class _ConnectionListState extends State<ConnectionList> {
             children: [
               Expanded(
                 child: Text(
-                  label(
+                  words(
                     context,
                     'Could not load connections.',
                     '연결을 불러오지 못했습니다.',
+                    'Hindi ma-load ang mga ugnayan.',
                   ),
                   style: TextStyle(color: b.danger, fontSize: 14),
                 ),
               ),
               TextButton(
                 onPressed: _reload,
-                child: Text(label(context, 'Try again', '다시 시도')),
+                child: Text(
+                  words(context, 'Try again', '다시 시도', 'Subukan ulit'),
+                ),
               ),
             ],
           );
@@ -106,10 +113,11 @@ class _ConnectionListState extends State<ConnectionList> {
         final list = snapshot.data ?? const [];
         if (list.isEmpty) {
           return Text(
-            label(
+            words(
               context,
               'No connected documents found yet.',
               '아직 연결된 문서가 없습니다.',
+              'Wala pang nahanap na kaugnay na dokumento.',
             ),
             style: TextStyle(color: b.muted, fontSize: 14),
           );
@@ -168,29 +176,45 @@ class _ConnectionTileState extends State<ConnectionTile> {
 
   Future<void> _hide() async {
     final c = widget.connection;
+    final filipino = GraphLanguage.filipinoOf(context);
     final sure = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(label(context, 'These aren’t related?', '관련 없는 문서인가요?')),
-        content: Text(
-          label(
-            context,
-            'The link between ${widget.documentName} and ${c.name} will be hidden, '
-                'and won’t come back.',
-            '${widget.documentName}와(과) ${c.name} 사이의 연결을 숨깁니다. '
-                '다시 표시되지 않습니다.',
+      builder: (_) => GraphLanguage(
+        filipino: filipino,
+        child: Builder(
+          builder: (context) => AlertDialog(
+            title: Text(
+              words(
+                context,
+                'These aren’t related?',
+                '관련 없는 문서인가요?',
+                'Hindi ba magkaugnay ang mga ito?',
+              ),
+            ),
+            content: Text(
+              words(
+                context,
+                'The link between ${widget.documentName} and ${c.name} will be hidden, '
+                    'and won’t come back.',
+                '${widget.documentName}와(과) ${c.name} 사이의 연결을 숨깁니다. '
+                    '다시 표시되지 않습니다.',
+                'Itatago ang ugnayan ng ${widget.documentName} at ${c.name}, at hindi na ito babalik.',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(words(context, 'Cancel', '취소', 'Kanselahin')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(
+                  words(context, 'Hide link', '연결 숨기기', 'Itago ang ugnayan'),
+                ),
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(label(context, 'Cancel', '취소')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(label(context, 'Hide link', '연결 숨기기')),
-          ),
-        ],
       ),
     );
     if (sure != true || !mounted) return;
@@ -275,7 +299,12 @@ class _ConnectionTileState extends State<ConnectionTile> {
                       ),
               ),
               IconButton(
-                tooltip: label(context, 'These aren’t related', '관련 없음'),
+                tooltip: words(
+                  context,
+                  'These aren’t related',
+                  '서로 관련 없음',
+                  'Hindi magkaugnay ang mga ito',
+                ),
                 onPressed: _hiding ? null : _hide,
                 icon: _hiding
                     ? const SizedBox(
@@ -315,10 +344,11 @@ class _ConnectionTileState extends State<ConnectionTile> {
               ),
               Semantics(
                 container: true,
-                label: label(
+                label: words(
                   context,
                   'Link strength $percent%',
                   '연결 강도 $percent%',
+                  'Lakas ng ugnayan $percent%',
                 ),
                 child: ExcludeSemantics(
                   child: Container(
@@ -361,11 +391,12 @@ class _ConnectionTileState extends State<ConnectionTile> {
               ),
               label: Text(
                 _quotes
-                    ? label(context, 'Hide where', '근거 숨기기')
-                    : label(
+                    ? words(context, 'Hide where', '근거 숨기기', 'Itago kung saan')
+                    : words(
                         context,
                         'Show where (${quotes.length})',
                         '근거 보기 (${quotes.length})',
+                        'Ipakita kung saan (${quotes.length})',
                       ),
               ),
             ),
@@ -398,10 +429,11 @@ class _ConnectionTileState extends State<ConnectionTile> {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                label(
+                words(
                   context,
                   'Could not hide this link. Try again.',
-                  '연결을 숨기지 못했습니다. 다시 시도해 주세요.',
+                  '이 연결을 숨기지 못했습니다. 다시 시도하세요.',
+                  'Hindi maitago ang ugnayang ito. Subukan ulit.',
                 ),
                 style: TextStyle(color: b.danger, fontSize: 13),
               ),
@@ -422,5 +454,10 @@ String quoteSource(
   final name = quote.documentId == other.documentId ? other.name : here;
   final page = quote.page;
   if (page == null) return name;
-  return label(context, '$name, page $page', '$name, $page쪽');
+  return words(
+    context,
+    '$name, page $page',
+    '$name, $page쪽',
+    '$name, pahina $page',
+  );
 }

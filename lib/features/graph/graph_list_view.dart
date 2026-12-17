@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../design_system/theme.dart';
-import '../cases/client_shell.dart';
 import 'connection_list.dart';
 import 'document_graph.dart';
+import 'graph_labels.dart';
 import 'document_sheet.dart';
 import 'graph_repository.dart';
 
@@ -87,7 +87,12 @@ class GraphListView extends StatelessWidget {
       children: [
         if (sections.isEmpty)
           Text(
-            label(context, 'No documents match.', '일치하는 문서가 없습니다.'),
+            words(
+              context,
+              'No documents match.',
+              '일치하는 문서가 없습니다.',
+              'Walang tugmang dokumento.',
+            ),
             style: TextStyle(fontSize: 14, color: b.muted),
           ),
         if (note != null)
@@ -179,10 +184,11 @@ class _GraphListItemState extends State<GraphListItem> {
                   child: Semantics(
                     expanded: _open,
                     button: true,
-                    hint: label(
+                    hint: words(
                       context,
                       'Shows what it is linked to',
                       '연결된 문서를 보여 줍니다',
+                      'Ipinapakita kung ano ang kaugnay nito',
                     ),
                     child: InkWell(
                       onTap: () => setState(() => _open = !_open),
@@ -226,7 +232,7 @@ class _GraphListItemState extends State<GraphListItem> {
                 OutlinedButton(
                   onPressed: () =>
                       widget.onOpenDocument(widget.documentId, widget.name),
-                  child: Text(label(context, 'Open', '열기')),
+                  child: Text(words(context, 'Open', '열기', 'Buksan')),
                 ),
               ],
             ),

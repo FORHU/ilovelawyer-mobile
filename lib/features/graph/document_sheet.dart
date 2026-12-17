@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../design_system/theme.dart';
-import '../cases/client_shell.dart';
 import 'connection_list.dart';
 import 'document_graph.dart';
 import 'graph_labels.dart';
@@ -48,36 +47,44 @@ Future<void> showDocumentSheet(
   required ValueChanged<String> onSelect,
   required ValueChanged<String> onShowLocal,
   VoidCallback? onHidden,
-}) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  showDragHandle: true,
-  backgroundColor: Brand.of(context).canvas,
-  builder: (sheet) => DraggableScrollableSheet(
-    expand: false,
-    initialChildSize: 0.6,
-    minChildSize: 0.3,
-    maxChildSize: 0.95,
-    builder: (context, scroll) => DocumentSheet(
-      graph: graph,
-      documentId: documentId,
-      caseId: caseId,
-      graphs: graphs,
-      scroll: scroll,
-      openOriginal: openOriginal,
-      onSelect: (id) {
-        Navigator.pop(sheet);
-        onSelect(id);
-      },
-      onShowLocal: (id) {
-        Navigator.pop(sheet);
-        onShowLocal(id);
-      },
-      onHidden: onHidden,
+  bool? filipino,
+}) {
+  // The sheet is a new route, so it carries the page's language down itself.
+  final speaksFilipino = filipino ?? GraphLanguage.filipinoOf(context);
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    backgroundColor: Brand.of(context).canvas,
+    builder: (sheet) => GraphLanguage(
+      filipino: speaksFilipino,
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.6,
+        minChildSize: 0.3,
+        maxChildSize: 0.95,
+        builder: (context, scroll) => DocumentSheet(
+          graph: graph,
+          documentId: documentId,
+          caseId: caseId,
+          graphs: graphs,
+          scroll: scroll,
+          openOriginal: openOriginal,
+          onSelect: (id) {
+            Navigator.pop(sheet);
+            onSelect(id);
+          },
+          onShowLocal: (id) {
+            Navigator.pop(sheet);
+            onShowLocal(id);
+          },
+          onHidden: onHidden,
+        ),
+      ),
     ),
-  ),
-);
+  );
+}
 
 class DocumentSheet extends StatefulWidget {
   const DocumentSheet({
@@ -141,13 +148,14 @@ class _DocumentSheetState extends State<DocumentSheet> {
       documentTypeLabel(context, type),
       if (pages != null)
         pages == 1
-            ? label(context, '1 page', '1쪽')
-            : label(context, '$pages pages', '$pages쪽'),
+            ? words(context, '1 page', '1쪽', '1 pahina')
+            : words(context, '$pages pages', '$pages쪽', '$pages pahina'),
       if (uploaded != null)
-        label(
+        words(
           context,
           'Uploaded ${DateFormat.yMMMd(locale).format(uploaded.toLocal())}',
           '${DateFormat.yMMMd(locale).format(uploaded.toLocal())} 업로드',
+          'In-upload noong ${DateFormat.yMMMd(locale).format(uploaded.toLocal())}',
         ),
     ];
     final inGraph = {for (final n in graph.nodes) n.key};
@@ -212,10 +220,11 @@ class _DocumentSheetState extends State<DocumentSheet> {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              label(
+                              words(
                                 context,
                                 'Group: ${groupLabel(context, group.label, groupIndex)}',
                                 '그룹: ${groupLabel(context, group.label, groupIndex)}',
+                                'Pangkat: ${groupLabel(context, group.label, groupIndex)}',
                               ),
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 12, color: b.text),
@@ -245,7 +254,14 @@ class _DocumentSheetState extends State<DocumentSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.visibility_outlined, size: 18),
-                label: Text(label(context, 'Open document', '문서 열기')),
+                label: Text(
+                  words(
+                    context,
+                    'Open document',
+                    '문서 열기',
+                    'Buksan ang dokumento',
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -254,7 +270,12 @@ class _DocumentSheetState extends State<DocumentSheet> {
                 onPressed: () => widget.onShowLocal(node.key),
                 icon: const Icon(Icons.hub_outlined, size: 18),
                 label: Text(
-                  label(context, 'Show linked documents', '연결된 문서 보기'),
+                  words(
+                    context,
+                    'Show linked documents',
+                    '연결된 문서 보기',
+                    'Ipakita ang mga kaugnay',
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -265,17 +286,18 @@ class _DocumentSheetState extends State<DocumentSheet> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              label(
+              words(
                 context,
                 'Could not open this document. Try again.',
                 '문서를 열지 못했습니다. 다시 시도해 주세요.',
+                'Hindi mabuksan ang dokumentong ito. Subukan ulit.',
               ),
               style: TextStyle(color: b.danger, fontSize: 13),
             ),
           ),
         const SizedBox(height: 20),
         Text(
-          label(context, 'CONNECTED TO', '연결된 문서'),
+          words(context, 'CONNECTED TO', '연결된 항목', 'KAUGNAY NG'),
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,

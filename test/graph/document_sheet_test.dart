@@ -221,4 +221,38 @@ void main() {
     expect(documentType(null, 'sheet.xlsx'), DocumentType.spreadsheet);
     expect(documentType(null, 'notes'), DocumentType.file);
   });
+  testWidgets(
+    'a Filipino reader gets the graph, its sheet and its dialog in Filipino',
+    (tester) async {
+      await tester.pumpWidget(app(sheetCase(), filipino: true));
+      await settle(tester);
+      expect(find.text('2 dokumento, 1 ugnayan'), findsOneWidget);
+      expect(find.text('Listahan'), findsOneWidget);
+
+      await tapDot(tester, 'd1');
+      expect(find.text('Buksan ang dokumento'), findsOneWidget);
+      expect(find.text('Pangkat: Tenancy'), findsOneWidget);
+      expect(find.text('Parehong pangalan'), findsOneWidget);
+      expect(
+        find.text('Parehong binabanggit ang Maria Santos'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byTooltip('Hindi magkaugnay ang mga ito'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hindi ba magkaugnay ang mga ito?'), findsOneWidget);
+      expect(find.text('Kanselahin'), findsOneWidget);
+    },
+  );
+  testWidgets('a Korean phone gets the graph in Korean', (tester) async {
+    await tester.pumpWidget(app(sheetCase(), locale: const Locale('ko')));
+    await settle(tester);
+    expect(find.text('문서 2개, 연결 1개'), findsOneWidget);
+    expect(find.text('목록'), findsOneWidget);
+
+    await tapDot(tester, 'd1');
+    expect(find.text('문서 열기'), findsOneWidget);
+    expect(find.text('그룹: Tenancy'), findsOneWidget);
+    expect(find.text('둘 다 Maria Santos을(를) 언급함'), findsOneWidget);
+  });
 }
