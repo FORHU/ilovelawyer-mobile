@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ilovelawyer_mobile/core/network/api_client.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_canvas.dart';
+import 'package:ilovelawyer_mobile/features/graph/graph_groups.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_list_view.dart';
 
 import 'graph_fixtures.dart';
@@ -108,4 +110,57 @@ void main() {
       'd197',
     );
   });
+
+  testWidgets(
+    'with the graph service off, the 200-document case still draws its map in groups',
+    (tester) async {
+      final fake = madeUpCase(200)
+        ..graph = const ApiException(
+          404,
+          'Graph is off',
+          code: 'GRAPHIFY_DISABLED',
+        )
+        ..map = {
+          'items': [
+            for (var i = 1; i <= 200; i++)
+              {
+                'id': 'doc:d$i',
+                'kind': 'doc',
+                'title': 'Made-up document $i',
+                'documentId': 'd$i',
+                'addedAt':
+                    '2026-11-${(i % 28 + 1).toString().padLeft(2, '0')}T09:00:00.000Z',
+                'status': i % 10 == 0 ? 'need' : 'seen',
+                'source': 'upload',
+                'people': <String>[],
+                'parts': 1,
+              },
+            {
+              'id': 'missing:m1',
+              'kind': 'missing',
+              'title': 'Made-up bank statement',
+              'status': 'missing',
+              'source': 'intake',
+              'people': <String>[],
+              'parts': 0,
+            },
+          ],
+          'links': <Object>[],
+          'graph': 'disabled',
+          'previousVisitAt': null,
+        };
+      await tester.pumpWidget(app(fake, groupMode: GroupMode.status));
+      await settle(tester);
+      expect(find.text('The graph is off'), findsNothing);
+      final canvas = tester.widget<GraphCanvas>(find.byType(GraphCanvas));
+      expect(canvas.graph.nodes, hasLength(201));
+      // Grouped by status from the map alone: needs you, seen and missing.
+      expect(canvas.groups.length, 3);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('List'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GraphListItem), findsWidgets);
+    },
+  );
 }
