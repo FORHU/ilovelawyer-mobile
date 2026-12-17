@@ -6,6 +6,7 @@ import 'package:ilovelawyer_mobile/features/documents/documents_repository.dart'
 import 'package:ilovelawyer_mobile/features/graph/case_graph_page.dart';
 import 'package:ilovelawyer_mobile/features/graph/force_layout.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_repository.dart';
+import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 
 import 'graph_fixtures.dart';
 
@@ -80,6 +81,8 @@ Widget app(
   GraphAvailability? availability,
   Future<void> Function(BuildContext, String, String)? openOriginal,
   GraphLayout? layout,
+  bool filipino = false,
+  Locale? locale,
 }) {
   final router = GoRouter(
     initialLocation: '/cases/c1/graph',
@@ -100,11 +103,15 @@ Widget app(
           layout: layout ?? (input) async => runLayout(input),
           clock: () => DateTime.utc(2026, 12, 1, 9, 5),
           openOriginal: openOriginal,
+          filipino: filipino,
         ),
       ),
     ],
   );
   return MaterialApp.router(
+    locale: locale,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
     theme: ThemeData(extensions: const [Brand.light]),
     routerConfig: router,
   );

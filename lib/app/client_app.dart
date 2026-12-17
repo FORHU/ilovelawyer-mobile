@@ -679,6 +679,7 @@ class _ClientAppState extends State<ClientApp> {
                     documents: documents,
                     tenant: session.tenantCode!,
                     availability: graphTabs,
+                    filipino: replyLanguage == 'tl',
                   ),
                 ),
                 GoRoute(
