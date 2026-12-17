@@ -5,6 +5,8 @@ import 'package:ilovelawyer_mobile/features/cases/case_pages.dart';
 import 'package:ilovelawyer_mobile/features/cases/case_repository.dart';
 import 'package:ilovelawyer_mobile/features/cases/intake_overview.dart';
 import 'package:ilovelawyer_mobile/features/documents/documents_repository.dart';
+import 'package:ilovelawyer_mobile/features/graph/case_graph_page.dart';
+import 'package:ilovelawyer_mobile/features/graph/graph_repository.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 
 /// A CaseRepository over a scripted API: [answers] by "METHOD path", recording each call.
@@ -381,7 +383,11 @@ void main() {
   });
 
   group('on the case page', () {
-    Future<Api> page(WidgetTester tester, String tenant) async {
+    Future<Api> page(
+      WidgetTester tester,
+      String tenant, {
+      GraphAvailability? graphTabs,
+    }) async {
       tester.view.physicalSize = const Size(1000, 6000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -412,6 +418,7 @@ void main() {
             tenant: tenant,
             openClient: (_) async => true,
             id: 'c1',
+            graphTabs: graphTabs,
           ),
         ),
       );
@@ -437,6 +444,37 @@ void main() {
       expect(find.byKey(const ValueKey('intake-readiness')), findsNothing);
       expect(api.calls, isNot(contains('GET $intakePath')));
       expect(find.byKey(const ValueKey('case-timeline')), findsOneWidget);
+    });
+    testWidgets('shows the Graph tab once the case has a graph', (
+      tester,
+    ) async {
+      final tabs = GraphAvailability(
+        GraphRepository(
+          (method, path, {body}) async => {
+            'attributes': {'documentCount': 0, 'linkCount': 0},
+            'nodes': [],
+            'edges': [],
+          },
+        ),
+      );
+      await page(tester, 'UK', graphTabs: tabs);
+      expect(find.text('Graph'), findsOneWidget);
+    });
+
+    testWidgets('hides the Graph tab when the graph is switched off', (
+      tester,
+    ) async {
+      final tabs = GraphAvailability(
+        GraphRepository(
+          (method, path, {body}) async => throw const ApiException(
+            404,
+            'Graph is off',
+            code: 'GRAPHIFY_DISABLED',
+          ),
+        ),
+      );
+      await page(tester, 'UK', graphTabs: tabs);
+      expect(find.text('Graph'), findsNothing);
     });
   });
 }
