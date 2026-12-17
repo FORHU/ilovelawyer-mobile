@@ -9,7 +9,9 @@ import '../../design_system/theme.dart';
 import '../cases/client_shell.dart';
 import '../documents/add_proof_sheet.dart';
 import '../documents/documents_repository.dart';
+import '../documents/original_preview.dart';
 import 'document_graph.dart';
+import 'document_sheet.dart';
 import 'force_layout.dart';
 import 'graph_canvas.dart';
 import 'graph_progress.dart';
@@ -67,6 +69,7 @@ class CaseGraphPage extends StatefulWidget {
     this.availability,
     this.layout = layoutGraph,
     this.clock,
+    this.openOriginal,
   });
   final String caseId;
   final GraphRepository graphs;
@@ -77,6 +80,10 @@ class CaseGraphPage extends StatefulWidget {
 
   /// The time now, for the progress; the device's clock when null.
   final DateTime Function()? clock;
+
+  /// Opens a document's original; the case's original viewer when null.
+  final Future<void> Function(BuildContext context, String id, String name)?
+  openOriginal;
 
   @override
   State<CaseGraphPage> createState() => CaseGraphPageState();
@@ -100,6 +107,17 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   final _search = TextEditingController();
   String? _selected;
   Set<String>? _matches;
+
+  /// The document a local graph is drawn around, and how many steps out it reaches; none, the
+  /// whole case.
+  String? _localCenter;
+  int _localDepth = 1;
+  DocumentGraph? _localGraph;
+  bool _localLoading = false;
+  bool _localFailed = false;
+
+  /// The graph on screen: the local one around a document, or the whole case's.
+  DocumentGraph? get _shown => _localCenter != null ? _localGraph : _graph;
 
   /// Whether the page is waiting to ask for the graph again; for tests.
   @visibleForTesting
@@ -176,7 +194,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
 
   /// Lays the graph out again only when its dots or links have changed since the last time.
   Future<void> _layOut() async {
-    final graph = _graph;
+    final graph = _shown;
     if (graph == null) return;
     final canvas = toCanvasGraph(graph, GraphViewOptions.defaults(graph));
     final signature = [
@@ -216,7 +234,93 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   }
 
   Map<String, List<String>> get _names =>
-      _graph == null ? const {} : namesByDocument(_graph!);
+      _shown == null ? const {} : namesByDocument(_shown!);
+
+  /// Draws only the documents up to [depth] steps from [documentId].
+  Future<void> _showLocal(String documentId, [int depth = 1]) async {
+    setState(() {
+      _localCenter = documentId;
+      _localDepth = depth;
+      _localLoading = true;
+      _localFailed = false;
+      _selected = documentId;
+    });
+    try {
+      final local = await widget.graphs.localGraph(
+        widget.caseId,
+        documentId,
+        depth: depth,
+      );
+      if (!mounted || _localCenter != documentId || _localDepth != depth) {
+        return;
+      }
+      setState(() {
+        _localGraph = local;
+        _localLoading = false;
+      });
+      await _layOut();
+    } catch (_) {
+      if (mounted && _localCenter == documentId) {
+        setState(() {
+          _localLoading = false;
+          _localFailed = true;
+        });
+      }
+    }
+  }
+
+  void _backToAll() {
+    setState(() {
+      _localCenter = null;
+      _localGraph = null;
+      _localFailed = false;
+      _localLoading = false;
+    });
+    unawaited(_layOut());
+  }
+
+  /// After a link is hidden: the whole graph, and the local one if it is showing.
+  void _refresh() {
+    unawaited(_load());
+    final center = _localCenter;
+    if (center != null) unawaited(_showLocal(center, _localDepth));
+  }
+
+  void _tapDot(String? key) {
+    setState(() => _selected = key);
+    final graph = _shown;
+    if (key == null || graph == null || !graph.nodes.any((n) => n.key == key)) {
+      return;
+    }
+    _openSheet(graph, key);
+  }
+
+  void _openSheet(DocumentGraph graph, String documentId) {
+    unawaited(
+      showDocumentSheet(
+        context,
+        graph: graph,
+        documentId: documentId,
+        caseId: widget.caseId,
+        graphs: widget.graphs,
+        openOriginal: (id, name) =>
+            (widget.openOriginal ?? _openCaseOriginal)(context, id, name),
+        onSelect: (id) {
+          setState(() => _selected = id);
+          final shown = _shown;
+          if (shown != null) _openSheet(shown, id);
+        },
+        onShowLocal: (id) => unawaited(_showLocal(id)),
+        onHidden: _refresh,
+      ),
+    );
+  }
+
+  Future<void> _openCaseOriginal(
+    BuildContext context,
+    String id,
+    String name,
+  ) => showCaseOriginal(context, widget.documents, widget.caseId, id, name);
 
   void _onSearch(String query) {
     final canvas = _canvas;
@@ -333,7 +437,26 @@ class CaseGraphPageState extends State<CaseGraphPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (progress.building) GraphBuilding(progress: progress),
-        if (hasDots) ...[
+        if (_localCenter != null) _localBar(context),
+        if (_localLoading) const LinearProgressIndicator(minHeight: 2),
+        if (_localFailed)
+          Expanded(
+            child: _Message(
+              title: label(
+                context,
+                'We couldn’t load the linked documents',
+                '연결된 문서를 불러오지 못했습니다',
+              ),
+              body: label(
+                context,
+                'Check your connection and try again.',
+                '연결을 확인하고 다시 시도해 주세요.',
+              ),
+              action: label(context, 'Try again', '다시 시도'),
+              onAction: () => _showLocal(_localCenter!, _localDepth),
+            ),
+          )
+        else if (hasDots) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: TextField(
@@ -355,7 +478,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: Text(
-              graphCountLabel(context, graph!),
+              graphCountLabel(context, _shown!),
               key: const Key('graph-count'),
               style: TextStyle(fontSize: 12, color: Brand.of(context).muted),
             ),
@@ -367,8 +490,8 @@ class CaseGraphPageState extends State<CaseGraphPage> {
               viewport: _viewport,
               selected: _selected,
               matches: _matches,
-              onTapDot: (key) => setState(() => _selected = key),
-              semanticLabel: graphCountLabel(context, graph),
+              onTapDot: _tapDot,
+              semanticLabel: graphCountLabel(context, _shown!),
             ),
           ),
         ] else if (_layoutFailed)
@@ -402,6 +525,74 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         else
           const Spacer(),
       ],
+    );
+  }
+}
+
+extension on CaseGraphPageState {
+  /// Which document the local graph is around, how far it reaches, and the way back.
+  Widget _localBar(BuildContext context) {
+    final b = Brand.of(context);
+    final center = _graph?.nodes
+        .where((n) => n.key == _localCenter)
+        .firstOrNull
+        ?.name;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  center == null
+                      ? label(context, 'Linked documents', '연결된 문서')
+                      : label(
+                          context,
+                          'Linked to $center',
+                          '$center와(과) 연결된 문서',
+                        ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.w600, color: b.text),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _backToAll,
+                icon: const Icon(Icons.arrow_back, size: 16),
+                label: Text(
+                  label(context, 'Back to all documents', '전체 문서로 돌아가기'),
+                ),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Text(
+                label(context, 'Steps away', '거리'),
+                style: TextStyle(fontSize: 13, color: b.muted),
+              ),
+              const SizedBox(width: 8),
+              SegmentedButton<int>(
+                key: const Key('graph-local-depth'),
+                showSelectedIcon: false,
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                segments: [
+                  for (final d in const [1, 2, 3])
+                    ButtonSegment(value: d, label: Text('$d')),
+                ],
+                selected: {_localDepth},
+                onSelectionChanged: (picked) =>
+                    _showLocal(_localCenter!, picked.first),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
