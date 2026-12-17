@@ -24,6 +24,7 @@ Future<void> showMapItemSheet(
   required DateTime now,
   VoidCallback? onUpload,
   VoidCallback? onConfirmDate,
+  VoidCallback? onAsk,
 }) {
   final filipino = GraphLanguage.filipinoOf(context);
   return showModalBottomSheet<void>(
@@ -38,6 +39,7 @@ Future<void> showMapItemSheet(
           now: now,
           onUpload: onUpload,
           onConfirmDate: onConfirmDate,
+          onAsk: onAsk,
         ),
       ),
     ),
@@ -50,10 +52,14 @@ class _MapItemSheet extends StatelessWidget {
     required this.now,
     this.onUpload,
     this.onConfirmDate,
+    this.onAsk,
   });
   final CaseMapItem item;
   final DateTime now;
   final VoidCallback? onUpload, onConfirmDate;
+
+  /// Puts the item in the chat box, for a question about it; no button when null.
+  final VoidCallback? onAsk;
 
   @override
   Widget build(BuildContext context) {
@@ -146,6 +152,25 @@ class _MapItemSheet extends StatelessWidget {
                     'Confirm the date',
                     '날짜 확인하기',
                     'Kumpirmahin ang petsa',
+                  ),
+                ),
+              ),
+            ],
+            if (onAsk != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('graph-ask-about'),
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  onAsk!();
+                },
+                icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                label: Text(
+                  words(
+                    context,
+                    'Ask about this',
+                    '이 항목에 대해 묻기',
+                    'Magtanong tungkol dito',
                   ),
                 ),
               ),

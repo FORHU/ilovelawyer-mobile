@@ -272,10 +272,14 @@ class GraphCanvas extends StatefulWidget {
     this.linkLabels,
     this.statusOf,
     this.dimmed,
+    this.packed,
     this.cards,
     this.thumbs,
     this.cardGroups,
     this.onTapDot,
+    this.onHoldDot,
+    this.onHoldMove,
+    this.onHoldEnd,
     this.semanticLabel,
   });
 
@@ -314,6 +318,9 @@ class GraphCanvas extends StatefulWidget {
   /// Dots the map's filters leave out: they fade.
   final Set<String>? dimmed;
 
+  /// Items in the client's reply pack: they take the pack's green.
+  final Set<String>? packed;
+
   /// The documents that show as cards from [cardZoom], by key, with what their cards say.
   final Map<String, CardInfo>? cards;
 
@@ -325,6 +332,15 @@ class GraphCanvas extends StatefulWidget {
 
   /// A tap on a dot gives its key; a tap on empty canvas gives null.
   final ValueChanged<String?>? onTapDot;
+
+  /// A long press on a dot or card starts dragging it: its key and where the finger is on screen.
+  final void Function(String key, Offset global)? onHoldDot;
+
+  /// Where the finger is on screen while a dot is dragged.
+  final ValueChanged<Offset>? onHoldMove;
+
+  /// The drag ends: where the finger was let go on screen, or null when it was called off.
+  final ValueChanged<Offset?>? onHoldEnd;
 
   final String? semanticLabel;
 
@@ -389,7 +405,8 @@ class _GraphCanvasState extends State<GraphCanvas> {
     return layout;
   }
 
-  void _tap(Offset local) {
+  /// The dot or card under [local], or null for empty canvas.
+  String? _hit(Offset local) {
     final viewport = widget.viewport;
     final cards = widget.cards;
     final showCards = cards != null && cardsShown(viewport.zoom);
@@ -402,7 +419,7 @@ class _GraphCanvasState extends State<GraphCanvas> {
           width: layout.card.width * viewport.scale,
           height: layout.card.height * viewport.scale,
         );
-        if (rect.contains(local)) return widget.onTapDot?.call(e.key);
+        if (rect.contains(local)) return e.key;
       }
     }
     final picked = widget.selected;
@@ -421,7 +438,7 @@ class _GraphCanvasState extends State<GraphCanvas> {
         viewport.toScreen(pickedAt.dx, pickedAt.dy),
         r,
       ).contains(local)) {
-        return widget.onTapDot?.call(picked);
+        return picked;
       }
     }
     final screen = <String, Offset>{
@@ -429,7 +446,23 @@ class _GraphCanvasState extends State<GraphCanvas> {
         if (layout == null || !layout.at.containsKey(e.key))
           e.key: viewport.toScreen(e.value.dx, e.value.dy),
     };
-    widget.onTapDot?.call(nearestDot(screen, local));
+    return nearestDot(screen, local);
+  }
+
+  /// The dot being dragged by a long press, if any.
+  String? _holding;
+
+  void _holdStart(LongPressStartDetails d) {
+    final key = _hit(d.localPosition);
+    if (key == null) return;
+    _holding = key;
+    widget.onHoldDot?.call(key, d.globalPosition);
+  }
+
+  void _holdEnd(Offset? global) {
+    if (_holding == null) return;
+    _holding = null;
+    widget.onHoldEnd?.call(global);
   }
 
   @override
@@ -453,7 +486,21 @@ class _GraphCanvasState extends State<GraphCanvas> {
             },
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTapUp: (d) => _tap(d.localPosition),
+              onTapUp: (d) => widget.onTapDot?.call(_hit(d.localPosition)),
+              onLongPressStart: widget.onHoldDot == null ? null : _holdStart,
+              onLongPressMoveUpdate: widget.onHoldDot == null
+                  ? null
+                  : (d) {
+                      if (_holding != null) {
+                        widget.onHoldMove?.call(d.globalPosition);
+                      }
+                    },
+              onLongPressEnd: widget.onHoldDot == null
+                  ? null
+                  : (d) => _holdEnd(d.globalPosition),
+              onLongPressCancel: widget.onHoldDot == null
+                  ? null
+                  : () => _holdEnd(null),
               onDoubleTapDown: (d) => _lastFocal = d.localPosition,
               onDoubleTap: () => widget.viewport.zoomBy(2, _lastFocal),
               onScaleStart: (d) {
@@ -486,6 +533,7 @@ class _GraphCanvasState extends State<GraphCanvas> {
                     linkLabels: widget.linkLabels,
                     statusOf: widget.statusOf,
                     dimmed: widget.dimmed,
+                    packed: widget.packed,
                     cards: widget.cards,
                     thumbs: widget.thumbs,
                     cardLayout: _cards,
@@ -516,6 +564,7 @@ class GraphPainter extends CustomPainter {
     this.linkLabels,
     this.statusOf,
     this.dimmed,
+    this.packed,
     this.cards,
     this.thumbs,
     this.cardLayout,
@@ -535,6 +584,9 @@ class GraphPainter extends CustomPainter {
   final Map<String, String>? linkLabels;
   final Map<String, String>? statusOf;
   final Set<String>? dimmed;
+
+  /// Items in the client's reply pack: they take the pack's green.
+  final Set<String>? packed;
   final Map<String, CardInfo>? cards;
   final ThumbCache? thumbs;
   final CardLayout? Function()? cardLayout;
@@ -556,6 +608,7 @@ class GraphPainter extends CustomPainter {
 
   Color _dotColor(CanvasNode node) {
     if (node.kind == CanvasNodeKind.entity) return brand.muted;
+    if (packed?.contains(node.key) ?? false) return packColor;
     final group = colors?[node.key] ?? groupColor(node.group) ?? brand.muted;
     final marks = statusOf;
     if (marks == null) return group;
@@ -831,6 +884,7 @@ class GraphPainter extends CustomPainter {
       old.linkLabels != linkLabels ||
       old.statusOf != statusOf ||
       old.dimmed != dimmed ||
+      old.packed != packed ||
       old.cards != cards ||
       old.thumbs != thumbs ||
       old.brand != brand;

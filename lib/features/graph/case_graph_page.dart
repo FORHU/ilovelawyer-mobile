@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../design_system/theme.dart';
+import '../cases/conversation_repository.dart';
 import '../documents/add_proof_sheet.dart';
 import '../documents/documents_repository.dart';
 import '../documents/original_preview.dart';
@@ -15,12 +16,14 @@ import 'briefing_player.dart';
 import 'card_cluster.dart';
 import 'case_map.dart';
 import 'case_map_repository.dart';
+import 'chat_items.dart';
 import 'document_card.dart';
 import 'document_graph.dart';
 import 'graph_labels.dart';
 import 'document_sheet.dart';
 import 'force_layout.dart';
 import 'graph_canvas.dart';
+import 'graph_chat_bar.dart';
 import 'graph_groups.dart';
 import 'graph_legend.dart';
 import 'graph_palette.dart';
@@ -33,6 +36,7 @@ import 'graph_view.dart';
 import 'greeting_header.dart';
 import 'map_filters.dart';
 import 'map_item_sheet.dart';
+import 'reply_pack.dart';
 import 'thumb_cache.dart';
 
 // The case's Graph tab, as the web client's app/(app)/cases/[id] Graph tab (case-graph.tsx and
@@ -94,6 +98,9 @@ class CaseGraphPage extends StatefulWidget {
     this.loadName,
     this.onConfirmDate,
     this.thumbStore,
+    this.conversations,
+    this.confirmConsent,
+    this.packStore,
   });
   final String caseId;
   final GraphRepository graphs;
@@ -122,6 +129,15 @@ class CaseGraphPage extends StatefulWidget {
 
   /// Where the cards' previews are kept between visits; the phone's cache folder when null.
   final ThumbStore? thumbStore;
+
+  /// The case's chat, for the box under the map; no box when null.
+  final ConversationRepository? conversations;
+
+  /// The conversation's consent step, before the first question.
+  final Future<bool> Function(BuildContext context)? confirmConsent;
+
+  /// Where the reply pack is kept; the phone's own settings when null.
+  final ReplyPackStore? packStore;
 
   /// The time now, for the progress; the device's clock when null.
   final DateTime Function()? clock;
@@ -320,6 +336,10 @@ class CaseGraphPageState extends State<CaseGraphPage> {
 
   @override
   void dispose() {
+    _chat?.dispose();
+    _pack
+      ..removeListener(_onPack)
+      ..dispose();
     _prefs.removeListener(_onPrefs);
     _filters.dispose();
     _poll?.cancel();
@@ -331,6 +351,137 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     _search.dispose();
     _thumbs.dispose();
     super.dispose();
+  }
+
+  /// The client's reply pack for this case, kept on the phone.
+  late final _pack = ReplyPackController(
+    caseId: widget.caseId,
+    store: widget.packStore ?? const PrefsReplyPackStore(),
+  )..addListener(_onPack);
+
+  void _onPack() {
+    if (mounted) setState(() {});
+  }
+
+  /// The pack belongs to the case's whole map, as on the web.
+  bool get _withPack => _map != null && _localCenter == null;
+
+  Set<String>? get _packed => _withPack ? {..._pack.pack.ids} : null;
+
+  void _openPack() {
+    _briefing.pause();
+    final chat = _chat;
+    unawaited(
+      showReplyPackSheet(
+        context,
+        pack: _pack,
+        titleOf: (key) => _onCanvas(key) ? _askTargetOf(key)?.title : null,
+        onPick: _tapDot,
+        onPutInChat: chat == null
+            ? null
+            : (text) {
+                // In the box for the client to read and send themselves; never sent from here.
+                chat.input.text = text;
+                _openAssistant();
+              },
+      ),
+    );
+  }
+
+  bool _onCanvas(String key) =>
+      _canvas?.nodes.any((n) => n.key == key) ?? false;
+
+  /// The chat box under the map, on the case's own conversation.
+  late final GraphChat? _chat = widget.conversations == null
+      ? null
+      : GraphChat(
+          repo: widget.conversations!,
+          caseId: widget.caseId,
+          language: _replyLanguage,
+          confirmConsent: widget.confirmConsent,
+        );
+  final _chatBox = GlobalKey();
+  late final _drop = ChatDropTracker(() {
+    final box = _chatBox.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  });
+
+  /// The item being dragged from the map, and where the finger is on screen.
+  ({AskTarget item, Offset at})? _dragging;
+
+  /// The language the case's assistant answers in, as the Conversation tab picks it.
+  String? _replyLanguage() {
+    if (!mounted) return null;
+    if (widget.tenant == 'PH') return widget.filipino ? 'tl' : null;
+    return Localizations.localeOf(context).languageCode == 'ko' ? 'ko' : 'en';
+  }
+
+  /// What a question about the dot [key] is about: a document goes by its id, a missing item, a
+  /// date or a name by its title. Null for a key not on the map.
+  AskTarget? _askTargetOf(String key) {
+    final item = _map?.items.where((i) => nodeKeyOf(i) == key).firstOrNull;
+    final node = _shown?.nodes.where((n) => n.key == key).firstOrNull;
+    if (node != null) {
+      return AskTarget(
+        key: key,
+        title: node.name,
+        documentId: item != null ? item.documentId : key,
+      );
+    }
+    final dot = _canvas?.nodes.where((n) => n.key == key).firstOrNull;
+    if (dot == null) return null;
+    return AskTarget(key: key, title: dot.label);
+  }
+
+  /// Every item on the map, for the chips under the assistant's messages.
+  List<AskTarget> get _askItems => [
+    for (final n in _canvas?.nodes ?? const <CanvasNode>[])
+      ?_askTargetOf(n.key),
+  ];
+
+  void _ask(String key) {
+    final target = _askTargetOf(key);
+    if (target != null) _chat?.ask(target);
+  }
+
+  void _openAssistant() {
+    final chat = _chat;
+    if (chat == null) return;
+    _briefing.pause();
+    unawaited(
+      showGraphAssistant(
+        context,
+        chat: chat,
+        items: _askItems,
+        onPick: _tapDot,
+      ),
+    );
+  }
+
+  void _holdDot(String key, Offset at) {
+    final target = _askTargetOf(key);
+    final chat = _chat;
+    if (target == null || chat == null) return;
+    _drop.move(at);
+    chat.dropOver = _drop.over;
+    setState(() => _dragging = (item: target, at: at));
+  }
+
+  void _holdMove(Offset at) {
+    final dragging = _dragging;
+    if (dragging == null) return;
+    if (_drop.move(at)) _chat?.dropOver = _drop.over;
+    setState(() => _dragging = (item: dragging.item, at: at));
+  }
+
+  void _holdEnd(Offset? at) {
+    final dragging = _dragging;
+    if (dragging == null) return;
+    final hit = _drop.end(at);
+    _chat?.dropOver = false;
+    setState(() => _dragging = null);
+    if (hit) _chat?.ask(dragging.item);
   }
 
   GraphProgress get _progress => graphProgress(
@@ -777,6 +928,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
           now: _now,
           onUpload: _addProof,
           onConfirmDate: widget.onConfirmDate,
+          onAsk: _chat == null ? null : () => _ask(key),
         ),
       );
       return;
@@ -802,6 +954,11 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         onShowLocal: (id) => unawaited(_showLocal(id)),
         filipino: widget.filipino,
         onHidden: _refresh,
+        onAsk: _chat == null ? null : _ask,
+        inPack: _pack.contains(documentId),
+        onTogglePack: _withPack && graph.nodes.any((n) => n.key == documentId)
+            ? () => _pack.toggle(documentId)
+            : null,
       ),
     );
   }
@@ -870,7 +1027,53 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         ),
         title: Text(words(context, 'Graph', '관계도', 'Graph')),
       ),
-      body: SafeArea(child: _body(context)),
+      body: SafeArea(
+        child: Stack(
+          key: _stage,
+          children: [
+            Positioned.fill(child: _body(context)),
+            ?_dragChip(context),
+          ],
+        ),
+      ),
+    );
+  }
+
+  final _stage = GlobalKey();
+
+  /// The item under the finger while it is dragged from the map to the chat box.
+  Widget? _dragChip(BuildContext context) {
+    final dragging = _dragging;
+    final stage = _stage.currentContext?.findRenderObject();
+    if (dragging == null || stage is! RenderBox || !stage.hasSize) return null;
+    final at = stage.globalToLocal(dragging.at);
+    final b = Brand.of(context);
+    return Positioned(
+      left: at.dx - 24,
+      top: at.dy - 56,
+      child: IgnorePointer(
+        child: Material(
+          key: const Key('graph-drag-chip'),
+          color: b.text,
+          elevation: 6,
+          borderRadius: BorderRadius.circular(999),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 220),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Text(
+                dragging.item.title,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: b.canvas,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1090,12 +1293,16 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                                 selected: _selected,
                                 matches: _matches,
                                 onTapDot: _tapDot,
+                                onHoldDot: _chat == null ? null : _holdDot,
+                                onHoldMove: _holdMove,
+                                onHoldEnd: _holdEnd,
                                 groups: arranged.labels,
                                 pitch: arranged.pitch,
                                 frame: arranged.frame,
                                 look: _prefs.settings.look,
                                 statusOf: marks?.statusOf,
                                 dimmed: dimmed,
+                                packed: _packed,
                                 cards: _cardsFor(context, shown),
                                 thumbs: _thumbs,
                                 cardGroups: arranged.cardGroups,
@@ -1113,9 +1320,13 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                                 selected: _selected,
                                 matches: _matches,
                                 onTapDot: _tapDot,
+                                onHoldDot: _chat == null ? null : _holdDot,
+                                onHoldMove: _holdMove,
+                                onHoldEnd: _holdEnd,
                                 look: _prefs.settings.look,
                                 statusOf: marks?.statusOf,
                                 dimmed: dimmed,
+                                packed: _packed,
                                 cards: _cardsFor(context, shown),
                                 thumbs: _thumbs,
                                 semanticLabel: graphCanvasLabel(context, shown),
@@ -1124,6 +1335,16 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                           ),
                   ),
           ),
+          if (_chat case final chat?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              child: GraphChatBar(
+                chat: chat,
+                boxKey: _chatBox,
+                onSent: _openAssistant,
+                onOpen: _openAssistant,
+              ),
+            ),
         ] else if (!progress.building)
           Expanded(
             child: _Message(
@@ -1167,6 +1388,10 @@ class CaseGraphPageState extends State<CaseGraphPage> {
           onPlay: _playBriefing,
           folded: !wide,
         );
+        final packed = _withPack ? _pack.pack.ids.where(_onCanvas).length : 0;
+        final pill = packed > 0
+            ? ReplyPackPill(count: packed, onOpen: _openPack)
+            : null;
         return Stack(
           children: [
             Positioned.fill(child: canvas),
@@ -1179,18 +1404,38 @@ class CaseGraphPageState extends State<CaseGraphPage> {
               child: playing
                   ? BriefingBar(player: _briefing)
                   : wide
-                  ? Align(
-                      alignment: AlignmentDirectional.bottomEnd,
-                      child: GraphLegend(
-                        statuses: {...marks.statusOf.values},
-                        onMap: true,
-                        folded: false,
-                      ),
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (pill != null) ...[pill, const SizedBox(width: 12)],
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.bottomEnd,
+                            child: GraphLegend(
+                              statuses: {...marks.statusOf.values},
+                              onMap: true,
+                              folded: false,
+                            ),
+                          ),
+                        ),
+                      ],
                     )
                   : Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Flexible(child: greeting),
+                        Flexible(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (pill != null) ...[
+                                pill,
+                                const SizedBox(height: 8),
+                              ],
+                              greeting,
+                            ],
+                          ),
+                        ),
                         const Spacer(),
                         GraphLegend(
                           statuses: {...marks.statusOf.values},
