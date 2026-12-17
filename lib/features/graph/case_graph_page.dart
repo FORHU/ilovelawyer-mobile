@@ -14,9 +14,13 @@ import 'graph_labels.dart';
 import 'document_sheet.dart';
 import 'force_layout.dart';
 import 'graph_canvas.dart';
+import 'graph_groups.dart';
+import 'graph_palette.dart';
 import 'graph_list_view.dart';
 import 'graph_progress.dart';
 import 'graph_repository.dart';
+import 'graph_settings.dart';
+import 'graph_toolbar.dart';
 import 'graph_view.dart';
 
 // The case's Graph tab, as the web client's app/(app)/cases/[id] Graph tab (case-graph.tsx and
@@ -72,6 +76,7 @@ class CaseGraphPage extends StatefulWidget {
     this.clock,
     this.openOriginal,
     this.filipino = false,
+    this.prefs,
   });
   final String caseId;
   final GraphRepository graphs;
@@ -82,6 +87,9 @@ class CaseGraphPage extends StatefulWidget {
 
   /// Whether the client reads the app in Filipino.
   final bool filipino;
+
+  /// The grouping, look and forces; the phone's own ([graphPrefs]) when null.
+  final GraphPrefs? prefs;
 
   /// The time now, for the progress; the device's clock when null.
   final DateTime Function()? clock;
@@ -124,6 +132,26 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   /// Whether the documents show as a list in place of the canvas.
   bool _asList = false;
 
+  /// What the settings leave out and which names show as dots, for this visit.
+  final _filters = ValueNotifier(const GraphFilters());
+
+  /// The groups the documents are drawn in; null under Connections, which lays them out freely.
+  List<DocumentGroup>? _groups;
+  String? _grouped;
+
+  /// The groups spaced for the room the canvas had when they were last arranged.
+  ({Size room, double nodeSize, _Arranged arranged})? _arranged;
+
+  GraphPrefs get _prefs => widget.prefs ?? graphPrefs;
+
+  /// The chosen grouping; status and source need the case map, which this screen doesn't draw yet.
+  GroupMode get _mode {
+    final mode = _prefs.groupMode;
+    return mapGroupModes.contains(mode) ? GroupMode.date : mode;
+  }
+
+  GraphSettings? _layoutSettings;
+
   /// The graph on screen: the local one around a document, or the whole case's.
   DocumentGraph? get _shown => _localCenter != null ? _localGraph : _graph;
 
@@ -134,11 +162,16 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   @override
   void initState() {
     super.initState();
+    _prefs.addListener(_onPrefs);
+    _filters.addListener(_onFilters);
+    unawaited(_prefs.restore());
     unawaited(_load());
   }
 
   @override
   void dispose() {
+    _prefs.removeListener(_onPrefs);
+    _filters.dispose();
     _poll?.cancel();
     _viewport.dispose();
     _search.dispose();
@@ -200,18 +233,104 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     }
   }
 
-  /// Lays the graph out again only when its dots or links have changed since the last time.
+  void _onPrefs() {
+    final forces = _layoutSettings?.forces;
+    final now = _prefs.settings.forces;
+    final forcesMoved =
+        forces != null &&
+        (forces.centerForce != now.centerForce ||
+            forces.repelForce != now.repelForce ||
+            forces.linkForce != now.linkForce);
+    if (_groups == null && _mode != GroupMode.links ||
+        _groups != null && _mode == GroupMode.links ||
+        _groups != null && _grouped?.startsWith('${_mode.name}|') != true ||
+        _groups == null && forcesMoved) {
+      unawaited(_layOut());
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _onFilters() => unawaited(_layOut());
+
+  /// Lays the graph out again only when its dots, links, grouping or forces have changed since the
+  /// last time. Grouped, the documents sit in a circle per group, in rows; under Connections they
+  /// are laid out freely.
   Future<void> _layOut() async {
     final graph = _shown;
     if (graph == null) return;
-    final canvas = toCanvasGraph(graph, GraphViewOptions.defaults(graph));
+    var canvas = toCanvasGraph(graph, _filters.value.options(graph));
+    final mode = _mode;
+    if (mode != GroupMode.links) {
+      final documents = {
+        for (final n in canvas.nodes)
+          if (n.kind == CanvasNodeKind.document) n.key,
+      };
+      final groups = [
+        for (final g in groupDocuments(graph, mode, now: widget.clock?.call()))
+          if (g.documentIds.any(documents.contains))
+            DocumentGroup(
+              key: g.key,
+              name: g.name,
+              color: g.color,
+              documentIds: [
+                for (final id in g.documentIds)
+                  if (documents.contains(id)) id,
+              ],
+            ),
+      ];
+      final colorOf = {
+        for (final g in groups)
+          for (final id in g.documentIds) id: g.color,
+      };
+      canvas = CanvasGraph([
+        for (final n in canvas.nodes)
+          n.kind == CanvasNodeKind.document
+              ? CanvasNode(
+                  key: n.key,
+                  label: n.label,
+                  size: n.size,
+                  group: colorOf[n.key] ?? -1,
+                  kind: n.kind,
+                  pages: n.pages,
+                )
+              : n,
+      ], canvas.edges);
+      final signature = [
+        mode.name,
+        for (final g in groups) '${g.key}:${g.documentIds.join(',')}',
+        for (final n in canvas.nodes)
+          if (n.kind == CanvasNodeKind.entity) n.key,
+      ].join('|');
+      setState(() {
+        final moved = signature != _grouped;
+        _canvas = canvas;
+        _groups = groups;
+        _positions = null;
+        _laidOut = null;
+        _layoutFailed = false;
+        if (moved) {
+          _grouped = signature;
+          _arranged = null;
+          _viewport.refit();
+        }
+        _matches = searchMatches(canvas.nodes, _search.text, _names);
+      });
+      return;
+    }
+    final settings = _prefs.settings;
+    final forces = settings.forces;
     final signature = [
       for (final n in canvas.nodes) n.key,
       '|',
       for (final e in canvas.edges) e.key,
+      '|${forces.centerForce},${forces.repelForce},${forces.linkForce}',
     ].join(',');
     if (signature == _laidOut) {
-      setState(() => _canvas = canvas);
+      setState(() {
+        _canvas = canvas;
+        _groups = null;
+      });
       return;
     }
     final index = {for (final (i, n) in canvas.nodes.indexed) n.key: i};
@@ -222,11 +341,15 @@ class CaseGraphPageState extends State<CaseGraphPage> {
           sources: [for (final e in canvas.edges) index[e.source]!],
           targets: [for (final e in canvas.edges) index[e.target]!],
           weights: [for (final e in canvas.edges) e.weight],
+          forces: forces,
         ),
       );
       if (!mounted) return;
       setState(() {
         _canvas = canvas;
+        _groups = null;
+        _grouped = null;
+        _layoutSettings = settings;
         _positions = {
           for (final (i, n) in canvas.nodes.indexed)
             n.key: Offset(xy[i * 2], xy[i * 2 + 1]),
@@ -240,6 +363,8 @@ class CaseGraphPageState extends State<CaseGraphPage> {
       if (mounted) {
         setState(() {
           _canvas = canvas;
+          _groups = null;
+          _grouped = null;
           _positions = null;
           _laidOut = null;
           _layoutFailed = true;
@@ -247,6 +372,91 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         });
       }
     }
+  }
+
+  /// The groups spaced so every name fits over its circle in [room], the canvas's size; worked out
+  /// again only when the room changes by a step.
+  _Arranged _arrange(BuildContext context, Size room) {
+    final stepped = Size(
+      math.max(_roomStep, (room.width / _roomStep).floor() * _roomStep),
+      math.max(_roomStep, (room.height / _roomStep).floor() * _roomStep),
+    );
+    final kept = _arranged;
+    final nodeSize = _prefs.settings.nodeSize;
+    if (kept != null && kept.room == stepped && kept.nodeSize == nodeSize) {
+      return kept.arranged;
+    }
+    final groups = _groups!;
+    final canvas = _canvas!;
+    final labels = {
+      for (final g in groups)
+        g.key: '${groupNameLabel(context, g.name)} · ${g.documentIds.length}',
+    };
+    final size = _pillSize(context, 'Ag');
+    final reach = canvas.nodes
+        .where((n) => n.kind == CanvasNodeKind.document)
+        .fold(
+          minDotRadius,
+          (r, n) => math.max(r, dotRadius(n.size, 1, nodeScale: nodeSize)),
+        );
+    final arrangement = arrangeGroups(
+      [for (final g in groups) (key: g.key, documentIds: g.documentIds)],
+      RowRoom(
+        width: stepped.width - _fitMargin * 2,
+        height: stepped.height - _fitMargin * 2,
+        labelWidths: {
+          for (final e in labels.entries)
+            e.key: _pillSize(context, e.value).width,
+        },
+        labelHeight: size.height + _pillLift,
+        gap: dotGap,
+        dotReach: reach,
+      ),
+    );
+    final positions = <String, Offset>{
+      for (final e in arrangement.positions.entries)
+        e.key: Offset(e.value.x, e.value.y),
+    };
+    // A name dot sits among the documents that mention it.
+    for (final n in canvas.nodes) {
+      if (n.kind != CanvasNodeKind.entity) continue;
+      final around = [
+        for (final e in canvas.edges)
+          if (e.source == n.key && positions[e.target] != null)
+            positions[e.target]!,
+      ];
+      if (around.isEmpty) continue;
+      positions[n.key] =
+          around.reduce((a, b) => a + b) / around.length.toDouble() +
+          const Offset(0.35, -0.35);
+    }
+    final colorOf = {for (final g in groups) g.key: g.color};
+    final arranged = _Arranged(
+      positions: positions,
+      labels: [
+        for (final box in arrangement.boxes)
+          GraphGroupLabel(
+            key: box.key,
+            label: labels[box.key] ?? '',
+            color:
+                groupColor(colorOf[box.key] ?? -1) ?? Brand.of(context).muted,
+            x: box.x,
+            y: box.y,
+            width: box.width,
+            height: box.height,
+          ),
+      ],
+      pitch: arrangement.pitch,
+      frame: arrangement.frame == null
+          ? null
+          : Rect.fromCenter(
+              center: Offset.zero,
+              width: arrangement.frame!.width,
+              height: arrangement.frame!.height,
+            ),
+    );
+    _arranged = (room: stepped, nodeSize: nodeSize, arranged: arranged);
+    return arranged;
   }
 
   Map<String, List<String>> get _names =>
@@ -408,6 +618,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         (graph != null &&
             graph.nodes.isNotEmpty &&
             _positions == null &&
+            _groups == null &&
             !_layoutFailed)) {
       return const GraphOpeningOrb();
     }
@@ -476,8 +687,11 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     final canvas = _canvas;
     final positions = _positions;
     final shown = _shown;
+    final groups = _groups;
     final hasDots =
-        canvas != null && positions != null && canvas.nodes.isNotEmpty;
+        canvas != null &&
+        (positions != null || groups != null) &&
+        canvas.nodes.isNotEmpty;
     final hasDocuments = shown != null && shown.nodes.isNotEmpty;
     final asList = hasDocuments && (_asList || _layoutFailed);
     return Column(
@@ -507,22 +721,27 @@ class CaseGraphPageState extends State<CaseGraphPage> {
           )
         else if (hasDots || asList) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: TextField(
-              key: const Key('graph-search'),
-              controller: _search,
-              onChanged: _onSearch,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                isDense: true,
-                prefixIcon: const Icon(Icons.search, size: 20),
-                hintText: words(
-                  context,
-                  'Search documents and names',
-                  '문서와 이름 검색',
-                  'Maghanap ng dokumento at pangalan',
+            padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+            child: Row(
+              children: [
+                Expanded(child: _searchField(context)),
+                IconButton(
+                  key: const Key('graph-settings'),
+                  tooltip: words(
+                    context,
+                    'Graph settings',
+                    '관계도 설정',
+                    'Mga setting ng graph',
+                  ),
+                  icon: const Icon(Icons.tune),
+                  onPressed: () => showGraphSettings(
+                    context,
+                    graph: shown!,
+                    filters: _filters,
+                    prefs: _prefs,
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
           Padding(
@@ -539,33 +758,21 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                     ),
                   ),
                 ),
-                if (!_layoutFailed)
-                  SegmentedButton<bool>(
-                    key: const Key('graph-view-mode'),
-                    showSelectedIcon: false,
-                    style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    segments: [
-                      ButtonSegment(
-                        value: false,
-                        icon: const Icon(Icons.hub_outlined, size: 16),
-                        label: Text(words(context, 'Graph', '관계도', 'Graph')),
-                      ),
-                      ButtonSegment(
-                        value: true,
-                        icon: const Icon(Icons.view_list_outlined, size: 16),
-                        label: Text(words(context, 'List', '목록', 'Listahan')),
-                      ),
-                    ],
-                    selected: {_asList},
-                    onSelectionChanged: (picked) =>
-                        setState(() => _asList = picked.first),
-                  ),
+                if (!_layoutFailed) _viewMode(context),
               ],
             ),
           ),
+          if (!asList)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 16, 0),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: GroupByButton(
+                  mode: _mode,
+                  onChanged: (mode) => _prefs.groupMode = mode,
+                ),
+              ),
+            ),
           Expanded(
             child: asList
                 ? GraphListView(
@@ -573,6 +780,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                     graph: shown,
                     graphs: widget.graphs,
                     only: _matches,
+                    groups: _listSections(context),
                     note: _layoutFailed
                         ? words(
                             context,
@@ -589,6 +797,25 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                         ),
                     onHidden: _refresh,
                   )
+                : groups != null
+                ? LayoutBuilder(
+                    builder: (context, room) {
+                      final arranged = _arrange(context, room.biggest);
+                      return GraphCanvas(
+                        graph: canvas!,
+                        positions: arranged.positions,
+                        viewport: _viewport,
+                        selected: _selected,
+                        matches: _matches,
+                        onTapDot: _tapDot,
+                        groups: arranged.labels,
+                        pitch: arranged.pitch,
+                        frame: arranged.frame,
+                        look: _prefs.settings.look,
+                        semanticLabel: graphCanvasLabel(context, shown),
+                      );
+                    },
+                  )
                 : GraphCanvas(
                     graph: canvas!,
                     positions: positions!,
@@ -596,6 +823,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                     selected: _selected,
                     matches: _matches,
                     onTapDot: _tapDot,
+                    look: _prefs.settings.look,
                     semanticLabel: graphCanvasLabel(context, shown),
                   ),
           ),
@@ -621,6 +849,54 @@ class CaseGraphPageState extends State<CaseGraphPage> {
       ],
     );
   }
+
+  Widget _searchField(BuildContext context) => TextField(
+    key: const Key('graph-search'),
+    controller: _search,
+    onChanged: _onSearch,
+    textInputAction: TextInputAction.search,
+    decoration: InputDecoration(
+      isDense: true,
+      prefixIcon: const Icon(Icons.search, size: 20),
+      hintText: words(
+        context,
+        'Search documents and names',
+        '문서와 이름 검색',
+        'Maghanap ng dokumento at pangalan',
+      ),
+    ),
+  );
+
+  Widget _viewMode(BuildContext context) => SegmentedButton<bool>(
+    key: const Key('graph-view-mode'),
+    showSelectedIcon: false,
+    style: const ButtonStyle(
+      visualDensity: VisualDensity.compact,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    segments: [
+      ButtonSegment(
+        value: false,
+        icon: const Icon(Icons.hub_outlined, size: 16),
+        label: Text(words(context, 'Graph', '관계도', 'Graph')),
+      ),
+      ButtonSegment(
+        value: true,
+        icon: const Icon(Icons.view_list_outlined, size: 16),
+        label: Text(words(context, 'List', '목록', 'Listahan')),
+      ),
+    ],
+    selected: {_asList},
+    onSelectionChanged: (picked) => setState(() => _asList = picked.first),
+  );
+
+  /// The groups the list shows its documents under, when the canvas draws them in groups.
+  List<ListSection>? _listSections(BuildContext context) => _groups == null
+      ? null
+      : [
+          for (final g in _groups!)
+            ListSection(g.key, groupNameLabel(context, g.name), g.documentIds),
+        ];
 }
 
 extension on CaseGraphPageState {
@@ -917,4 +1193,41 @@ class _Message extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The canvas's margin when it fits the graph, and the step its room is rounded down to, so the
+/// groups aren't spaced again for every pixel the screen moves.
+const _fitMargin = 24.0;
+const _roomStep = 40.0;
+
+/// How far a group's name sits over its circle.
+const _pillLift = 8.0;
+
+/// A group's name pill as the canvas draws it.
+Size _pillSize(BuildContext context, String label) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: label,
+      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+    ),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+    ellipsis: '…',
+  )..layout(maxWidth: 180);
+  return Size(painter.width + 20, painter.height + 8);
+}
+
+/// The documents laid out in their groups, ready for the canvas.
+class _Arranged {
+  const _Arranged({
+    required this.positions,
+    required this.labels,
+    this.pitch,
+    this.frame,
+  });
+  final Map<String, Offset> positions;
+  final List<GraphGroupLabel> labels;
+  final double? pitch;
+  final Rect? frame;
 }

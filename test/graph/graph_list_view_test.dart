@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_canvas.dart';
+import 'package:ilovelawyer_mobile/features/graph/graph_groups.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_list_view.dart';
 
 import 'graph_fixtures.dart';
@@ -121,7 +122,11 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      app(listCase(), layout: (_) async => throw StateError('no layout')),
+      app(
+        listCase(),
+        groupMode: GroupMode.links,
+        layout: (_) async => throw StateError('no layout'),
+      ),
     );
     await settle(tester);
     expect(find.textContaining('The graph couldn’t be drawn'), findsOneWidget);
