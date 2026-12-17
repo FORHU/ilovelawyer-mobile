@@ -679,6 +679,15 @@ class _ClientAppState extends State<ClientApp> {
                     documents: documents,
                     tenant: session.tenantCode!,
                     availability: graphTabs,
+                    filipino: replyLanguage == 'tl',
+                    loadName: () async {
+                      final me = await session.request('GET', '/users/me');
+                      final name = me is Map ? me['name'] : null;
+                      return name is String ? name : null;
+                    },
+                    onConfirmDate: () => router.go(
+                      '/cases/${Uri.encodeComponent(s.pathParameters['id']!)}?tab=overview',
+                    ),
                   ),
                 ),
                 GoRoute(

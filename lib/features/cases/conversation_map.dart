@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../documents/documents_repository.dart';
 import '../documents/original_preview.dart';
+import '../graph/case_graph_page.dart' show GraphLayout;
+import '../graph/graph_labels.dart' show GraphLanguage;
+import '../graph/intake_map_graph.dart';
 import 'case_pages.dart';
 import 'case_repository.dart';
 import 'client_shell.dart';
@@ -14,12 +17,16 @@ class ConversationMapPage extends StatelessWidget {
     required this.caseId,
     this.conversation,
     this.filipino = false,
+    this.layout = layoutIntakeMap,
   });
   final ConversationRepository repo;
   final DocumentsRepository documents;
   final String caseId;
   final Conversation? conversation;
   final bool filipino;
+
+  /// Lays the map out; off the UI thread in the app, a plain call in tests.
+  final GraphLayout layout;
   String t(BuildContext context, String en, String ko, String tl) =>
       filipino ? tl : label(context, en, ko);
 
@@ -134,102 +141,124 @@ class ConversationMapPage extends StatelessWidget {
               ),
             );
           }
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              for (final node in map.nodes.entries)
-                Card(
-                  child: ExpansionTile(
-                    key: ValueKey(node.key),
-                    leading: const Icon(Icons.account_tree_outlined),
-                    title: Text(node.value['label'] as String),
-                    subtitle: Text(
-                      _kind(context, node.value['kind'] as String),
+          return GraphLanguage(
+            filipino: filipino,
+            child: IntakeMapView(
+              map: map,
+              layout: layout,
+              kindWords: (value) => _kind(context, value),
+              onOpen: (context, id) => _openNode(context, map, id),
+              list: (context) => ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  for (final node in map.nodes.entries)
+                    Card(
+                      child: ExpansionTile(
+                        key: ValueKey(node.key),
+                        leading: const Icon(Icons.account_tree_outlined),
+                        title: Text(node.value['label'] as String),
+                        subtitle: Text(
+                          _kind(context, node.value['kind'] as String),
+                        ),
+                        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          12,
+                          0,
+                          12,
+                          8,
+                        ),
+                        children: _details(context, map, node.key),
+                      ),
                     ),
-                    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                    childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                    children: [
-                      for (final edge in map.edges.where(
-                        (e) => e['from'] == node.key || e['to'] == node.key,
-                      ))
-                        ListTile(
-                          leading: Icon(
-                            edge['from'] == node.key
-                                ? Icons.arrow_forward
-                                : Icons.arrow_back,
-                          ),
-                          title: Text(
-                            (map.nodes[edge['from'] == node.key
-                                        ? edge['to']
-                                        : edge['from']]?['label'] ??
-                                    '')
-                                as String,
-                          ),
-                          subtitle: Text(
-                            _kind(context, edge['label'] as String),
-                          ),
-                        ),
-                      for (final source in map.sources.where(
-                        (s) => s['nodeId'] == node.key,
-                      ))
-                        ListTile(
-                          leading: Icon(
-                            source['documentId'] == null
-                                ? Icons.chat_bubble_outline
-                                : Icons.description_outlined,
-                          ),
-                          title: Text(
-                            [
-                              if (source['documentId'] == null)
-                                t(
-                                  context,
-                                  'Original message',
-                                  '원래 메시지',
-                                  'Orihinal na mensahe',
-                                )
-                              else
-                                conversation
-                                        ?.documents[source['documentId']]
-                                        ?.name ??
-                                    source['name'] ??
-                                    map.nodes[source['documentId']]?['label'] ??
-                                    t(
-                                      context,
-                                      'Source file',
-                                      '원본 파일',
-                                      'Pinagmulang file',
-                                    ),
-                              if (source['page'] != null)
-                                label(
-                                  context,
-                                  'p. ${source['page']}',
-                                  '${source['page']}쪽',
-                                ),
-                            ].join(' · '),
-                          ),
-                          subtitle: source['quote'] == null
-                              ? null
-                              : SelectableText(source['quote'] as String),
-                          trailing:
-                              source['documentId'] == null &&
-                                  source['messageId'] == null
-                              ? null
-                              : const Icon(Icons.open_in_new, size: 18),
-                          onTap:
-                              source['documentId'] == null &&
-                                  source['messageId'] == null
-                              ? null
-                              : () => openSource(context, source),
-                        ),
-                    ],
-                  ),
-                ),
-            ],
+                ],
+              ),
+            ),
           );
         },
       ),
     ),
   );
+
+  /// A tapped dot's sheet: what it is, what it links to and where it came from.
+  Future<void> _openNode(BuildContext context, IntakeMap map, String id) {
+    final node = intakeNode(map, id);
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheet) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.5,
+        minChildSize: 0.3,
+        maxChildSize: 0.95,
+        builder: (sheet, scroll) => ListView(
+          key: const Key('intake-map-sheet'),
+          controller: scroll,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          children: [
+            Text(node.label, style: Theme.of(sheet).textTheme.titleMedium),
+            const SizedBox(height: 2),
+            Text(
+              _kind(sheet, node.kind),
+              style: Theme.of(sheet).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            ..._details(sheet, map, id),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// A node's links, each with the node at its other end and what joins them, then its sources,
+  /// each opening with [openSource].
+  List<Widget> _details(BuildContext context, IntakeMap map, String id) => [
+    for (final edge in map.edges.where((e) => e['from'] == id || e['to'] == id))
+      ListTile(
+        leading: Icon(
+          edge['from'] == id ? Icons.arrow_forward : Icons.arrow_back,
+        ),
+        title: Text(
+          (map.nodes[edge['from'] == id
+                      ? edge['to']
+                      : edge['from']]?['label'] ??
+                  '')
+              as String,
+        ),
+        subtitle: Text(_kind(context, edge['label'] as String)),
+      ),
+    for (final source in map.sources.where((s) => s['nodeId'] == id))
+      ListTile(
+        leading: Icon(
+          source['documentId'] == null
+              ? Icons.chat_bubble_outline
+              : Icons.description_outlined,
+        ),
+        title: Text(
+          [
+            if (source['documentId'] == null)
+              t(context, 'Original message', '원래 메시지', 'Orihinal na mensahe')
+            else
+              conversation?.documents[source['documentId']]?.name ??
+                  source['name'] ??
+                  map.nodes[source['documentId']]?['label'] ??
+                  t(context, 'Source file', '원본 파일', 'Pinagmulang file'),
+            if (source['page'] != null)
+              label(context, 'p. ${source['page']}', '${source['page']}쪽'),
+          ].join(' · '),
+        ),
+        subtitle: source['quote'] == null
+            ? null
+            : SelectableText(source['quote'] as String),
+        trailing: source['documentId'] == null && source['messageId'] == null
+            ? null
+            : const Icon(Icons.open_in_new, size: 18),
+        onTap: source['documentId'] == null && source['messageId'] == null
+            ? null
+            : () => openSource(context, source),
+      ),
+  ];
 
   String _kind(BuildContext context, String value) {
     final words = value.replaceAll('_', ' ').toLowerCase();

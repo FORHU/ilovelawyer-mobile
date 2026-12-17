@@ -1,89 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:go_router/go_router.dart';
 import 'package:ilovelawyer_mobile/core/network/api_client.dart';
-import 'package:ilovelawyer_mobile/design_system/theme.dart';
-import 'package:ilovelawyer_mobile/features/documents/documents_repository.dart';
 import 'package:ilovelawyer_mobile/features/graph/case_graph_page.dart';
-import 'package:ilovelawyer_mobile/features/graph/force_layout.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_canvas.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_repository.dart';
 
 import 'graph_fixtures.dart';
-
-/// A made-up case on a fake API: its graph and its documents, which a test can change.
-class FakeCase {
-  Object graph = graphJson(
-    [
-      node('d1', 'Tenancy agreement.pdf'),
-      node(
-        'd2',
-        'Deposit receipt.jpg',
-        entities: [entity('p1', 'Maria Santos')],
-      ),
-    ],
-    edges: [edge('l1', 'd1', 'd2')],
-  );
-  List<Json> documents = [doc('d1', 'READY'), doc('d2', 'READY')];
-  int graphCalls = 0;
-
-  static Json doc(String id, String status) => {
-    'id': id,
-    'name': '$id.pdf',
-    'status': status,
-    'uploadedAt': '2026-12-01T09:00:00.000Z',
-  };
-
-  Future<dynamic> request(String method, String path, {Object? body}) async {
-    if (path == '/client/cases/c1/documents/graph') {
-      graphCalls++;
-      final g = graph;
-      if (g is Exception) throw g;
-      return g;
-    }
-    if (path == '/client/cases/c1') return {'documents': documents};
-    if (path == '/client/cases/c1/documents/folders') {
-      return {'folders': <String>[]};
-    }
-    throw StateError('Unexpected $method $path');
-  }
-}
-
-Widget app(FakeCase fake, {GraphAvailability? availability}) {
-  final router = GoRouter(
-    initialLocation: '/cases/c1/graph',
-    routes: [
-      GoRoute(path: '/', builder: (_, _) => const Text('Home')),
-      GoRoute(
-        path: '/cases/:id/graph',
-        builder: (_, s) => CaseGraphPage(
-          caseId: s.pathParameters['id']!,
-          graphs: GraphRepository(fake.request),
-          documents: DocumentsRepository(
-            request: fake.request,
-            apiOrigin: Uri.parse('https://api.example.test'),
-            clientWebOrigin: () => Uri.parse('https://client.example.test'),
-          ),
-          tenant: 'UK',
-          availability: availability,
-          layout: (input) async => runLayout(input),
-          clock: () => DateTime.utc(2026, 12, 1, 9, 5),
-        ),
-      ),
-    ],
-  );
-  return MaterialApp.router(
-    theme: ThemeData(extensions: const [Brand.light]),
-    routerConfig: router,
-  );
-}
-
-/// Lets the loads, the layout and the first fit run; the orb's pulse never settles.
-Future<void> settle(WidgetTester tester) async {
-  for (var i = 0; i < 6; i++) {
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-}
+import 'graph_page_fixtures.dart';
 
 void main() {
   testWidgets('opens on the orb, then shows the graph and its count', (
