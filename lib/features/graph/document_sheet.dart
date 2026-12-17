@@ -48,6 +48,7 @@ Future<void> showDocumentSheet(
   required ValueChanged<String> onShowLocal,
   VoidCallback? onHidden,
   bool? filipino,
+  ValueChanged<String>? onAsk,
 }) {
   // The sheet is a new route, so it carries the page's language down itself.
   final speaksFilipino = filipino ?? GraphLanguage.filipinoOf(context);
@@ -80,6 +81,12 @@ Future<void> showDocumentSheet(
             onShowLocal(id);
           },
           onHidden: onHidden,
+          onAsk: onAsk == null
+              ? null
+              : (id) {
+                  Navigator.pop(sheet);
+                  onAsk(id);
+                },
         ),
       ),
     ),
@@ -98,6 +105,7 @@ class DocumentSheet extends StatefulWidget {
     required this.onShowLocal,
     this.scroll,
     this.onHidden,
+    this.onAsk,
   });
   final DocumentGraph graph;
   final String documentId, caseId;
@@ -106,6 +114,9 @@ class DocumentSheet extends StatefulWidget {
   final Future<void> Function(String documentId, String name) openOriginal;
   final ValueChanged<String> onSelect, onShowLocal;
   final VoidCallback? onHidden;
+
+  /// Puts the document in the chat box, for a question about it; no button when null.
+  final ValueChanged<String>? onAsk;
 
   @override
   State<DocumentSheet> createState() => _DocumentSheetState();
@@ -282,6 +293,26 @@ class _DocumentSheetState extends State<DocumentSheet> {
             ),
           ],
         ),
+        if (widget.onAsk case final ask?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const Key('graph-ask-about'),
+                onPressed: () => ask(node.key),
+                icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                label: Text(
+                  words(
+                    context,
+                    'Ask about this',
+                    '이 항목에 대해 묻기',
+                    'Magtanong tungkol dito',
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (_openFailed)
           Padding(
             padding: const EdgeInsets.only(top: 8),
