@@ -423,29 +423,8 @@ void main() {
         'destination': 'existing',
         'caseId': 'case-2',
       });
-      await tap(t, find.byTooltip('Case map'));
-      await tap(t, find.text('List'));
-      await tap(t, find.text('Lease duration'));
-      expect(find.text('Involves'), findsOneWidget);
-      expect(find.text('Two years'), findsOneWidget);
-      expect(find.textContaining('p. 2'), findsOneWidget);
-      await tap(t, find.text('Original message'));
-      expect(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('Only the filed portion.'),
-        ),
-        findsOneWidget,
-      );
-      await tap(t, find.text('Close'));
-      await tap(t, find.textContaining('p. 2'));
-      expect(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('Two years'),
-        ),
-        findsOneWidget,
-      );
+      // The graph button opens the case's Graph screen, the one graph screen now.
+      expect(find.byTooltip('Graph'), findsOneWidget);
     },
   );
 }

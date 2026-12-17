@@ -12,7 +12,6 @@ import '../landing/intake_draft.dart';
 import 'case_pages.dart';
 import 'case_repository.dart';
 import 'client_shell.dart';
-import 'conversation_map.dart';
 import 'conversation_repository.dart';
 import 'voice_intake.dart';
 
@@ -688,20 +687,10 @@ class _ConversationPageState extends State<ConversationPage>
         actions: [
           if (state?.caseId case final caseId?)
             IconButton(
-              tooltip: t('Case map', '사건 관계도', 'Mapa ng kaso'),
+              tooltip: t('Graph', '관계도', 'Graph'),
               icon: const Icon(Icons.account_tree_outlined),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => ConversationMapPage(
-                    repo: widget.repo,
-                    documents: widget.documents,
-                    caseId: caseId,
-                    conversation: state,
-                    filipino: language == 'tl',
-                  ),
-                ),
-              ),
+              onPressed: () =>
+                  context.push('/cases/${Uri.encodeComponent(caseId)}/graph'),
             ),
           if (state != null)
             IconButton(

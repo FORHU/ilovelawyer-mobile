@@ -459,6 +459,10 @@ void main() {
       );
       await page(tester, 'UK', graphTabs: tabs);
       expect(find.text('Graph'), findsOneWidget);
+      // With the tab showing, the case menu doesn't offer the graph a second time.
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('case-menu-graph')), findsNothing);
     });
 
     testWidgets('hides the Graph tab when the graph is switched off', (
@@ -475,6 +479,10 @@ void main() {
       );
       await page(tester, 'UK', graphTabs: tabs);
       expect(find.text('Graph'), findsNothing);
+      // The case menu then offers the graph, which draws the case map's own items.
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('case-menu-graph')), findsOneWidget);
     });
   });
 }
