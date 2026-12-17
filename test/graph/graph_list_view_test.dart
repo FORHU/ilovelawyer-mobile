@@ -105,6 +105,39 @@ void main() {
     expect(find.byType(GraphCanvas), findsOneWidget);
   });
 
+  test('orders the list by newest, oldest, links or name', () {
+    final graph = graphOf([
+      node('a', 'b lease', uploadedAt: '2026-12-03T09:00:00.000Z', degree: 1),
+      node('b', 'C receipt', uploadedAt: '2026-12-01T09:00:00.000Z', degree: 5),
+      node('c', 'A note', uploadedAt: '2026-12-02T09:00:00.000Z', degree: 3),
+      node('d', 'Hearing date', uploadedAt: '', degree: 0),
+    ]);
+    List<String> ids(ListOrder order) =>
+        listSections(graph, null, order).single.ids;
+    expect(ids(ListOrder.newest), ['a', 'c', 'b', 'd']);
+    expect(ids(ListOrder.oldest), ['b', 'c', 'a', 'd']);
+    expect(ids(ListOrder.links), ['b', 'c', 'a', 'd']);
+    expect(ids(ListOrder.name), ['c', 'a', 'b', 'd']);
+  });
+
+  testWidgets('the Order menu reorders the list', (tester) async {
+    await tester.pumpWidget(app(listCase(), groupMode: GroupMode.all));
+    await settle(tester);
+    await tester.tap(find.text('List'));
+    await tester.pumpAndSettle();
+    expect(find.text('Order: Most important'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('graph-list-order')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('graph-list-order-name')));
+    await tester.pumpAndSettle();
+    expect(find.text('Order: A to Z'), findsOneWidget);
+    expect(rowNames(tester), [
+      'Deposit receipt.jpg',
+      'Tenancy agreement.pdf',
+      'Witness note.pdf',
+    ]);
+  });
+
   testWidgets('search narrows the list', (tester) async {
     await tester.pumpWidget(app(listCase()));
     await settle(tester);

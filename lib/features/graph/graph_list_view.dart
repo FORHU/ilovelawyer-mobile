@@ -19,19 +19,42 @@ class ListSection {
   final List<String> ids;
 }
 
-/// The documents most important first (highest page rank, then by name), in one section, or in
-/// each of [groups] when grouped; a group left with no document is dropped.
+/// How the list orders its rows inside each section.
+enum ListOrder { important, newest, oldest, links, name }
+
+/// The documents in [order] (most important first by default: highest page rank, then by name),
+/// in one section, or in each of [groups] when grouped; a group left with no document is dropped.
+/// Newest and oldest go by the day a file was added; an item with no such day goes last.
 List<ListSection> listSections(
   DocumentGraph graph, [
   List<ListSection>? groups,
+  ListOrder order = ListOrder.important,
 ]) {
   final nodes = {for (final n in graph.nodes) n.key: n};
+  int byName(GraphNode x, GraphNode y) =>
+      x.name.toLowerCase().compareTo(y.name.toLowerCase());
+  int byAdded(GraphNode x, GraphNode y, {required bool newest}) {
+    if (x.uploadedAt.isEmpty || y.uploadedAt.isEmpty) {
+      return (x.uploadedAt.isEmpty ? 1 : 0) - (y.uploadedAt.isEmpty ? 1 : 0);
+    }
+    final added = x.uploadedAt.compareTo(y.uploadedAt);
+    return newest ? -added : added;
+  }
+
+  int compare(GraphNode x, GraphNode y) => switch (order) {
+    ListOrder.important => y.pageRank.compareTo(x.pageRank),
+    ListOrder.newest => byAdded(x, y, newest: true),
+    ListOrder.oldest => byAdded(x, y, newest: false),
+    ListOrder.links => y.degree.compareTo(x.degree),
+    ListOrder.name => 0,
+  };
+
   List<String> ranked(Iterable<String> ids) {
     final list = ids.where(nodes.containsKey).toList();
     list.sort((a, b) {
       final x = nodes[a]!, y = nodes[b]!;
-      final byRank = y.pageRank.compareTo(x.pageRank);
-      return byRank != 0 ? byRank : x.name.compareTo(y.name);
+      final first = compare(x, y);
+      return first != 0 ? first : byName(x, y);
     });
     return list;
   }
@@ -57,8 +80,14 @@ class GraphListView extends StatelessWidget {
     this.only,
     this.note,
     this.onHidden,
+    this.order = ListOrder.important,
+    this.onOrder,
   });
   final String caseId;
+
+  /// How the rows are ordered; with [onOrder], a menu above the list changes it.
+  final ListOrder order;
+  final ValueChanged<ListOrder>? onOrder;
   final DocumentGraph graph;
   final GraphRepository graphs;
   final List<ListSection>? groups;
@@ -75,7 +104,7 @@ class GraphListView extends StatelessWidget {
   Widget build(BuildContext context) {
     final b = Brand.of(context);
     final sections = [
-      for (final s in listSections(graph, groups))
+      for (final s in listSections(graph, groups, order))
         if (only == null ? s.ids : s.ids.where(only!.contains).toList()
             case final ids when ids.isNotEmpty)
           ListSection(s.key, s.label, ids),
@@ -85,6 +114,11 @@ class GraphListView extends StatelessWidget {
       key: const Key('graph-list'),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
+        if (onOrder != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: _OrderMenu(order: order, onOrder: onOrder!),
+          ),
         if (sections.isEmpty)
           Text(
             words(
@@ -135,6 +169,65 @@ class GraphListView extends StatelessWidget {
             ),
         ],
       ],
+    );
+  }
+}
+
+String listOrderLabel(BuildContext context, ListOrder order) => switch (order) {
+  ListOrder.important => words(
+    context,
+    'Most important',
+    '중요한 순',
+    'Pinakamahalaga',
+  ),
+  ListOrder.newest => words(context, 'Newest', '최신순', 'Pinakabago'),
+  ListOrder.oldest => words(context, 'Oldest', '오래된 순', 'Pinakaluma'),
+  ListOrder.links => words(
+    context,
+    'Most links',
+    '연결 많은 순',
+    'Pinakamaraming link',
+  ),
+  ListOrder.name => words(context, 'A to Z', '이름순', 'A hanggang Z'),
+};
+
+/// "Order: …", a menu of the list's orders.
+class _OrderMenu extends StatelessWidget {
+  const _OrderMenu({required this.order, required this.onOrder});
+  final ListOrder order;
+  final ValueChanged<ListOrder> onOrder;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return PopupMenuButton<ListOrder>(
+      key: const Key('graph-list-order'),
+      initialValue: order,
+      onSelected: onOrder,
+      tooltip: words(context, 'Order', '정렬', 'Ayos'),
+      itemBuilder: (context) => [
+        for (final o in ListOrder.values)
+          PopupMenuItem(
+            key: Key('graph-list-order-${o.name}'),
+            value: o,
+            child: Text(listOrderLabel(context, o)),
+          ),
+      ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.sort, size: 18, color: b.muted),
+            const SizedBox(width: 6),
+            Text(
+              '${words(context, 'Order', '정렬', 'Ayos')}: ${listOrderLabel(context, order)}',
+              style: TextStyle(fontSize: 13, color: b.text),
+            ),
+            Icon(Icons.arrow_drop_down, color: b.muted),
+          ],
+        ),
+      ),
     );
   }
 }
