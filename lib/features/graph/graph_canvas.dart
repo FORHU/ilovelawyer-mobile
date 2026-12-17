@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../design_system/theme.dart';
+import 'case_map.dart';
+import 'graph_legend.dart';
 import 'graph_palette.dart';
 import 'graph_view.dart';
 
@@ -96,6 +98,9 @@ class GraphViewport extends ChangeNotifier {
   Offset _offset = Offset.zero;
   bool _fitted = false;
 
+  /// The canvas's size when it was last drawn.
+  Size room = Size.zero;
+
   double get scale => _scale;
   Offset get offset => _offset;
 
@@ -135,6 +140,17 @@ class GraphViewport extends ChangeNotifier {
     final at = toGraph(focal);
     _scale = next;
     _offset = focal - at * _scale;
+    notifyListeners();
+  }
+
+  /// Moves the graph point [at] to the middle of the canvas, zooming in to at least [zoom].
+  void centerOn(Offset at, {double zoom = 1}) {
+    if (room.isEmpty) return;
+    _scale = math.max(
+      _scale,
+      (_fitScale * zoom).clamp(_fitScale * minZoom, _fitScale * maxZoom),
+    );
+    _offset = Offset(room.width / 2, room.height / 2) - at * _scale;
     notifyListeners();
   }
 
@@ -184,6 +200,8 @@ class GraphCanvas extends StatefulWidget {
     this.look = const GraphLook(),
     this.colors,
     this.linkLabels,
+    this.statusOf,
+    this.dimmed,
     this.onTapDot,
     this.semanticLabel,
   });
@@ -216,8 +234,16 @@ class GraphCanvas extends StatefulWidget {
   /// Each link's words by its key (for example "mentions"), shown on the picked dot's links.
   final Map<String, String>? linkLabels;
 
+  /// Each dot's case map status by its key (need, new, seen, missing or none), when the map is
+  /// drawn: the dot takes the status's colour, need wears a ring and missing a dashed outline.
+  final Map<String, String>? statusOf;
+
+  /// Dots the map's filters leave out: they fade.
+  final Set<String>? dimmed;
+
   /// A tap on a dot gives its key; a tap on empty canvas gives null.
   final ValueChanged<String?>? onTapDot;
+
   final String? semanticLabel;
 
   @override
@@ -231,6 +257,7 @@ class _GraphCanvasState extends State<GraphCanvas> {
 
   void _fitIfNeeded(Size size) {
     _size = size;
+    widget.viewport.room = size;
     if (widget.viewport.fitted || widget.positions.isEmpty) return;
     final bounds = widget.frame ?? graphBounds(widget.positions, widget.groups);
     // After this frame: fitting notifies listeners, which must not happen during layout.
@@ -300,6 +327,8 @@ class _GraphCanvasState extends State<GraphCanvas> {
                     look: widget.look,
                     colors: widget.colors,
                     linkLabels: widget.linkLabels,
+                    statusOf: widget.statusOf,
+                    dimmed: widget.dimmed,
                     brand: brand,
                     textDirection: Directionality.of(context),
                   ),
@@ -325,6 +354,8 @@ class GraphPainter extends CustomPainter {
     required this.look,
     this.colors,
     this.linkLabels,
+    this.statusOf,
+    this.dimmed,
     required this.brand,
     required this.textDirection,
   }) : super(repaint: viewport);
@@ -339,6 +370,8 @@ class GraphPainter extends CustomPainter {
   final GraphLook look;
   final Map<String, Color>? colors;
   final Map<String, String>? linkLabels;
+  final Map<String, String>? statusOf;
+  final Set<String>? dimmed;
   final Brand brand;
   final TextDirection textDirection;
 
@@ -357,7 +390,10 @@ class GraphPainter extends CustomPainter {
 
   Color _dotColor(CanvasNode node) {
     if (node.kind == CanvasNodeKind.entity) return brand.muted;
-    return colors?[node.key] ?? groupColor(node.group) ?? brand.muted;
+    final group = colors?[node.key] ?? groupColor(node.group) ?? brand.muted;
+    final marks = statusOf;
+    if (marks == null) return group;
+    return statusColor(marks[node.key], brand.text, group, brand.faint);
   }
 
   @override
@@ -376,9 +412,12 @@ class GraphPainter extends CustomPainter {
     for (final edge in graph.edges) {
       final a = screen[edge.source], b = screen[edge.target];
       if (a == null || b == null) continue;
+      final out = dimmed;
       final on =
-          lit == null ||
-          (lit.contains(edge.source) && lit.contains(edge.target));
+          (lit == null ||
+              (lit.contains(edge.source) && lit.contains(edge.target))) &&
+          (out == null ||
+              !out.contains(edge.source) && !out.contains(edge.target));
       final picked =
           selected != null &&
           (edge.source == selected || edge.target == selected);
@@ -426,12 +465,38 @@ class GraphPainter extends CustomPainter {
           at.dy > size.height + r) {
         continue;
       }
-      final on = lit == null || lit.contains(node.key);
-      dot.color = _dotColor(node).withValues(alpha: on ? 1 : 0.18);
+      final on =
+          (lit == null || lit.contains(node.key)) &&
+          !(dimmed?.contains(node.key) ?? false);
+      final alpha = on ? 1.0 : 0.18;
+      final status = statusOf?[node.key];
+      dot.color = _dotColor(node).withValues(alpha: alpha);
       if (node.kind == CanvasNodeKind.entity) {
         canvas.drawRect(Rect.fromCircle(center: at, radius: r * 0.8), dot);
+      } else if (status == 'missing') {
+        // Suggested and still missing: an outline, not a dot.
+        drawDashedCircle(canvas, at, r, brand.muted.withValues(alpha: alpha));
       } else {
         canvas.drawCircle(at, r, dot);
+      }
+      if (status == 'need') {
+        canvas.drawCircle(
+          at,
+          r + 4,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = needColor.withValues(alpha: 0.6 * alpha),
+        );
+      } else if (status == 'new') {
+        canvas.drawCircle(
+          at,
+          r + 3,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1
+            ..color = brand.text.withValues(alpha: 0.25 * alpha),
+        );
       }
       if (node.key == selected) {
         canvas.drawCircle(
@@ -536,5 +601,7 @@ class GraphPainter extends CustomPainter {
       old.look != look ||
       old.colors != colors ||
       old.linkLabels != linkLabels ||
+      old.statusOf != statusOf ||
+      old.dimmed != dimmed ||
       old.brand != brand;
 }

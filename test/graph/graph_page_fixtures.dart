@@ -34,6 +34,9 @@ class FakeCase {
   /// Each document's local graph, by depth.
   Map<String, Object> local = {};
 
+  /// The case map as GET .../map answers it; none (the route fails) by default.
+  Object? map;
+
   /// Every call, as "METHOD path".
   final calls = <String>[];
   final bodies = <String, Object?>{};
@@ -70,6 +73,13 @@ class FakeCase {
       if (g is Exception) throw g;
       return g;
     }
+    if (path.startsWith('/client/cases/c1/map')) {
+      if (method == 'POST') return {'previousVisitAt': null};
+      final m = map;
+      if (m == null) throw StateError('No case map');
+      if (m is Exception) throw m;
+      return m;
+    }
     if (path == '/client/cases/c1') return {'documents': documents};
     if (path == '/client/cases/c1/documents/folders') {
       return {'folders': <String>[]};
@@ -87,6 +97,8 @@ Widget app(
   Locale? locale,
   GraphPrefs? prefs,
   GroupMode groupMode = defaultGroupMode,
+  String? name,
+  DateTime Function()? clock,
 }) {
   final graphPrefs =
       prefs ?? (GraphPrefs(stored: false)..groupMode = groupMode);
@@ -107,7 +119,9 @@ Widget app(
           tenant: 'UK',
           availability: availability,
           layout: layout ?? (input) async => runLayout(input),
-          clock: () => DateTime.utc(2026, 12, 1, 9, 5),
+          clock: clock ?? () => DateTime.utc(2026, 12, 1, 9, 5),
+          timeZone: () => 'UTC',
+          loadName: name == null ? null : () async => name,
           openOriginal: openOriginal,
           filipino: filipino,
           prefs: graphPrefs,

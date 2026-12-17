@@ -9,12 +9,16 @@ import '../../design_system/theme.dart';
 import '../documents/add_proof_sheet.dart';
 import '../documents/documents_repository.dart';
 import '../documents/original_preview.dart';
+import 'briefing_player.dart';
+import 'case_map.dart';
+import 'case_map_repository.dart';
 import 'document_graph.dart';
 import 'graph_labels.dart';
 import 'document_sheet.dart';
 import 'force_layout.dart';
 import 'graph_canvas.dart';
 import 'graph_groups.dart';
+import 'graph_legend.dart';
 import 'graph_palette.dart';
 import 'graph_list_view.dart';
 import 'graph_progress.dart';
@@ -22,6 +26,9 @@ import 'graph_repository.dart';
 import 'graph_settings.dart';
 import 'graph_toolbar.dart';
 import 'graph_view.dart';
+import 'greeting_header.dart';
+import 'map_filters.dart';
+import 'map_item_sheet.dart';
 
 // The case's Graph tab, as the web client's app/(app)/cases/[id] Graph tab (case-graph.tsx and
 // graph-status.tsx): an opening "Reading your case" orb, then the graph, or the empty, building or
@@ -77,6 +84,10 @@ class CaseGraphPage extends StatefulWidget {
     this.openOriginal,
     this.filipino = false,
     this.prefs,
+    this.maps,
+    this.timeZone = deviceTimeZone,
+    this.loadName,
+    this.onConfirmDate,
   });
   final String caseId;
   final GraphRepository graphs;
@@ -90,6 +101,18 @@ class CaseGraphPage extends StatefulWidget {
 
   /// The grouping, look and forces; the phone's own ([graphPrefs]) when null.
   final GraphPrefs? prefs;
+
+  /// The case map's routes; on the graph's own requests when null.
+  final CaseMapRepository? maps;
+
+  /// The phone's time zone for the case map (an IANA name, or null for UTC).
+  final String? Function() timeZone;
+
+  /// The signed-in client's name, for the greeting; none when null or when it fails.
+  final Future<String?> Function()? loadName;
+
+  /// Goes to where the client checks their dates, from a date's Confirm the date.
+  final VoidCallback? onConfirmDate;
 
   /// The time now, for the progress; the device's clock when null.
   final DateTime Function()? clock;
@@ -144,16 +167,54 @@ class CaseGraphPageState extends State<CaseGraphPage> {
 
   GraphPrefs get _prefs => widget.prefs ?? graphPrefs;
 
-  /// The chosen grouping; status and source need the case map, which this screen doesn't draw yet.
+  /// The case map, merged into the graph: missing items and dates as dots of their own, and each
+  /// item's status. Null until it loads, and when it fails (the graph then shows as before).
+  CaseMap? _map;
+  bool _mapAsked = false;
+
+  /// The case's documents as the map was last read with: when they change, the map is read again.
+  String? _mapSignature;
+  Set<String>? _onCase;
+
+  /// The API's graph with the map's items on it.
+  DocumentGraph? _merged;
+
+  /// Keys marked new on this visit: they stay new until the screen is left.
+  final _sticky = <String>{};
+  bool _visitMarked = false;
+  MapFilters _mapFilters = const MapFilters();
+  String? _name;
+  Timer? _minute;
+  late final BriefingPlayer _briefing = BriefingPlayer(
+    isOnMap: (key) => _canvas?.nodes.any((n) => n.key == key) ?? false,
+    onShow: _showStep,
+    onEnd: _endBriefing,
+  );
+
+  CaseMapRepository get _maps =>
+      widget.maps ?? CaseMapRepository(widget.graphs.request);
+
+  DateTime get _now => widget.clock?.call() ?? DateTime.now();
+
+  /// The chosen grouping; status and source need the case map, so without it (or on a local graph)
+  /// the documents group by date.
   GroupMode get _mode {
     final mode = _prefs.groupMode;
-    return mapGroupModes.contains(mode) ? GroupMode.date : mode;
+    final hasMap = _map != null && _localCenter == null;
+    return !hasMap && mapGroupModes.contains(mode) ? GroupMode.date : mode;
+  }
+
+  /// The map's marks with this visit's new items kept new; null without the map or on a local graph.
+  MapMarks? get _marks {
+    final merged = _merged;
+    if (_map == null || merged == null || _localCenter != null) return null;
+    return keepFresh(_sticky, mapMarks(merged));
   }
 
   GraphSettings? _layoutSettings;
 
   /// The graph on screen: the local one around a document, or the whole case's.
-  DocumentGraph? get _shown => _localCenter != null ? _localGraph : _graph;
+  DocumentGraph? get _shown => _localCenter != null ? _localGraph : _merged;
 
   /// Whether the page is waiting to ask for the graph again; for tests.
   @visibleForTesting
@@ -166,6 +227,25 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     _filters.addListener(_onFilters);
     unawaited(_prefs.restore());
     unawaited(_load());
+    unawaited(_loadName());
+    _briefing.addListener(_onBriefing);
+    // The greeting and the briefing's days move on past midnight.
+    _minute = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted && _map != null) setState(() {});
+    });
+  }
+
+  Future<void> _loadName() async {
+    final load = widget.loadName;
+    if (load == null) return;
+    try {
+      final name = await load();
+      if (mounted) setState(() => _name = name);
+    } catch (_) {}
+  }
+
+  void _onBriefing() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -173,6 +253,10 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     _prefs.removeListener(_onPrefs);
     _filters.dispose();
     _poll?.cancel();
+    _minute?.cancel();
+    _briefing
+      ..removeListener(_onBriefing)
+      ..dispose();
     _viewport.dispose();
     _search.dispose();
     super.dispose();
@@ -191,6 +275,10 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     DocumentGraph? graph;
     var failure = _Failure.none;
     List<ProgressDocument>? documents;
+    Set<String>? onCase;
+    CaseMap? map = _map;
+    final firstMap = !_mapAsked;
+    _mapAsked = true;
     await Future.wait([
       widget.graphs.caseGraph(widget.caseId).then((g) => graph = g).catchError((
         Object e,
@@ -204,16 +292,33 @@ class CaseGraphPageState extends State<CaseGraphPage> {
       }),
       widget.documents
           .load(widget.caseId)
-          .then(
-            (library) => documents = [
+          .then((library) {
+            onCase = {for (final f in library.files) f.id};
+            return documents = [
               for (final f in library.files)
                 ProgressDocument(f.status, f.added),
-            ],
-          )
+            ];
+          })
           .catchError((Object _) => <ProgressDocument>[]),
+      if (firstMap) _readMap().then((m) => map = m),
     ]);
+    // An upload or a removal since the map was read: read it again.
+    final signature = onCase == null ? null : documentsSignature(onCase!);
+    if (firstMap) {
+      _mapSignature = signature;
+    } else if (signature != null && signature != _mapSignature) {
+      _mapSignature = signature;
+      map = await _readMap() ?? map;
+    }
     _loading = false;
     if (!mounted) return;
+    // A graph that fails still leaves the map's own items and links to draw.
+    if (map != null &&
+        failure != _Failure.none &&
+        failure != _Failure.disabled) {
+      failure = _Failure.none;
+      graph = null;
+    }
     if (failure == _Failure.disabled) {
       widget.availability?.remember(widget.caseId, false);
     } else if (failure == _Failure.none) {
@@ -224,9 +329,17 @@ class CaseGraphPageState extends State<CaseGraphPage> {
       _failure = failure;
       if (failure == _Failure.none) _graph = graph;
       if (documents != null) _documents = documents!;
+      if (onCase != null) _onCase = onCase;
+      _map = failure == _Failure.disabled ? null : map;
+      _merged = _map == null
+          ? _graph
+          : withMapItems(_graph, _map!, onCase: _onCase);
+      _sticky.addAll(_marks?.fresh ?? const {});
     });
     if (failure == _Failure.none) {
+      _markVisit();
       await _layOut();
+      _briefing.recheck();
       if (mounted && _progress.building) {
         _poll = Timer(graphProgressPoll, _load);
       }
@@ -252,6 +365,62 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   }
 
   void _onFilters() => unawaited(_layOut());
+
+  Future<CaseMap?> _readMap() async {
+    try {
+      return await _maps.caseMap(widget.caseId, timeZone: widget.timeZone());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Stores the visit once, when the map first draws; this visit's new items stay new until the
+  /// screen is left.
+  void _markVisit() {
+    if (_visitMarked || _map == null) return;
+    _visitMarked = true;
+    unawaited(_maps.markVisit(widget.caseId).catchError((Object _) => null));
+  }
+
+  /// The map's items drawn on the canvas just now.
+  List<CaseMapItem> get _itemsOnCanvas {
+    final map = _map, canvas = _canvas;
+    if (map == null || canvas == null || _localCenter != null) return const [];
+    final keys = {for (final n in canvas.nodes) n.key};
+    return [
+      for (final item in map.items)
+        if (keys.contains(nodeKeyOf(item))) item,
+    ];
+  }
+
+  List<BriefingStep> _briefingSteps(Map<String, String>? statusOf) =>
+      buildBriefing(_itemsOnCanvas, _now, statusOf: statusOf);
+
+  void _playBriefing() {
+    _briefing.autoAdvance =
+        !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+    _briefing.play(_briefingSteps(_marks?.statusOf));
+  }
+
+  /// A step picks its item without opening its sheet, and moves the map to it.
+  void _showStep(String key) {
+    if (!mounted) return;
+    setState(() => _selected = key);
+    final at = _drawnPositions?[key];
+    if (at != null) _viewport.centerOn(at, zoom: 1.5);
+  }
+
+  /// Ending it lets go of the last step's item.
+  void _endBriefing() {
+    if (mounted) setState(() => _selected = null);
+  }
+
+  /// Where each dot was last drawn, in graph units.
+  Map<String, Offset>? _drawnPositions;
+
+  void _setMapFilters(MapFilters filters) {
+    setState(() => _mapFilters = filters);
+  }
 
   /// Lays the graph out again only when its dots, links, grouping or forces have changed since the
   /// last time. Grouped, the documents sit in a circle per group, in rows; under Connections they
@@ -518,6 +687,20 @@ class CaseGraphPageState extends State<CaseGraphPage> {
     if (key == null || graph == null || !graph.nodes.any((n) => n.key == key)) {
       return;
     }
+    _briefing.pause();
+    final item = _map?.items.where((i) => nodeKeyOf(i) == key).firstOrNull;
+    if (item != null && !item.isDocument && _localCenter == null) {
+      unawaited(
+        showMapItemSheet(
+          context,
+          item: item,
+          now: _now,
+          onUpload: _addProof,
+          onConfirmDate: widget.onConfirmDate,
+        ),
+      );
+      return;
+    }
     _openSheet(graph, key);
   }
 
@@ -612,7 +795,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   }
 
   Widget _body(BuildContext context) {
-    final graph = _graph;
+    final graph = _merged;
     final progress = _progress;
     if (!_loaded ||
         (graph != null &&
@@ -666,7 +849,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
       case _Failure.none:
         break;
     }
-    if (progress.stage == GraphStage.empty) {
+    if (progress.stage == GraphStage.empty && (graph?.nodes.isEmpty ?? true)) {
       return _Message(
         title: words(
           context,
@@ -694,6 +877,11 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         canvas.nodes.isNotEmpty;
     final hasDocuments = shown != null && shown.nodes.isNotEmpty;
     final asList = hasDocuments && (_asList || _layoutFailed);
+    final marks = _marks;
+    final map = _map;
+    final dimmed = marks == null || map == null
+        ? null
+        : applyMapFilters(map.items, _mapFilters, _now);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -763,14 +951,24 @@ class CaseGraphPageState extends State<CaseGraphPage> {
             ),
           ),
           if (!asList)
-            Padding(
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(8, 0, 16, 0),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: GroupByButton(
-                  mode: _mode,
-                  onChanged: (mode) => _prefs.groupMode = mode,
-                ),
+              child: Row(
+                children: [
+                  GroupByButton(
+                    mode: _mode,
+                    withMap: _map != null && _localCenter == null,
+                    onChanged: (mode) => _prefs.groupMode = mode,
+                  ),
+                  if (marks != null) ...[
+                    const SizedBox(width: 4),
+                    MapFilterToggles(
+                      filters: _mapFilters,
+                      onChanged: _setMapFilters,
+                    ),
+                  ],
+                ],
               ),
             ),
           Expanded(
@@ -797,34 +995,48 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                         ),
                     onHidden: _refresh,
                   )
-                : groups != null
-                ? LayoutBuilder(
-                    builder: (context, room) {
-                      final arranged = _arrange(context, room.biggest);
-                      return GraphCanvas(
-                        graph: canvas!,
-                        positions: arranged.positions,
-                        viewport: _viewport,
-                        selected: _selected,
-                        matches: _matches,
-                        onTapDot: _tapDot,
-                        groups: arranged.labels,
-                        pitch: arranged.pitch,
-                        frame: arranged.frame,
-                        look: _prefs.settings.look,
-                        semanticLabel: graphCanvasLabel(context, shown),
-                      );
-                    },
-                  )
-                : GraphCanvas(
-                    graph: canvas!,
-                    positions: positions!,
-                    viewport: _viewport,
-                    selected: _selected,
-                    matches: _matches,
-                    onTapDot: _tapDot,
-                    look: _prefs.settings.look,
-                    semanticLabel: graphCanvasLabel(context, shown),
+                : _onMap(
+                    context,
+                    marks,
+                    groups != null
+                        ? LayoutBuilder(
+                            builder: (context, room) {
+                              final arranged = _arrange(context, room.biggest);
+                              _drawnPositions = arranged.positions;
+                              return GraphCanvas(
+                                graph: canvas!,
+                                positions: arranged.positions,
+                                viewport: _viewport,
+                                selected: _selected,
+                                matches: _matches,
+                                onTapDot: _tapDot,
+                                groups: arranged.labels,
+                                pitch: arranged.pitch,
+                                frame: arranged.frame,
+                                look: _prefs.settings.look,
+                                statusOf: marks?.statusOf,
+                                dimmed: dimmed,
+                                semanticLabel: graphCanvasLabel(context, shown),
+                              );
+                            },
+                          )
+                        : Builder(
+                            builder: (context) {
+                              _drawnPositions = positions;
+                              return GraphCanvas(
+                                graph: canvas!,
+                                positions: positions!,
+                                viewport: _viewport,
+                                selected: _selected,
+                                matches: _matches,
+                                onTapDot: _tapDot,
+                                look: _prefs.settings.look,
+                                statusOf: marks?.statusOf,
+                                dimmed: dimmed,
+                                semanticLabel: graphCanvasLabel(context, shown),
+                              );
+                            },
+                          ),
                   ),
           ),
         ] else if (!progress.building)
@@ -847,6 +1059,64 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         else
           const Spacer(),
       ],
+    );
+  }
+
+  /// The canvas with the case map's greeting, legend and briefing laid over it. A phone folds the
+  /// greeting to a pill at the bottom; a wide screen shows it whole at the top.
+  Widget _onMap(BuildContext context, MapMarks? marks, Widget canvas) {
+    final map = _map;
+    if (marks == null || map == null) return canvas;
+    final now = _now;
+    final steps = _briefingSteps(marks.statusOf);
+    final needsYou = needsYouCount(map.items, now, statusOf: marks.statusOf);
+    final playing = _briefing.playing;
+    return LayoutBuilder(
+      builder: (context, room) {
+        final wide = room.maxWidth >= 720;
+        final greeting = GreetingHeader(
+          name: _name,
+          now: now,
+          needsYou: needsYou,
+          canPlay: steps.isNotEmpty,
+          onPlay: _playBriefing,
+          folded: !wide,
+        );
+        return Stack(
+          children: [
+            Positioned.fill(child: canvas),
+            if (wide && !playing)
+              PositionedDirectional(top: 12, start: 12, child: greeting),
+            PositionedDirectional(
+              start: 12,
+              end: 12,
+              bottom: 12,
+              child: playing
+                  ? BriefingBar(player: _briefing)
+                  : wide
+                  ? Align(
+                      alignment: AlignmentDirectional.bottomEnd,
+                      child: GraphLegend(
+                        statuses: {...marks.statusOf.values},
+                        onMap: true,
+                        folded: false,
+                      ),
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Flexible(child: greeting),
+                        const Spacer(),
+                        GraphLegend(
+                          statuses: {...marks.statusOf.values},
+                          onMap: true,
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        );
+      },
     );
   }
 
