@@ -183,6 +183,7 @@ class GraphCanvas extends StatefulWidget {
     this.matches,
     this.look = const GraphLook(),
     this.colors,
+    this.linkLabels,
     this.onTapDot,
     this.semanticLabel,
   });
@@ -211,6 +212,9 @@ class GraphCanvas extends StatefulWidget {
 
   /// Each dot's colour by its group, when grouped; otherwise by its topic.
   final Map<String, Color>? colors;
+
+  /// Each link's words by its key (for example "mentions"), shown on the picked dot's links.
+  final Map<String, String>? linkLabels;
 
   /// A tap on a dot gives its key; a tap on empty canvas gives null.
   final ValueChanged<String?>? onTapDot;
@@ -295,6 +299,7 @@ class _GraphCanvasState extends State<GraphCanvas> {
                     matches: widget.matches,
                     look: widget.look,
                     colors: widget.colors,
+                    linkLabels: widget.linkLabels,
                     brand: brand,
                     textDirection: Directionality.of(context),
                   ),
@@ -319,6 +324,7 @@ class GraphPainter extends CustomPainter {
     required this.matches,
     required this.look,
     this.colors,
+    this.linkLabels,
     required this.brand,
     required this.textDirection,
   }) : super(repaint: viewport);
@@ -332,6 +338,7 @@ class GraphPainter extends CustomPainter {
   final Set<String>? matches;
   final GraphLook look;
   final Map<String, Color>? colors;
+  final Map<String, String>? linkLabels;
   final Brand brand;
   final TextDirection textDirection;
 
@@ -381,6 +388,18 @@ class GraphPainter extends CustomPainter {
           alpha: on ? (picked ? 0.9 : 0.6) : 0.12,
         );
       canvas.drawLine(a, b, line);
+    }
+
+    // The picked dot's links say what they are, half way along.
+    final words = linkLabels;
+    if (words != null && selected != null) {
+      for (final edge in graph.edges) {
+        if (edge.source != selected && edge.target != selected) continue;
+        final a = screen[edge.source], b = screen[edge.target];
+        final text = words[edge.key];
+        if (a == null || b == null || text == null || text.isEmpty) continue;
+        _linkLabel(canvas, text, (a + b) / 2);
+      }
     }
 
     // Group names over their circles.
@@ -437,6 +456,20 @@ class GraphPainter extends CustomPainter {
         140,
       );
     }
+  }
+
+  void _linkLabel(Canvas canvas, String text, Offset centre) {
+    final painter = _layout(text, brand.muted, 10, 120, FontWeight.w500);
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: centre,
+        width: painter.width + 8,
+        height: painter.height + 4,
+      ),
+      const Radius.circular(4),
+    );
+    canvas.drawRRect(rect, Paint()..color = brand.canvas);
+    painter.paint(canvas, Offset(rect.left + 4, rect.top + 2));
   }
 
   void _pill(Canvas canvas, String label, Color color, Offset bottomCentre) {
@@ -502,5 +535,6 @@ class GraphPainter extends CustomPainter {
       old.matches != matches ||
       old.look != look ||
       old.colors != colors ||
+      old.linkLabels != linkLabels ||
       old.brand != brand;
 }

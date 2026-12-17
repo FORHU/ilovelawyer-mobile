@@ -424,6 +424,7 @@ void main() {
         'caseId': 'case-2',
       });
       await tap(t, find.byTooltip('Case map'));
+      await tap(t, find.text('List'));
       await tap(t, find.text('Lease duration'));
       expect(find.text('Involves'), findsOneWidget);
       expect(find.text('Two years'), findsOneWidget);
