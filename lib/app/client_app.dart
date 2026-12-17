@@ -688,6 +688,9 @@ class _ClientAppState extends State<ClientApp> {
                     onConfirmDate: () => router.go(
                       '/cases/${Uri.encodeComponent(s.pathParameters['id']!)}?tab=overview',
                     ),
+                    conversations: conversations,
+                    confirmConsent: (ctx) =>
+                        ensureConversationConsent(ctx, session),
                   ),
                 ),
                 GoRoute(

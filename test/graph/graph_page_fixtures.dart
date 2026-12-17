@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:ilovelawyer_mobile/design_system/theme.dart';
+import 'package:ilovelawyer_mobile/features/cases/conversation_repository.dart';
 import 'package:ilovelawyer_mobile/features/documents/documents_repository.dart';
 import 'package:ilovelawyer_mobile/features/graph/case_graph_page.dart';
 import 'package:ilovelawyer_mobile/features/graph/force_layout.dart';
@@ -44,6 +45,18 @@ class FakeCase {
 
   /// The case map as GET .../map answers it; none (the route fails) by default.
   Object? map;
+
+  /// The case's chat, as its messages; and whether the next question fails.
+  final chat = <Json>[];
+  bool chatFails = false;
+  int consentAsked = 0;
+
+  Json conversation() => {
+    'id': 't1',
+    'caseId': 'c1',
+    'messages': chat,
+    'documents': <Json>[],
+  };
 
   /// Every call, as "METHOD path".
   final calls = <String>[];
@@ -92,6 +105,27 @@ class FakeCase {
       if (m is Exception) throw m;
       return m;
     }
+    if (method == 'POST' && path == '/client/conversations') {
+      return conversation();
+    }
+    if (method == 'POST' &&
+        path == '/client/conversations/t1/turns?viewCaseId=c1') {
+      if (chatFails) throw StateError('Chat is down');
+      final sent = body as Map;
+      chat
+        ..add({
+          'id': sent['id'],
+          'role': 'user',
+          'text': sent['text'] ?? '',
+          'documentIds': sent['documentIds'] ?? <String>[],
+        })
+        ..add({
+          'id': 'reply-${chat.length}',
+          'role': 'assistant',
+          'text': 'The receipt shows the deposit was paid.',
+        });
+      return conversation();
+    }
     if (path == '/client/cases/c1') return {'documents': documents};
     if (path == '/client/cases/c1/documents/folders') {
       return {'folders': <String>[]};
@@ -129,6 +163,7 @@ Widget app(
   GroupMode groupMode = defaultGroupMode,
   String? name,
   DateTime Function()? clock,
+  bool chat = false,
 }) {
   final graphPrefs =
       prefs ?? (GraphPrefs(stored: false)..groupMode = groupMode);
@@ -157,6 +192,13 @@ Widget app(
           openOriginal: openOriginal,
           filipino: filipino,
           prefs: graphPrefs,
+          conversations: chat ? ConversationRepository(fake.request) : null,
+          confirmConsent: chat
+              ? (_) async {
+                  fake.consentAsked++;
+                  return true;
+                }
+              : null,
         ),
       ),
     ],
