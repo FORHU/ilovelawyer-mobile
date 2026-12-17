@@ -1,0 +1,503 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+
+import '../../design_system/theme.dart';
+import 'graph_palette.dart';
+import 'graph_view.dart';
+
+// The case graph, drawn on one canvas: every document (and name dot) as a dot, links as lines and,
+// when grouped, each group's name over its circle. Dots and words keep their size on screen while
+// the graph zooms, as the web's sigma map does, and names fade in as the graph is zoomed in.
+
+/// Neighbouring dots in a group keep at least this many logical pixels between them.
+const dotGap = 6.0;
+
+/// The smallest a dot is drawn, in logical pixels, however far the graph is zoomed out.
+const minDotRadius = 2.0;
+
+/// A tap picks the nearest dot within this many logical pixels.
+const tapReach = 24.0;
+
+/// How far the graph zooms in and out, against the scale that fits it on the screen.
+const minZoom = 0.2, maxZoom = 6.0;
+
+/// The settings that change how the graph is drawn, 0 to 1 except [nodeSize] and [linkThickness]
+/// (the web's graph settings).
+class GraphLook {
+  const GraphLook({
+    this.nodeSize = 1,
+    this.linkThickness = 1,
+    this.textFade = 0.5,
+  });
+  final double nodeSize, linkThickness, textFade;
+}
+
+/// A name drawn over a group's circle; its centre and size in graph units, y down.
+class GraphGroupLabel {
+  const GraphGroupLabel({
+    required this.key,
+    required this.label,
+    required this.color,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+  });
+  final String key, label;
+  final Color color;
+  final double x, y, width, height;
+}
+
+/// The dot size, past which a document's name starts to show (sigma's label threshold).
+double labelThreshold(double textFade) => 1 + (1 - textFade) * 6;
+
+/// How strongly a name shows, 0 to 1, for a dot drawn [radius] pixels across.
+double labelOpacity(double radius, double textFade) =>
+    ((radius - labelThreshold(textFade)) / 4 + 0.25).clamp(0.0, 1.0);
+
+/// How big a dot is drawn at [zoom] (against the fitted scale): it grows with the square root of
+/// the zoom, as sigma's dots do, and never so big that neighbours in a group touch.
+double dotRadius(
+  double size,
+  double zoom, {
+  double nodeScale = 1,
+  double? pitchPixels,
+}) {
+  var r = size * nodeScale * 0.5 * math.sqrt(zoom);
+  if (pitchPixels != null) r = math.min(r, (pitchPixels - dotGap) / 2);
+  return math.max(r, minDotRadius);
+}
+
+/// The key of the dot nearest [point] within [reach], or null.
+String? nearestDot(
+  Map<String, Offset> screen,
+  Offset point, {
+  double reach = tapReach,
+}) {
+  String? best;
+  var bestDistance = reach;
+  screen.forEach((key, at) {
+    final d = (at - point).distance;
+    if (d <= bestDistance) {
+      bestDistance = d;
+      best = key;
+    }
+  });
+  return best;
+}
+
+/// The scale and shift from graph units to screen pixels: screen = graph * scale + offset. It
+/// stays put while the screen around it changes (a sheet opening, the phone turning), and only
+/// [fit] moves it back to show the whole graph.
+class GraphViewport extends ChangeNotifier {
+  double _scale = 1, _fitScale = 1;
+  Offset _offset = Offset.zero;
+  bool _fitted = false;
+
+  double get scale => _scale;
+  Offset get offset => _offset;
+
+  /// The scale against the one that fits the whole graph; 1 right after [fit].
+  double get zoom => _scale / _fitScale;
+  bool get fitted => _fitted;
+
+  Offset toScreen(double x, double y) =>
+      Offset(x * _scale + _offset.dx, y * _scale + _offset.dy);
+  Offset toGraph(Offset screen) => (screen - _offset) / _scale;
+
+  /// Shows all of [bounds] (graph units) inside [size], with [margin] pixels round it.
+  void fit(Rect bounds, Size size, {double margin = 24}) {
+    if (size.isEmpty) return;
+    final w = math.max(bounds.width, 1e-6), h = math.max(bounds.height, 1e-6);
+    final s = math.min(
+      (size.width - margin * 2).clamp(1.0, double.infinity) / w,
+      (size.height - margin * 2).clamp(1.0, double.infinity) / h,
+    );
+    _fitScale = s;
+    _scale = s;
+    _offset = Offset(size.width / 2, size.height / 2) - bounds.center * s;
+    _fitted = true;
+    notifyListeners();
+  }
+
+  /// Zooms by [factor] about the screen point [focal], within [minZoom] to [maxZoom].
+  void zoomBy(double factor, Offset focal) {
+    final next = (_scale * factor).clamp(
+      _fitScale * minZoom,
+      _fitScale * maxZoom,
+    );
+    if (next == _scale) return;
+    final at = toGraph(focal);
+    _scale = next;
+    _offset = focal - at * _scale;
+    notifyListeners();
+  }
+
+  void panBy(Offset delta) {
+    if (delta == Offset.zero) return;
+    _offset += delta;
+    notifyListeners();
+  }
+}
+
+/// The bounds of every dot (and group box) in graph units.
+Rect graphBounds(
+  Map<String, Offset> positions, [
+  List<GraphGroupLabel> groups = const [],
+]) {
+  var minX = double.infinity, minY = double.infinity;
+  var maxX = double.negativeInfinity, maxY = double.negativeInfinity;
+  void take(double x, double y) {
+    minX = math.min(minX, x);
+    minY = math.min(minY, y);
+    maxX = math.max(maxX, x);
+    maxY = math.max(maxY, y);
+  }
+
+  for (final p in positions.values) {
+    take(p.dx, p.dy);
+  }
+  for (final g in groups) {
+    take(g.x - g.width / 2, g.y - g.height / 2);
+    take(g.x + g.width / 2, g.y + g.height / 2);
+  }
+  if (minX.isInfinite) return Rect.zero;
+  return Rect.fromLTRB(minX, minY, maxX, maxY);
+}
+
+class GraphCanvas extends StatefulWidget {
+  const GraphCanvas({
+    super.key,
+    required this.graph,
+    required this.positions,
+    required this.viewport,
+    this.groups = const [],
+    this.pitch,
+    this.frame,
+    this.selected,
+    this.matches,
+    this.look = const GraphLook(),
+    this.colors,
+    this.onTapDot,
+    this.semanticLabel,
+  });
+
+  final CanvasGraph graph;
+
+  /// Each dot's place in graph units.
+  final Map<String, Offset> positions;
+  final GraphViewport viewport;
+
+  /// The group names to draw over their circles, when grouped.
+  final List<GraphGroupLabel> groups;
+
+  /// How far apart neighbouring dots in a group are, in graph units, when grouped.
+  final double? pitch;
+
+  /// What a fit should show, in graph units; the dots' own bounds when null.
+  final Rect? frame;
+
+  /// The picked dot: it and its neighbours stay bright, the rest fade.
+  final String? selected;
+
+  /// Dots that match a search; when set, the rest fade.
+  final Set<String>? matches;
+  final GraphLook look;
+
+  /// Each dot's colour by its group, when grouped; otherwise by its topic.
+  final Map<String, Color>? colors;
+
+  /// A tap on a dot gives its key; a tap on empty canvas gives null.
+  final ValueChanged<String?>? onTapDot;
+  final String? semanticLabel;
+
+  @override
+  State<GraphCanvas> createState() => _GraphCanvasState();
+}
+
+class _GraphCanvasState extends State<GraphCanvas> {
+  double _startScale = 1;
+  Offset _lastFocal = Offset.zero;
+  Size _size = Size.zero;
+
+  void _fitIfNeeded(Size size) {
+    _size = size;
+    if (widget.viewport.fitted || widget.positions.isEmpty) return;
+    final bounds = widget.frame ?? graphBounds(widget.positions, widget.groups);
+    // After this frame: fitting notifies listeners, which must not happen during layout.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.viewport.fitted) return;
+      widget.viewport.fit(bounds, _size);
+    });
+  }
+
+  void _tap(Offset local) {
+    final screen = <String, Offset>{
+      for (final e in widget.positions.entries)
+        e.key: widget.viewport.toScreen(e.value.dx, e.value.dy),
+    };
+    widget.onTapDot?.call(nearestDot(screen, local));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final brand = Brand.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = constraints.biggest;
+        _fitIfNeeded(size);
+        return Semantics(
+          label: widget.semanticLabel,
+          container: true,
+          child: Listener(
+            onPointerSignal: (event) {
+              if (event is PointerScrollEvent) {
+                widget.viewport.zoomBy(
+                  event.scrollDelta.dy > 0 ? 0.9 : 1 / 0.9,
+                  event.localPosition,
+                );
+              }
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (d) => _tap(d.localPosition),
+              onDoubleTapDown: (d) => _lastFocal = d.localPosition,
+              onDoubleTap: () => widget.viewport.zoomBy(2, _lastFocal),
+              onScaleStart: (d) {
+                _startScale = widget.viewport.scale;
+                _lastFocal = d.localFocalPoint;
+              },
+              onScaleUpdate: (d) {
+                widget.viewport.panBy(d.localFocalPoint - _lastFocal);
+                _lastFocal = d.localFocalPoint;
+                if (d.pointerCount > 1) {
+                  widget.viewport.zoomBy(
+                    _startScale * d.scale / widget.viewport.scale,
+                    d.localFocalPoint,
+                  );
+                }
+              },
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  size: size,
+                  painter: GraphPainter(
+                    graph: widget.graph,
+                    positions: widget.positions,
+                    viewport: widget.viewport,
+                    groups: widget.groups,
+                    pitch: widget.pitch,
+                    selected: widget.selected,
+                    matches: widget.matches,
+                    look: widget.look,
+                    colors: widget.colors,
+                    brand: brand,
+                    textDirection: Directionality.of(context),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class GraphPainter extends CustomPainter {
+  GraphPainter({
+    required this.graph,
+    required this.positions,
+    required this.viewport,
+    required this.groups,
+    required this.pitch,
+    required this.selected,
+    required this.matches,
+    required this.look,
+    this.colors,
+    required this.brand,
+    required this.textDirection,
+  }) : super(repaint: viewport);
+
+  final CanvasGraph graph;
+  final Map<String, Offset> positions;
+  final GraphViewport viewport;
+  final List<GraphGroupLabel> groups;
+  final double? pitch;
+  final String? selected;
+  final Set<String>? matches;
+  final GraphLook look;
+  final Map<String, Color>? colors;
+  final Brand brand;
+  final TextDirection textDirection;
+
+  /// The dots that stay bright: the picked one and its neighbours, or the search matches.
+  Set<String>? _lit() {
+    final pick = selected;
+    if (pick != null) {
+      return {
+        pick,
+        for (final e in graph.edges)
+          if (e.source == pick) e.target else if (e.target == pick) e.source,
+      };
+    }
+    return matches;
+  }
+
+  Color _dotColor(CanvasNode node) {
+    if (node.kind == CanvasNodeKind.entity) return brand.muted;
+    return colors?[node.key] ?? groupColor(node.group) ?? brand.muted;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    final lit = _lit();
+    final zoom = viewport.zoom;
+    final pitchPixels = pitch == null ? null : pitch! * viewport.scale;
+    final screen = <String, Offset>{
+      for (final e in positions.entries)
+        e.key: viewport.toScreen(e.value.dx, e.value.dy),
+    };
+
+    // Links first, under the dots.
+    final line = Paint()..style = PaintingStyle.stroke;
+    for (final edge in graph.edges) {
+      final a = screen[edge.source], b = screen[edge.target];
+      if (a == null || b == null) continue;
+      final on =
+          lit == null ||
+          (lit.contains(edge.source) && lit.contains(edge.target));
+      final picked =
+          selected != null &&
+          (edge.source == selected || edge.target == selected);
+      line
+        ..strokeWidth = look.linkThickness * (0.6 + edge.weight.clamp(0.0, 1.0))
+        ..color = (picked ? brand.accent : brand.line).withValues(
+          alpha: on ? (picked ? 0.9 : 0.6) : 0.12,
+        );
+      canvas.drawLine(a, b, line);
+    }
+
+    // Group names over their circles.
+    for (final g in groups) {
+      final top = viewport.toScreen(g.x, g.y - g.height / 2);
+      _pill(canvas, g.label, g.color, Offset(top.dx, top.dy - 8));
+    }
+
+    // Dots, then the names of those big enough to read.
+    final dot = Paint();
+    final names = <(String, Offset, double, double)>[];
+    for (final node in graph.nodes) {
+      final at = screen[node.key];
+      if (at == null) continue;
+      final r = dotRadius(
+        node.size,
+        zoom,
+        nodeScale: look.nodeSize,
+        pitchPixels: pitchPixels,
+      );
+      if (at.dx < -r ||
+          at.dy < -r ||
+          at.dx > size.width + r ||
+          at.dy > size.height + r) {
+        continue;
+      }
+      final on = lit == null || lit.contains(node.key);
+      dot.color = _dotColor(node).withValues(alpha: on ? 1 : 0.18);
+      if (node.kind == CanvasNodeKind.entity) {
+        canvas.drawRect(Rect.fromCircle(center: at, radius: r * 0.8), dot);
+      } else {
+        canvas.drawCircle(at, r, dot);
+      }
+      if (node.key == selected) {
+        canvas.drawCircle(
+          at,
+          r + 3,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..color = brand.text,
+        );
+      }
+      final shown = node.key == selected ? 1.0 : labelOpacity(r, look.textFade);
+      if (shown > 0 && on) names.add((node.label, at, r, shown));
+    }
+    for (final (label, at, r, alpha) in names) {
+      _text(
+        canvas,
+        label,
+        at + Offset(0, r + 2),
+        brand.text.withValues(alpha: alpha),
+        11,
+        140,
+      );
+    }
+  }
+
+  void _pill(Canvas canvas, String label, Color color, Offset bottomCentre) {
+    final painter = _layout(label, brand.text, 12, 180, FontWeight.w600);
+    final w = painter.width + 20, h = painter.height + 8;
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(bottomCentre.dx - w / 2, bottomCentre.dy - h, w, h),
+      Radius.circular(h / 2),
+    );
+    canvas.drawRRect(rect, Paint()..color = brand.panel);
+    canvas.drawRRect(
+      rect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = brand.line,
+    );
+    canvas.drawCircle(
+      Offset(rect.left + 9, rect.center.dy),
+      3.5,
+      Paint()..color = color,
+    );
+    painter.paint(canvas, Offset(rect.left + 15, rect.top + 4));
+  }
+
+  void _text(
+    Canvas canvas,
+    String text,
+    Offset topCentre,
+    Color color,
+    double fontSize,
+    double maxWidth,
+  ) {
+    final painter = _layout(text, color, fontSize, maxWidth, FontWeight.w400);
+    painter.paint(
+      canvas,
+      Offset(topCentre.dx - painter.width / 2, topCentre.dy),
+    );
+  }
+
+  TextPainter _layout(
+    String text,
+    Color color,
+    double fontSize,
+    double maxWidth,
+    FontWeight weight,
+  ) => TextPainter(
+    text: TextSpan(
+      text: text,
+      style: TextStyle(color: color, fontSize: fontSize, fontWeight: weight),
+    ),
+    textDirection: textDirection,
+    maxLines: 1,
+    ellipsis: '…',
+  )..layout(maxWidth: maxWidth);
+
+  @override
+  bool shouldRepaint(GraphPainter old) =>
+      old.graph != graph ||
+      old.positions != positions ||
+      old.groups != groups ||
+      old.pitch != pitch ||
+      old.selected != selected ||
+      old.matches != matches ||
+      old.look != look ||
+      old.colors != colors ||
+      old.brand != brand;
+}
