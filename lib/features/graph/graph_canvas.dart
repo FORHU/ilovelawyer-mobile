@@ -4,10 +4,13 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../design_system/theme.dart';
+import 'card_cluster.dart';
 import 'case_map.dart';
+import 'document_card.dart';
 import 'graph_legend.dart';
 import 'graph_palette.dart';
 import 'graph_view.dart';
+import 'thumb_cache.dart';
 
 // The case graph, drawn on one canvas: every document (and name dot) as a dot, links as lines and,
 // when grouped, each group's name over its circle. Dots and words keep their size on screen while
@@ -106,6 +109,9 @@ class GraphViewport extends ChangeNotifier {
 
   /// The scale against the one that fits the whole graph; 1 right after [fit].
   double get zoom => _scale / _fitScale;
+
+  /// The scale that fits the whole graph on the screen.
+  double get fitScale => _fitScale;
   bool get fitted => _fitted;
 
   /// Fit again on the next layout, as after the dots have moved.
@@ -186,6 +192,70 @@ Rect graphBounds(
   return Rect.fromLTRB(minX, minY, maxX, maxY);
 }
 
+/// Where every card goes while cards show, in graph units, and its size there: a card is
+/// [cardSize] on screen at [cardZoom] and grows as the graph zooms in.
+class CardLayout {
+  const CardLayout(this.at, this.boxes, this.card);
+  final Map<String, Offset> at;
+
+  /// Each group's cards framed as one box, for the group's name over them.
+  final Map<String, Rect> boxes;
+  final Size card;
+}
+
+/// Lays the cards out: grouped, each group as a cluster on its centre (the most important card in
+/// the middle); otherwise each card on its own dot. Either way, clusters that overlap are pushed
+/// apart.
+CardLayout layoutCards({
+  required Map<String, Offset> positions,
+  required Set<String> files,
+  required double fitScale,
+  List<CardGroup>? groups,
+  double Function(String id)? sizeOf,
+}) {
+  final unit = 1 / (fitScale * cardZoom);
+  final card = Size(cardSize.width * unit, cardSize.height * unit);
+  int bigFirst(String a, String b) =>
+      (sizeOf?.call(b) ?? 0).compareTo(sizeOf?.call(a) ?? 0);
+  final clusters =
+      groups
+          ?.map(
+            (g) => CardGroup(
+              g.key,
+              [
+                for (final id in g.ids)
+                  if (files.contains(id) && positions.containsKey(id)) id,
+              ]..sort(bigFirst),
+              g.centre,
+            ),
+          )
+          .toList() ??
+      [
+        for (final id in files.toList()..sort(bigFirst))
+          if (positions[id] != null) CardGroup(id, [id], positions[id]!),
+      ];
+  final at = clusterCards(
+    clusters,
+    card,
+    cardGap: cardGap * unit,
+    groupGap: (groups == null ? cardGap : cardGroupGap) * unit,
+  );
+  return CardLayout(
+    at,
+    groups == null ? const {} : clusterBoxes(clusters, at, card),
+    card,
+  );
+}
+
+/// The picked document's card when the others show as dots: [cardSize] on screen, just above its
+/// dot.
+Rect pickedCardRect(Offset dot, double radius) => Rect.fromLTWH(
+  dot.dx - cardSize.width / 2,
+  dot.dy - radius - 8 - cardSize.height,
+  cardSize.width,
+  cardSize.height,
+);
+
 class GraphCanvas extends StatefulWidget {
   const GraphCanvas({
     super.key,
@@ -202,6 +272,9 @@ class GraphCanvas extends StatefulWidget {
     this.linkLabels,
     this.statusOf,
     this.dimmed,
+    this.cards,
+    this.thumbs,
+    this.cardGroups,
     this.onTapDot,
     this.semanticLabel,
   });
@@ -241,6 +314,15 @@ class GraphCanvas extends StatefulWidget {
   /// Dots the map's filters leave out: they fade.
   final Set<String>? dimmed;
 
+  /// The documents that show as cards from [cardZoom], by key, with what their cards say.
+  final Map<String, CardInfo>? cards;
+
+  /// The cards' previews.
+  final ThumbCache? thumbs;
+
+  /// When grouped, each group's documents and centre (graph units): its cards cluster there.
+  final List<CardGroup>? cardGroups;
+
   /// A tap on a dot gives its key; a tap on empty canvas gives null.
   final ValueChanged<String?>? onTapDot;
 
@@ -267,10 +349,85 @@ class _GraphCanvasState extends State<GraphCanvas> {
     });
   }
 
+  ({
+    Object positions,
+    Object? cards,
+    Object? groups,
+    double fit,
+    CardLayout layout,
+  })?
+  _cardLayout;
+
+  /// The cards' places, worked out again only when the dots, the cards or the fit change.
+  CardLayout? _cards() {
+    final cards = widget.cards;
+    if (cards == null || cards.isEmpty) return null;
+    final fit = widget.viewport.fitScale;
+    final kept = _cardLayout;
+    if (kept != null &&
+        identical(kept.positions, widget.positions) &&
+        identical(kept.cards, cards) &&
+        identical(kept.groups, widget.cardGroups) &&
+        kept.fit == fit) {
+      return kept.layout;
+    }
+    final sizes = {for (final n in widget.graph.nodes) n.key: n.size};
+    final layout = layoutCards(
+      positions: widget.positions,
+      files: cards.keys.toSet(),
+      fitScale: fit,
+      groups: widget.cardGroups,
+      sizeOf: (id) => sizes[id] ?? 0,
+    );
+    _cardLayout = (
+      positions: widget.positions,
+      cards: cards,
+      groups: widget.cardGroups,
+      fit: fit,
+      layout: layout,
+    );
+    return layout;
+  }
+
   void _tap(Offset local) {
+    final viewport = widget.viewport;
+    final cards = widget.cards;
+    final showCards = cards != null && cardsShown(viewport.zoom);
+    final layout = showCards ? _cards() : null;
+    if (layout != null) {
+      // The top card wins: cards are drawn in order, so look from the last.
+      for (final e in layout.at.entries.toList().reversed) {
+        final rect = Rect.fromCenter(
+          center: viewport.toScreen(e.value.dx, e.value.dy),
+          width: layout.card.width * viewport.scale,
+          height: layout.card.height * viewport.scale,
+        );
+        if (rect.contains(local)) return widget.onTapDot?.call(e.key);
+      }
+    }
+    final picked = widget.selected;
+    final pickedAt = picked == null ? null : widget.positions[picked];
+    if (!showCards &&
+        cards != null &&
+        cards.containsKey(picked) &&
+        pickedAt != null) {
+      final node = widget.graph.nodes.where((n) => n.key == picked).firstOrNull;
+      final r = dotRadius(
+        node?.size ?? 1,
+        viewport.zoom,
+        nodeScale: widget.look.nodeSize,
+      );
+      if (pickedCardRect(
+        viewport.toScreen(pickedAt.dx, pickedAt.dy),
+        r,
+      ).contains(local)) {
+        return widget.onTapDot?.call(picked);
+      }
+    }
     final screen = <String, Offset>{
       for (final e in widget.positions.entries)
-        e.key: widget.viewport.toScreen(e.value.dx, e.value.dy),
+        if (layout == null || !layout.at.containsKey(e.key))
+          e.key: viewport.toScreen(e.value.dx, e.value.dy),
     };
     widget.onTapDot?.call(nearestDot(screen, local));
   }
@@ -329,6 +486,9 @@ class _GraphCanvasState extends State<GraphCanvas> {
                     linkLabels: widget.linkLabels,
                     statusOf: widget.statusOf,
                     dimmed: widget.dimmed,
+                    cards: widget.cards,
+                    thumbs: widget.thumbs,
+                    cardLayout: _cards,
                     brand: brand,
                     textDirection: Directionality.of(context),
                   ),
@@ -356,9 +516,12 @@ class GraphPainter extends CustomPainter {
     this.linkLabels,
     this.statusOf,
     this.dimmed,
+    this.cards,
+    this.thumbs,
+    this.cardLayout,
     required this.brand,
     required this.textDirection,
-  }) : super(repaint: viewport);
+  }) : super(repaint: Listenable.merge([viewport, ?thumbs]));
 
   final CanvasGraph graph;
   final Map<String, Offset> positions;
@@ -372,6 +535,9 @@ class GraphPainter extends CustomPainter {
   final Map<String, String>? linkLabels;
   final Map<String, String>? statusOf;
   final Set<String>? dimmed;
+  final Map<String, CardInfo>? cards;
+  final ThumbCache? thumbs;
+  final CardLayout? Function()? cardLayout;
   final Brand brand;
   final TextDirection textDirection;
 
@@ -402,9 +568,15 @@ class GraphPainter extends CustomPainter {
     final lit = _lit();
     final zoom = viewport.zoom;
     final pitchPixels = pitch == null ? null : pitch! * viewport.scale;
+    final layout = cards != null && cardsShown(zoom)
+        ? cardLayout?.call()
+        : null;
     final screen = <String, Offset>{
       for (final e in positions.entries)
         e.key: viewport.toScreen(e.value.dx, e.value.dy),
+      if (layout != null)
+        for (final e in layout.at.entries)
+          e.key: viewport.toScreen(e.value.dx, e.value.dy),
     };
 
     // Links first, under the dots.
@@ -443,16 +615,20 @@ class GraphPainter extends CustomPainter {
 
     // Group names over their circles.
     for (final g in groups) {
-      final top = viewport.toScreen(g.x, g.y - g.height / 2);
+      final box = layout?.boxes[g.key];
+      final top = box != null
+          ? viewport.toScreen(box.center.dx, box.top)
+          : viewport.toScreen(g.x, g.y - g.height / 2);
       _pill(canvas, g.label, g.color, Offset(top.dx, top.dy - 8));
     }
 
     // Dots, then the names of those big enough to read.
     final dot = Paint();
     final names = <(String, Offset, double, double)>[];
+    final pickedCard = <(CanvasNode, Offset, double)>[];
     for (final node in graph.nodes) {
       final at = screen[node.key];
-      if (at == null) continue;
+      if (at == null || (layout?.at.containsKey(node.key) ?? false)) continue;
       final r = dotRadius(
         node.size,
         zoom,
@@ -509,7 +685,26 @@ class GraphPainter extends CustomPainter {
         );
       }
       final shown = node.key == selected ? 1.0 : labelOpacity(r, look.textFade);
-      if (shown > 0 && on) names.add((node.label, at, r, shown));
+      if (node.key == selected && (cards?.containsKey(node.key) ?? false)) {
+        pickedCard.add((node, at, r));
+      } else if (shown > 0 && on) {
+        names.add((node.label, at, r, shown));
+      }
+    }
+
+    // Zoomed in, the documents as cards over the dots that are left.
+    if (layout != null) {
+      final w = layout.card.width * viewport.scale;
+      final h = layout.card.height * viewport.scale;
+      final room = Offset.zero & size;
+      final byKey = {for (final n in graph.nodes) n.key: n};
+      for (final id in layout.at.keys) {
+        final rect = Rect.fromCenter(center: screen[id]!, width: w, height: h);
+        if (!rect.overlaps(room)) continue;
+        final node = byKey[id];
+        if (node == null) continue;
+        _card(canvas, id, node, rect, lit);
+      }
     }
     for (final (label, at, r, alpha) in names) {
       _text(
@@ -521,6 +716,39 @@ class GraphPainter extends CustomPainter {
         140,
       );
     }
+
+    // The picked document shows its card at any zoom.
+    for (final (node, at, r) in pickedCard) {
+      _card(canvas, node.key, node, pickedCardRect(at, r), lit);
+    }
+  }
+
+  void _card(
+    Canvas canvas,
+    String id,
+    CanvasNode node,
+    Rect rect,
+    Set<String>? lit,
+  ) {
+    final info = cards![id]!;
+    thumbs?.want(id, info.mimeType, info.name);
+    final look = id == selected
+        ? CardLook.focused
+        : (dimmed?.contains(id) ?? false) || (lit != null && !lit.contains(id))
+        ? CardLook.dimmed
+        : selected != null
+        ? CardLook.linked
+        : CardLook.plain;
+    paintDocumentCard(
+      canvas,
+      rect,
+      info: info,
+      thumb: thumbs?.thumbOf(id),
+      color: _dotColor(node),
+      brand: brand,
+      textDirection: textDirection,
+      look: look,
+    );
   }
 
   void _linkLabel(Canvas canvas, String text, Offset centre) {
@@ -603,5 +831,7 @@ class GraphPainter extends CustomPainter {
       old.linkLabels != linkLabels ||
       old.statusOf != statusOf ||
       old.dimmed != dimmed ||
+      old.cards != cards ||
+      old.thumbs != thumbs ||
       old.brand != brand;
 }

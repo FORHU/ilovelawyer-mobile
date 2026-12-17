@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'dart:typed_data';
+
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:ilovelawyer_mobile/design_system/theme.dart';
 import 'package:ilovelawyer_mobile/features/documents/documents_repository.dart';
 import 'package:ilovelawyer_mobile/features/graph/case_graph_page.dart';
@@ -8,6 +12,7 @@ import 'package:ilovelawyer_mobile/features/graph/force_layout.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_groups.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_repository.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_settings.dart';
+import 'package:ilovelawyer_mobile/features/graph/thumb_cache.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 
 import 'graph_fixtures.dart';
@@ -34,6 +39,9 @@ class FakeCase {
   /// Each document's local graph, by depth.
   Map<String, Object> local = {};
 
+  /// Each file's bytes by document id, for the cards' previews; a file not here fails to load.
+  Map<String, Uint8List> files = {};
+
   /// The case map as GET .../map answers it; none (the route fails) by default.
   Object? map;
 
@@ -55,6 +63,10 @@ class FakeCase {
       r'^/client/cases/c1/documents/([^/]+)/connections$',
     ).firstMatch(path);
     if (linked != null) return {'connections': connections[linked[1]] ?? []};
+    final original = RegExp(
+      r'^/client/cases/c1/documents/([^/]+)/url$',
+    ).firstMatch(path);
+    if (original != null) return {'url': '/files/${original[1]}'};
     final near = RegExp(
       r'^/client/cases/c1/documents/([^/]+)/local-graph\?depth=(\d)$',
     ).firstMatch(path);
@@ -88,6 +100,24 @@ class FakeCase {
   }
 }
 
+/// The files' bytes, as storage would send them.
+http.Client storage(FakeCase fake) => MockClient((request) async {
+  final id = request.url.pathSegments.last;
+  final bytes = fake.files[id];
+  return bytes == null
+      ? http.Response('', 404)
+      : http.Response.bytes(bytes, 200);
+});
+
+/// Previews kept in memory, as the phone's cache folder would keep them.
+class MemoryThumbStore implements ThumbStore {
+  final kept = <String, Uint8List>{};
+  @override
+  Future<Uint8List?> read(String key) async => kept[key];
+  @override
+  Future<void> write(String key, Uint8List bytes) async => kept[key] = bytes;
+}
+
 Widget app(
   FakeCase fake, {
   GraphAvailability? availability,
@@ -115,6 +145,7 @@ Widget app(
             request: fake.request,
             apiOrigin: Uri.parse('https://api.example.test'),
             clientWebOrigin: () => Uri.parse('https://client.example.test'),
+            storageClient: () => storage(fake),
           ),
           tenant: 'UK',
           availability: availability,
@@ -122,6 +153,7 @@ Widget app(
           clock: clock ?? () => DateTime.utc(2026, 12, 1, 9, 5),
           timeZone: () => 'UTC',
           loadName: name == null ? null : () async => name,
+          thumbStore: MemoryThumbStore(),
           openOriginal: openOriginal,
           filipino: filipino,
           prefs: graphPrefs,

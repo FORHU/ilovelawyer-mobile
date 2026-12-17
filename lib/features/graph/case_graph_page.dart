@@ -9,9 +9,13 @@ import '../../design_system/theme.dart';
 import '../documents/add_proof_sheet.dart';
 import '../documents/documents_repository.dart';
 import '../documents/original_preview.dart';
+import 'package:intl/intl.dart';
+
 import 'briefing_player.dart';
+import 'card_cluster.dart';
 import 'case_map.dart';
 import 'case_map_repository.dart';
+import 'document_card.dart';
 import 'document_graph.dart';
 import 'graph_labels.dart';
 import 'document_sheet.dart';
@@ -29,6 +33,7 @@ import 'graph_view.dart';
 import 'greeting_header.dart';
 import 'map_filters.dart';
 import 'map_item_sheet.dart';
+import 'thumb_cache.dart';
 
 // The case's Graph tab, as the web client's app/(app)/cases/[id] Graph tab (case-graph.tsx and
 // graph-status.tsx): an opening "Reading your case" orb, then the graph, or the empty, building or
@@ -88,6 +93,7 @@ class CaseGraphPage extends StatefulWidget {
     this.timeZone = deviceTimeZone,
     this.loadName,
     this.onConfirmDate,
+    this.thumbStore,
   });
   final String caseId;
   final GraphRepository graphs;
@@ -113,6 +119,9 @@ class CaseGraphPage extends StatefulWidget {
 
   /// Goes to where the client checks their dates, from a date's Confirm the date.
   final VoidCallback? onConfirmDate;
+
+  /// Where the cards' previews are kept between visits; the phone's cache folder when null.
+  final ThumbStore? thumbStore;
 
   /// The time now, for the progress; the device's clock when null.
   final DateTime Function()? clock;
@@ -216,6 +225,67 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   /// The graph on screen: the local one around a document, or the whole case's.
   DocumentGraph? get _shown => _localCenter != null ? _localGraph : _merged;
 
+  /// The cards' previews, fetched from the documents' originals.
+  late final ThumbCache _thumbs = ThumbCache(
+    caseId: widget.caseId,
+    fetch: (id) => widget.documents.previewOriginal(widget.caseId, id),
+    store: widget.thumbStore,
+  );
+
+  ({DocumentGraph graph, String language, Map<String, CardInfo> cards})?
+  _cardsKept;
+
+  /// What each file's card says: its type, pages, upload day and links. Dates and missing items
+  /// from the case map have no file, so they stay dots.
+  Map<String, CardInfo> _cardsFor(BuildContext context, DocumentGraph graph) {
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final language = '$locale/${GraphLanguage.filipinoOf(context)}';
+    final kept = _cardsKept;
+    if (kept != null &&
+        identical(kept.graph, graph) &&
+        kept.language == language) {
+      return kept.cards;
+    }
+    final cards = <String, CardInfo>{
+      for (final node in graph.nodes)
+        if (node.item?.kind != 'missing' && node.item?.kind != 'date')
+          node.key: () {
+            final type = documentType(node.mimeType, node.name);
+            final pages = node.pageCount;
+            final uploaded = DateTime.tryParse(node.uploadedAt);
+            return CardInfo(
+              name: node.name,
+              mimeType: node.mimeType,
+              icon: documentIcon(type),
+              facts: [
+                documentTypeLabel(context, type),
+                if (pages != null)
+                  pages == 1
+                      ? words(context, '1 page', '1쪽', '1 pahina')
+                      : words(
+                          context,
+                          '$pages pages',
+                          '$pages쪽',
+                          '$pages pahina',
+                        ),
+                if (uploaded != null)
+                  DateFormat.yMMMd(locale).format(uploaded.toLocal()),
+              ].join(' · '),
+              links: node.degree == 1
+                  ? words(context, '1 link', '링크 1개', '1 link')
+                  : words(
+                      context,
+                      '${node.degree} links',
+                      '링크 ${node.degree}개',
+                      '${node.degree} link',
+                    ),
+            );
+          }(),
+    };
+    _cardsKept = (graph: graph, language: language, cards: cards);
+    return cards;
+  }
+
   /// Whether the page is waiting to ask for the graph again; for tests.
   @visibleForTesting
   bool get polling => _poll?.isActive ?? false;
@@ -259,6 +329,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
       ..dispose();
     _viewport.dispose();
     _search.dispose();
+    _thumbs.dispose();
     super.dispose();
   }
 
@@ -613,6 +684,15 @@ class CaseGraphPageState extends State<CaseGraphPage> {
             y: box.y,
             width: box.width,
             height: box.height,
+          ),
+      ],
+      cardGroups: [
+        for (final box in arrangement.boxes)
+          CardGroup(
+            box.key,
+            groups.where((g) => g.key == box.key).firstOrNull?.documentIds ??
+                const [],
+            Offset(box.x, box.y),
           ),
       ],
       pitch: arrangement.pitch,
@@ -1016,6 +1096,9 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                                 look: _prefs.settings.look,
                                 statusOf: marks?.statusOf,
                                 dimmed: dimmed,
+                                cards: _cardsFor(context, shown),
+                                thumbs: _thumbs,
+                                cardGroups: arranged.cardGroups,
                                 semanticLabel: graphCanvasLabel(context, shown),
                               );
                             },
@@ -1033,6 +1116,8 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                                 look: _prefs.settings.look,
                                 statusOf: marks?.statusOf,
                                 dimmed: dimmed,
+                                cards: _cardsFor(context, shown),
+                                thumbs: _thumbs,
                                 semanticLabel: graphCanvasLabel(context, shown),
                               );
                             },
@@ -1493,11 +1578,15 @@ class _Arranged {
   const _Arranged({
     required this.positions,
     required this.labels,
+    this.cardGroups = const [],
     this.pitch,
     this.frame,
   });
   final Map<String, Offset> positions;
   final List<GraphGroupLabel> labels;
+
+  /// Each group's documents and centre, for its cards' cluster.
+  final List<CardGroup> cardGroups;
   final double? pitch;
   final Rect? frame;
 }
