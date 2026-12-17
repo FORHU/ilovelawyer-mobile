@@ -5,7 +5,9 @@ import 'package:ilovelawyer_mobile/design_system/theme.dart';
 import 'package:ilovelawyer_mobile/features/documents/documents_repository.dart';
 import 'package:ilovelawyer_mobile/features/graph/case_graph_page.dart';
 import 'package:ilovelawyer_mobile/features/graph/force_layout.dart';
+import 'package:ilovelawyer_mobile/features/graph/graph_groups.dart';
 import 'package:ilovelawyer_mobile/features/graph/graph_repository.dart';
+import 'package:ilovelawyer_mobile/features/graph/graph_settings.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 
 import 'graph_fixtures.dart';
@@ -83,7 +85,11 @@ Widget app(
   GraphLayout? layout,
   bool filipino = false,
   Locale? locale,
+  GraphPrefs? prefs,
+  GroupMode groupMode = defaultGroupMode,
 }) {
+  final graphPrefs =
+      prefs ?? (GraphPrefs(stored: false)..groupMode = groupMode);
   final router = GoRouter(
     initialLocation: '/cases/c1/graph',
     routes: [
@@ -104,6 +110,7 @@ Widget app(
           clock: () => DateTime.utc(2026, 12, 1, 9, 5),
           openOriginal: openOriginal,
           filipino: filipino,
+          prefs: graphPrefs,
         ),
       ),
     ],
