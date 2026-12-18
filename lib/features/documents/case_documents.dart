@@ -412,6 +412,58 @@ class _LibraryState extends State<_LibraryScreen> {
     }
   }
 
+  /// Files over 100 MB can use a lot of mobile data, so they go up only after a yes. There's
+  /// no size limit; a no keeps the smaller files in the pick.
+  Future<List<XFile>> confirmLarge(List<XFile> files) async {
+    final sizes = await Future.wait(files.map((f) => f.length()));
+    var total = 0, count = 0;
+    for (final size in sizes) {
+      if (size > widget.repo.largeFiles) {
+        total += size;
+        count++;
+      }
+    }
+    if (count == 0 || !mounted) return files;
+    final size = formatBytes(total);
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('large-upload-prompt'),
+        title: Text(label(context, 'Large upload', '큰 파일 업로드')),
+        content: Text(
+          count == 1
+              ? label(
+                  context,
+                  'This file is $size. It can use a lot of mobile data, so Wi-Fi is best. Keep the app open until it finishes.',
+                  '이 파일은 $size입니다. 모바일 데이터를 많이 쓸 수 있으니 Wi-Fi를 권장합니다. 끝날 때까지 앱을 열어 두세요.',
+                )
+              : label(
+                  context,
+                  'These $count files come to $size. They can use a lot of mobile data, so Wi-Fi is best. Keep the app open until they finish.',
+                  '이 파일 $count개는 모두 $size입니다. 모바일 데이터를 많이 쓸 수 있으니 Wi-Fi를 권장합니다. 끝날 때까지 앱을 열어 두세요.',
+                ),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('large-upload-skip'),
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(label(context, 'Not now', '나중에')),
+          ),
+          FilledButton(
+            key: const Key('large-upload-go'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(label(context, 'Upload', '업로드')),
+          ),
+        ],
+      ),
+    );
+    if (go == true) return files;
+    return [
+      for (var i = 0; i < files.length; i++)
+        if (sizes[i] <= widget.repo.largeFiles) files[i],
+    ];
+  }
+
   Future<void> pick() async {
     if (picking) return;
     final destination = folderId;
@@ -422,7 +474,9 @@ class _LibraryState extends State<_LibraryScreen> {
     };
     setState(() => picking = true);
     try {
-      final files = await widget.pickFiles();
+      var files = await widget.pickFiles();
+      if (!mounted || files.isEmpty) return;
+      files = await confirmLarge(files);
       if (!mounted || files.isEmpty) return;
       setState(() => enqueue(files, destination, paths));
       unawaited(drain());
