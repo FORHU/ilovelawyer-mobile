@@ -204,6 +204,17 @@ class CaseRepository extends ChangeNotifier {
   );
   String _case(String id) => '/client/cases/${Uri.encodeComponent(id)}';
 
+  /// Stops the AI answer to [messageId] while it is being written; the API keeps what was
+  /// written so far. Returns `{messageId, replyStatus, assistantMessageId?}`: a replyStatus of DONE
+  /// or FAILED means the answer had already ended.
+  Future<Json> cancelMessage(String caseId, String messageId) async {
+    final res = await request(
+      'POST',
+      '${_case(caseId)}/messages/${Uri.encodeComponent(messageId)}/cancel',
+    );
+    return res is Map ? Json.from(res) : <String, dynamic>{};
+  }
+
   /// Changes some of the case's details (PATCH takes any of them). Refused with 409
   /// CASE_LOCKED_BY_REQUEST when a lawyer holds the request and the type of issue, the part of
   /// the UK or the people would change.

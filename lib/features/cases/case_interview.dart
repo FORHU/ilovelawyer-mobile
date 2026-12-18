@@ -75,6 +75,11 @@ class _CaseInterviewState extends State<CaseInterview>
   Timer? poll;
   StreamSubscription<LiveEvent>? liveEvents;
   AppSocket? liveSocket;
+
+  /// The Stop button's request is in flight; [stoppedId] is the message whose answer it stopped,
+  /// so the button stays away until that answer is no longer pending.
+  bool stopping = false;
+  String? stoppedId;
   ChatAttachments? attachments;
 
   /// The intake's questions still to cover (the Overview's "Still needed"), and whether they're
@@ -525,6 +530,54 @@ class _CaseInterviewState extends State<CaseInterview>
     await send(spoken);
   }
 
+  /// The client's last message whose answer is still being written (as on the web).
+  String? get pendingId {
+    for (final m in messages.reversed.whereType<Map>()) {
+      if (m['role'] == 'user' && m['replyStatus'] == 'PENDING') {
+        return m['id'] as String?;
+      }
+    }
+    return null;
+  }
+
+  bool get canStop =>
+      waiting && !stopping && pendingId != null && pendingId != stoppedId;
+
+  /// The Stop button: the API keeps what was written so far.
+  Future<void> stopAnswer() async {
+    final id = pendingId;
+    if (id == null || stopping) return;
+    setState(() => stopping = true);
+    try {
+      final res = await widget.repo.cancelMessage(widget.id, id);
+      if (!mounted) return;
+      setState(() => stoppedId = id);
+      final status = res['replyStatus'];
+      if (status == 'DONE') {
+        notice(
+          label(context, 'That answer had already finished.', '이미 끝난 답변입니다.'),
+        );
+      } else if (status == 'FAILED') {
+        notice(
+          label(context, 'That answer had already failed.', '이미 실패한 답변입니다.'),
+        );
+      }
+      await load();
+    } catch (_) {
+      if (mounted) {
+        notice(
+          label(
+            context,
+            'Couldn\'t stop it. Try again.',
+            '멈추지 못했습니다. 다시 시도하세요.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => stopping = false);
+    }
+  }
+
   /// A message whose answer never came: removes it and
   /// sends its words again. A voice message has no words to resend, so it is only removed.
   Future<void> retry(Map message) async {
@@ -899,20 +952,36 @@ class _CaseInterviewState extends State<CaseInterview>
                           icon: const Icon(Icons.mic_none, size: 19),
                         ),
                         const SizedBox(width: 6),
-                        IconButton.filled(
-                          key: const Key('chat-send'),
-                          onPressed:
-                              sending || waiting || (attachments?.busy ?? false)
-                              ? null
-                              : send,
-                          tooltip: label(context, 'Send', '전송'),
-                          style: IconButton.styleFrom(
-                            backgroundColor: b.accent,
-                            foregroundColor: b.onAccent,
-                            minimumSize: const Size(44, 44),
+                        if (waiting)
+                          IconButton.filled(
+                            key: const Key('chat-stop-answer'),
+                            onPressed: canStop ? stopAnswer : null,
+                            tooltip: label(
+                              context,
+                              'Stop the answer',
+                              '답변 멈추기',
+                            ),
+                            style: IconButton.styleFrom(
+                              backgroundColor: b.accent,
+                              foregroundColor: b.onAccent,
+                              minimumSize: const Size(44, 44),
+                            ),
+                            icon: const Icon(Icons.stop_rounded, size: 20),
+                          )
+                        else
+                          IconButton.filled(
+                            key: const Key('chat-send'),
+                            onPressed: sending || (attachments?.busy ?? false)
+                                ? null
+                                : send,
+                            tooltip: label(context, 'Send', '전송'),
+                            style: IconButton.styleFrom(
+                              backgroundColor: b.accent,
+                              foregroundColor: b.onAccent,
+                              minimumSize: const Size(44, 44),
+                            ),
+                            icon: const Icon(Icons.arrow_upward, size: 20),
                           ),
-                          icon: const Icon(Icons.arrow_upward, size: 20),
-                        ),
                       ],
                     ),
                   ),
