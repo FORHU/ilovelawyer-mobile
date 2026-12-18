@@ -95,10 +95,54 @@ class UploadControl {
   }
 }
 
+/// One open evidence gap on a case ("need the bank statement"), from GET
+/// /client/cases/:id/missing-evidence.
+class EvidenceGap {
+  const EvidenceGap({
+    required this.id,
+    required this.label,
+    this.detail,
+    this.filledByDocumentId,
+  });
+  factory EvidenceGap.fromJson(Map<String, dynamic> json) => EvidenceGap(
+    id: json['id'] as String,
+    label: json['label'] as String? ?? '',
+    detail: json['detail'] as String?,
+    filledByDocumentId: json['filledByDocumentId'] as String?,
+  );
+  final String id, label;
+  final String? detail;
+
+  /// The document the client added for it, if any.
+  final String? filledByDocumentId;
+}
+
+/// The case's open gaps, and the AI's pick of the one most worth adding next with its ask.
+class MissingEvidence {
+  const MissingEvidence(this.gaps, {this.nextId, this.message});
+  final List<EvidenceGap> gaps;
+  final String? nextId, message;
+
+  /// The suggested gap, if the AI picked one that's in the list.
+  EvidenceGap? get next => gaps.where((g) => g.id == nextId).firstOrNull;
+
+  /// The gap this document was added for, if any.
+  EvidenceGap? filledBy(String documentId) =>
+      gaps.where((g) => g.filledByDocumentId == documentId).firstOrNull;
+}
+
 class PendingEvidence {
-  PendingEvidence(this.file, this.folder, {this.folderId});
+  PendingEvidence(
+    this.file,
+    this.folder, {
+    this.folderId,
+    this.missingEvidenceId,
+  });
   final XFile file;
   final String? folder;
+
+  /// The evidence gap this file answers: the API links them when it's added to the case.
+  final String? missingEvidenceId;
 
   /// The nested folder it goes into once it's on the case (null = the top level).
   final String? folderId;
@@ -420,9 +464,31 @@ class DocumentsRepository {
         'contentType': item.contentType,
         'fileSize': size,
         if (item.folder != null) 'category': item.folder,
+        'missingEvidenceId': ?item.missingEvidenceId,
       },
     );
     return created is Map ? created.cast<String, dynamic>() : null;
+  }
+
+  /// The case's open evidence gaps. Null where the API won't say (the AI is off for this
+  /// site, or the client hasn't agreed to it): the screen then shows no suggestion.
+  Future<MissingEvidence?> missingEvidence(String caseId) async {
+    try {
+      final result = await request('GET', '${_case(caseId)}/missing-evidence');
+      if (result is! Map) return null;
+      final suggestion = result['suggestion'];
+      return MissingEvidence(
+        [
+          for (final g
+              in (result['gaps'] as List? ?? const []).whereType<Map>())
+            EvidenceGap.fromJson(g.cast<String, dynamic>()),
+        ],
+        nextId: suggestion is Map ? suggestion['gapId'] as String? : null,
+        message: suggestion is Map ? suggestion['message'] as String? : null,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   String _folders(String caseId) => '${_case(caseId)}/folders';
