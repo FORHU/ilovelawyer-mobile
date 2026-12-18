@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'chosen_lawyer.dart';
 import 'consultation_consent.dart';
 import 'consultation_evidence.dart';
 import 'evidence.dart';
 import 'evidence_file_card.dart';
 import '../../design_system/theme.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../cases/case_repository.dart';
 import '../../core/network/api_client.dart';
@@ -755,6 +757,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
       }
       pendingConsent = null;
       id = returnedId;
+      if (currentId == null) sentToChosen();
     } on ApiException catch (e) {
       if (e.statusCode != 0 && e.statusCode < 500) {
         pendingConsent = null;
@@ -786,6 +789,44 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
       rethrow;
     }
     await fetch();
+  }
+
+  /// The case went to a lawyer: a lawyer chosen first for it is no longer waiting.
+  void sentToChosen() {
+    final caseId = selected;
+    if (caseId != null && mounted) {
+      ChosenLawyerScope.read(context)?.forget(caseId);
+    }
+  }
+
+  /// No case yet: keep this lawyer for the next new case, which then offers to send it to them
+  /// (Find a lawyer first, chosen_lawyer.dart).
+  List<Widget> startCaseFirst() {
+    final lawyers = ChosenLawyerScope.read(context);
+    final lawyer = ChosenLawyer.from(widget.lawyer);
+    final router = GoRouter.maybeOf(context);
+    if (lawyers == null || lawyer == null || router == null) {
+      return [Text(t('Create a case first.', '먼저 사건을 생성하세요.'))];
+    }
+    return [
+      Text(
+        t(
+          'You don’t have a case yet. Tell us about it, and once it has what a lawyer needs, we’ll offer to send it to ${lawyer.name}.',
+          '아직 사건이 없습니다. 사건을 알려 주시면, 변호사가 필요한 내용이 갖춰졌을 때 ${lawyer.name} 변호사님께 보내도록 안내해 드립니다.',
+        ),
+      ),
+      const SizedBox(height: 12),
+      FilledButton(
+        key: const Key('choose-lawyer-first'),
+        onPressed: () {
+          lawyers.choose(lawyer);
+          router.go(kr ? '/cases/new?mode=form' : '/cases/new');
+        },
+        child: Text(
+          t('Choose this lawyer and start a case', '이 변호사 선택하고 사건 시작'),
+        ),
+      ),
+    ];
   }
 
   Future<void> save() => run(() async {
@@ -821,6 +862,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
           },
         );
         id = created['id'];
+        sentToChosen();
       } else {
         await widget.request(
           'POST',
@@ -1127,7 +1169,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
               style: Theme.of(context).textTheme.titleLarge,
             ),
             if (cases.isEmpty)
-              Text(t('Create a case first.', '먼저 사건을 생성하세요.'))
+              ...startCaseFirst()
             else
               DropdownButtonFormField<String>(
                 initialValue: selected,
