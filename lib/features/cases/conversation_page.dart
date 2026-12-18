@@ -9,6 +9,7 @@ import '../../design_system/theme.dart';
 import '../documents/documents_repository.dart';
 import '../documents/original_preview.dart';
 import '../landing/intake_draft.dart';
+import '../lawyers/chosen_lawyer.dart';
 import 'unsent_text.dart';
 import 'case_pages.dart';
 import 'case_repository.dart';
@@ -206,6 +207,14 @@ class _ConversationPageState extends State<ConversationPage>
   }
 
   void accept(Conversation value) {
+    // The conversation just became a case: it takes the lawyer chosen first.
+    final made = value.caseId;
+    if (thread != null &&
+        thread!.caseId == null &&
+        made != null &&
+        widget.caseId == null) {
+      ChosenLawyerScope.read(context)?.attach(made);
+    }
     setState(() {
       thread = value;
       accountMessages = value.accountMessages;
@@ -749,6 +758,12 @@ class _ConversationPageState extends State<ConversationPage>
               children: [
                 if (locked && ModalRoute.isCurrentOf(context) != false)
                   const LinearProgressIndicator(),
+                // A lawyer chosen first goes with the case this conversation makes.
+                if (widget.caseId == null && state?.caseId == null)
+                  ChosenLawyerBanner(
+                    tenant: widget.tenant,
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  ),
                 Expanded(
                   child: ListView(
                     controller: scroll,

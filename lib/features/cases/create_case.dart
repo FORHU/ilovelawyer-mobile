@@ -7,6 +7,7 @@ import '../../design_system/auth_frame.dart';
 import '../../design_system/theme.dart';
 import '../landing/intake_draft.dart';
 import 'case_drafts.dart';
+import '../lawyers/chosen_lawyer.dart';
 import 'case_pages.dart';
 import 'case_repository.dart';
 import 'story_flow.dart';
@@ -604,6 +605,10 @@ class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
     ),
   );
   List<Widget> details(List<CaseArea> options) => [
+    ChosenLawyerBanner(
+      tenant: widget.tenant,
+      padding: const EdgeInsets.only(bottom: 16),
+    ),
     heading(
       t("What's your case about?", '어떤 사건인가요?'),
       t(
@@ -1510,6 +1515,10 @@ class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
                   ],
                 ),
                 const SizedBox(height: 16),
+                ChosenLawyerBanner(
+                  tenant: widget.tenant,
+                  padding: const EdgeInsets.only(bottom: 16),
+                ),
                 ...(choosing ? chooseScreen() : editScreen()),
                 if (error != null && choosing) ...[
                   const SizedBox(height: 12),

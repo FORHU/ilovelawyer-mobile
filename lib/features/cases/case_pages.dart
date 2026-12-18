@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart'
 import 'story_attachments.dart';
 import '../../design_system/theme.dart';
 import 'client_shell.dart';
+import '../lawyers/chosen_lawyer.dart';
 import '../lawyers/consultation_request.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -1100,6 +1101,28 @@ class CaseDetails extends StatelessWidget {
                                 ),
                               ),
                             const SizedBox(height: 26),
+                            // A lawyer chosen before the case existed (Find a lawyer first).
+                            ChosenLawyerCard(
+                              caseId: id,
+                              tenant: tenant,
+                              areas: c.areaCodes,
+                              ukJurisdiction: c.ukJurisdiction,
+                              onSend: (lawyer) => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ConsultationRequestPage(
+                                    request: repo.request,
+                                    tenant: tenant,
+                                    lawyer: lawyer.asLawyer,
+                                    caseId: id,
+                                    documents: docs,
+                                  ),
+                                ),
+                              ),
+                              onChooseAnother: () => context.push(
+                                '/lawyers?caseId=${Uri.encodeQueryComponent(id)}',
+                              ),
+                            ),
                             // A lawyer the client already has, invited by email or link.
                             InviteOwnLawyerCard(
                               request: repo.request,

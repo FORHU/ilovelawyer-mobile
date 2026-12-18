@@ -2,6 +2,7 @@ import 'dart:async';
 import '../features/lawyers/evidence.dart';
 import '../features/cases/voice_consent.dart';
 import '../features/cases/case_followup.dart';
+import '../features/lawyers/chosen_lawyer.dart';
 import '../features/lawyers/lawyers.dart';
 import 'package:file_selector/file_selector.dart';
 import 'client_site.dart';
@@ -69,6 +70,8 @@ class _ClientAppState extends State<ClientApp> {
   final unsentText = UnsentText();
   // New cases left unfinished, kept on the phone per account (Drafts on Cases).
   final caseDrafts = CaseDrafts();
+  // A lawyer the client chose before their case existed, kept for that case (Find a lawyer first).
+  final chosenLawyers = ChosenLawyers();
   String? queuedCase;
   List<XFile> queuedFiles = const [];
 
@@ -163,6 +166,8 @@ class _ClientAppState extends State<ClientApp> {
         : null;
     // Signing out, or another account, deletes the last account's drafts.
     unawaited(caseDrafts.sync(current));
+    // Signing out, or another account, wipes the last account's chosen lawyers.
+    unawaited(chosenLawyers.sync(current));
     if ((previousAccount != null && previousAccount != current) ||
         (session.signedIn &&
             draftMarket != null &&
@@ -183,6 +188,7 @@ class _ClientAppState extends State<ClientApp> {
       caseDrafts.byId(s.uri.queryParameters['draft']);
 
   void caseCreated(String caseId, List<XFile> files) {
+    chosenLawyers.attach(caseId);
     queuedCase = caseId;
     queuedFiles = List.unmodifiable(files);
     draft = const IntakeDraft();
@@ -628,6 +634,7 @@ class _ClientAppState extends State<ClientApp> {
                           ? null
                           : (story) => draft = draft.copyWith(story: story),
                       onStoryCreated: (id, files, story) {
+                        chosenLawyers.attach(id);
                         storyTexts[id] = story;
                         if (files.isNotEmpty) {
                           storyAttachments.putIfAbsent(
@@ -815,6 +822,7 @@ class _ClientAppState extends State<ClientApp> {
     clearIntake();
     session.removeListener(checkAccount);
     caseDrafts.dispose();
+    chosenLawyers.dispose();
     if (live case final socket?) {
       session.removeListener(socket.sync);
       socket.dispose();
@@ -831,31 +839,34 @@ class _ClientAppState extends State<ClientApp> {
     listenable: Listenable.merge([session, nativePreferences]),
     builder: (_, _) => EvidenceScope(
       repository: evidence,
-      child: MaterialApp.router(
-        locale: session.signedIn
-            ? (session.tenantCode == 'KR'
-                  ? nativePreferences.koreanLocale
-                  : const Locale('en'))
-            : null,
-        title: 'iLoveLawyer',
-        debugShowCheckedModeBanner: false,
-        theme: brandTheme(),
-        themeMode: nativePreferences.mode,
-        darkTheme: brandTheme(brightness: Brightness.dark),
-        routerConfig: router,
-        builder: (context, child) {
-          final notices = ClientNotices(
-            session: session,
-            openPath: (path) => router.push(path),
-            child: child ?? const SizedBox.shrink(),
-          );
-          final socket = live;
-          return socket == null
-              ? notices
-              : LiveUpdates(socket: socket, child: notices);
-        },
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
+      child: ChosenLawyerScope(
+        lawyers: chosenLawyers,
+        child: MaterialApp.router(
+          locale: session.signedIn
+              ? (session.tenantCode == 'KR'
+                    ? nativePreferences.koreanLocale
+                    : const Locale('en'))
+              : null,
+          title: 'iLoveLawyer',
+          debugShowCheckedModeBanner: false,
+          theme: brandTheme(),
+          themeMode: nativePreferences.mode,
+          darkTheme: brandTheme(brightness: Brightness.dark),
+          routerConfig: router,
+          builder: (context, child) {
+            final notices = ClientNotices(
+              session: session,
+              openPath: (path) => router.push(path),
+              child: child ?? const SizedBox.shrink(),
+            );
+            final socket = live;
+            return socket == null
+                ? notices
+                : LiveUpdates(socket: socket, child: notices);
+          },
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
       ),
     ),
   );
