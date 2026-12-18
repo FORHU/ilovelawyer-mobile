@@ -30,6 +30,7 @@ import '../features/session/session_sign_in_page.dart';
 import '../features/notices/client_notices.dart';
 import '../features/support/support_engine.dart';
 import '../features/tour/client_tour.dart';
+import '../core/app_socket.dart';
 import '../features/voice/live_dictation.dart';
 import '../features/support/support_page.dart';
 
@@ -51,6 +52,9 @@ class _ClientAppState extends State<ClientApp> {
   late final DocumentsRepository documents;
   late final GraphRepository graphs;
   late final GraphAvailability graphTabs;
+
+  /// Live events from the API for the signed-in account (null where the app runs without them).
+  AppSocket? live;
 
   IntakeDraft draft = const IntakeDraft();
   String? previousAccount, draftMarket;
@@ -244,6 +248,16 @@ class _ClientAppState extends State<ClientApp> {
         ),
       );
     }
+    if (native && !kIsWeb) {
+      live = AppSocket(
+        account: () =>
+            session.signedIn ? '${session.tenantCode}/${session.userId}' : null,
+        open: () =>
+            SocketLiveConnection(session.apiOrigin, () => session.socketToken),
+        refresh: () => session.request('GET', '/users/me'),
+      );
+      session.addListener(live!.sync);
+    }
     tours = TourProgress(
       session.request,
       () => session.signedIn ? '${session.tenantCode}/${session.userId}' : null,
@@ -258,6 +272,7 @@ class _ClientAppState extends State<ClientApp> {
     graphs = GraphRepository(session.request);
     graphTabs = GraphAvailability(graphs);
     if (native) session.restore();
+    live?.sync();
     router = GoRouter(
       refreshListenable: session,
       redirect: (_, s) {
@@ -778,6 +793,10 @@ class _ClientAppState extends State<ClientApp> {
   void dispose() {
     clearIntake();
     session.removeListener(checkAccount);
+    if (live case final socket?) {
+      session.removeListener(socket.sync);
+      socket.dispose();
+    }
     router.dispose();
     evidence.dispose();
     cases.dispose();
@@ -802,11 +821,17 @@ class _ClientAppState extends State<ClientApp> {
         themeMode: nativePreferences.mode,
         darkTheme: brandTheme(brightness: Brightness.dark),
         routerConfig: router,
-        builder: (context, child) => ClientNotices(
-          session: session,
-          openPath: (path) => router.push(path),
-          child: child ?? const SizedBox.shrink(),
-        ),
+        builder: (context, child) {
+          final notices = ClientNotices(
+            session: session,
+            openPath: (path) => router.push(path),
+            child: child ?? const SizedBox.shrink(),
+          );
+          final socket = live;
+          return socket == null
+              ? notices
+              : LiveUpdates(socket: socket, child: notices);
+        },
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
       ),

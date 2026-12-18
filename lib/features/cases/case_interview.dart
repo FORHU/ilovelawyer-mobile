@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../core/app_socket.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
 import 'client_shell.dart';
@@ -72,6 +73,8 @@ class _CaseInterviewState extends State<CaseInterview>
   List<dynamic> messages = [];
   bool loading = true, waiting = false, sending = false, failed = false;
   Timer? poll;
+  StreamSubscription<LiveEvent>? liveEvents;
+  AppSocket? liveSocket;
 
   /// The Stop button's request is in flight; [stoppedId] is the message whose answer it stopped,
   /// so the button stays away until that answer is no longer pending.
@@ -131,6 +134,26 @@ class _CaseInterviewState extends State<CaseInterview>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final socket = LiveUpdates.maybeOf(context);
+    if (identical(socket, liveSocket)) return;
+    liveEvents?.cancel();
+    liveSocket = socket;
+    liveEvents = socket?.events.listen((event) {
+      const answers = {
+        'chat:done',
+        'chat:error',
+        'chat:cancelled',
+        'chat:voice-transcribed',
+      };
+      if (answers.contains(event.name) && event.data['caseId'] == widget.id) {
+        unawaited(load());
+      }
+    });
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Leaving the app mid-recording drops it rather than sending half a thought.
     if (state == AppLifecycleState.paused && mic == _Mic.listening) {
@@ -142,6 +165,7 @@ class _CaseInterviewState extends State<CaseInterview>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     poll?.cancel();
+    liveEvents?.cancel();
     clock?.cancel();
     final r = recorder;
     if (r != null) unawaited(r.dispose());
@@ -169,7 +193,13 @@ class _CaseInterviewState extends State<CaseInterview>
         loading = false;
         failed = false;
       });
-      if (waiting) poll = Timer(const Duration(seconds: 4), load);
+      // With live events the answer arrives as an event; the poll is only a fallback.
+      if (waiting) {
+        poll = Timer(
+          Duration(seconds: liveSocket?.connected == true ? 20 : 4),
+          load,
+        );
+      }
       nameSentFiles();
       if (!waiting) unawaited(loadGaps());
     } catch (_) {
