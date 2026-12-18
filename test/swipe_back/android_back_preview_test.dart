@@ -29,6 +29,10 @@ void main() {
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    // The phone sends these events only with gesture navigation, which it
+    // reports as a left system gesture inset.
+    tester.view.systemGestureInsets = const FakeViewPadding(left: 30);
+    addTearDown(tester.view.resetSystemGestureInsets);
     try {
       final router = await pumpSignedInApp(tester);
       router.go('/cases/uk1?tab=overview');
