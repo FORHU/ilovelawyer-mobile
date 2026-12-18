@@ -27,6 +27,7 @@ import '../features/graph/graph_repository.dart';
 import '../features/landing/landing.dart';
 import '../features/session/session_controller.dart';
 import '../features/session/session_sign_in_page.dart';
+import '../features/notices/approval_alerts.dart';
 import '../features/notices/client_notices.dart';
 import '../features/support/support_engine.dart';
 import '../features/tour/client_tour.dart';
@@ -46,6 +47,7 @@ class _ClientAppState extends State<ClientApp> {
   late final EvidenceRepository evidence;
   late final GoRouter router;
   late final CaseRepository cases;
+  late final ApprovalAlerts approvalAlerts;
   late final TourProgress tours;
   late final ConversationRepository conversations;
   late final DocumentsRepository documents;
@@ -150,6 +152,10 @@ class _ClientAppState extends State<ClientApp> {
   }
 
   void checkAccount() {
+    approvalAlerts.sync(
+      session.signedIn ? '${session.tenantCode}/${session.userId}' : null,
+      kr: session.tenantCode == 'KR',
+    );
     final current = session.signedIn
         ? '${session.tenantCode}/${session.userId}'
         : null;
@@ -230,7 +236,9 @@ class _ClientAppState extends State<ClientApp> {
     super.initState();
     session = widget.session ?? SessionController.production();
     nativePreferences.restore();
+    approvalAlerts = ApprovalAlerts(session.request);
     session.addListener(checkAccount);
+    checkAccount();
     evidence = EvidenceRepository(session);
     cases = CaseRepository(session.request);
     if (native && !kIsWeb) {
@@ -778,6 +786,7 @@ class _ClientAppState extends State<ClientApp> {
   void dispose() {
     clearIntake();
     session.removeListener(checkAccount);
+    approvalAlerts.dispose();
     router.dispose();
     evidence.dispose();
     cases.dispose();
@@ -790,25 +799,28 @@ class _ClientAppState extends State<ClientApp> {
     listenable: Listenable.merge([session, nativePreferences]),
     builder: (_, _) => EvidenceScope(
       repository: evidence,
-      child: MaterialApp.router(
-        locale: session.signedIn
-            ? (session.tenantCode == 'KR'
-                  ? nativePreferences.koreanLocale
-                  : const Locale('en'))
-            : null,
-        title: 'iLoveLawyer',
-        debugShowCheckedModeBanner: false,
-        theme: brandTheme(),
-        themeMode: nativePreferences.mode,
-        darkTheme: brandTheme(brightness: Brightness.dark),
-        routerConfig: router,
-        builder: (context, child) => ClientNotices(
-          session: session,
-          openPath: (path) => router.push(path),
-          child: child ?? const SizedBox.shrink(),
+      child: ApprovalAlertsScope(
+        alerts: approvalAlerts,
+        child: MaterialApp.router(
+          locale: session.signedIn
+              ? (session.tenantCode == 'KR'
+                    ? nativePreferences.koreanLocale
+                    : const Locale('en'))
+              : null,
+          title: 'iLoveLawyer',
+          debugShowCheckedModeBanner: false,
+          theme: brandTheme(),
+          themeMode: nativePreferences.mode,
+          darkTheme: brandTheme(brightness: Brightness.dark),
+          routerConfig: router,
+          builder: (context, child) => ClientNotices(
+            session: session,
+            openPath: (path) => router.push(path),
+            child: child ?? const SizedBox.shrink(),
+          ),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
         ),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
       ),
     ),
   );
