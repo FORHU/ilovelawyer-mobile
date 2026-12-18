@@ -158,6 +158,14 @@ ThemeData brandTheme({Brightness brightness = Brightness.light}) {
     extensions: [b],
     scaffoldBackgroundColor: b.canvas,
     canvasColor: b.canvas,
+    // Swipe back: the iPhone's left-edge slide, and on Android the system back gesture's
+    // preview of the screen underneath. Named here so a Flutter upgrade can't change them.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+      },
+    ),
     dividerColor: b.line,
     textTheme: base.textTheme
         .apply(bodyColor: b.text, displayColor: b.text)
