@@ -18,6 +18,7 @@ import '../features/cases/case_repository.dart';
 import '../features/cases/create_case.dart';
 import '../features/cases/conversation_repository.dart';
 import '../features/cases/conversation_page.dart';
+import '../features/cases/unsent_text.dart';
 import '../features/cases/story_review.dart';
 import '../features/cases/story_attachments.dart';
 import '../features/documents/case_documents.dart';
@@ -58,6 +59,8 @@ class _ClientAppState extends State<ClientApp> {
   final storyAttachments = <String, StoryAttachments>{};
   // What each story said as it was sent, for "Understanding your story…" while it's read.
   final storyTexts = <String, String>{};
+  // What each chat box held when its screen closed, unsent.
+  final unsentText = UnsentText();
   String? queuedCase;
   List<XFile> queuedFiles = const [];
 
@@ -137,6 +140,7 @@ class _ClientAppState extends State<ClientApp> {
     }
     storyAttachments.clear();
     storyTexts.clear();
+    unsentText.clear();
     draft = const IntakeDraft();
     resumeReview = false;
     draftMarket = null;
@@ -742,6 +746,7 @@ class _ClientAppState extends State<ClientApp> {
       confirmRecording: (ctx) =>
           confirmStoryConsent(ctx, session, recording: true),
       reviewConsent: (ctx) => reviewVoiceConsent(ctx, session),
+      unsent: unsentText,
     );
   }
 

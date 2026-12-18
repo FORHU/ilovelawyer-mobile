@@ -9,6 +9,7 @@ import '../../design_system/theme.dart';
 import '../documents/documents_repository.dart';
 import '../documents/original_preview.dart';
 import '../landing/intake_draft.dart';
+import 'unsent_text.dart';
 import 'case_pages.dart';
 import 'case_repository.dart';
 import 'client_shell.dart';
@@ -116,6 +117,7 @@ class ConversationPage extends StatefulWidget {
     this.createVoiceRecorder = createMicrophoneRecorder,
     this.initialLanguage,
     this.onLanguageChanged,
+    this.unsent,
   });
   final ConversationRepository repo;
   final CaseRepository cases;
@@ -131,6 +133,9 @@ class ConversationPage extends StatefulWidget {
   final Future<void> Function(BuildContext)? reviewConsent;
   final Future<List<XFile>> Function() pickFiles;
   final VoiceRecorder Function() createVoiceRecorder;
+
+  /// Where the message box's unsent text waits while this chat isn't open.
+  final UnsentText? unsent;
   @override
   State<ConversationPage> createState() => _ConversationPageState();
 }
@@ -139,7 +144,18 @@ class _ConversationPageState extends State<ConversationPage>
     with WidgetsBindingObserver {
   static const uuid = Uuid();
   late final creationId = uuid.v4();
-  late final input = TextEditingController(text: widget.initialDraft.story);
+
+  /// This chat's place in [ConversationPage.unsent]: its conversation, its case, or a new one.
+  late final unsentKey = widget.conversationId != null
+      ? 'conversation:${widget.conversationId}'
+      : widget.caseId != null
+      ? 'case:${widget.caseId}'
+      : 'new';
+  late final input = TextEditingController(
+    text: widget.initialDraft.story.isNotEmpty
+        ? widget.initialDraft.story
+        : widget.unsent?.read(unsentKey) ?? '',
+  );
   late final files = [
     for (final f in widget.initialDraft.files) PendingEvidence(f, null),
   ];
@@ -162,8 +178,12 @@ class _ConversationPageState extends State<ConversationPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    input.addListener(keepUnsent);
     if (existing) load();
   }
+
+  /// The box as it stands, kept for when this chat opens again; a sent message clears it.
+  void keepUnsent() => widget.unsent?.write(unsentKey, input.text);
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
