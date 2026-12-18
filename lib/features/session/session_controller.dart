@@ -384,11 +384,30 @@ class SessionController extends ChangeNotifier {
     write: write,
   );
 
+  /// Streams the case's files as one zip: the summary PDF plus every upload ("Download case
+  /// files" on the web). The API streams it without a length, so it has no size cap here; a
+  /// connection that breaks partway fails the read rather than leaving a short file.
+  Future<void> readCaseFiles(
+    String id,
+    String language, {
+    required Future<void> abort,
+    required Future<void> Function(List<int>) write,
+    void Function(int received)? progress,
+  }) => _readFile(
+    '/client/cases/${Uri.encodeComponent(id)}/export?format=zip&lang=${Uri.encodeQueryComponent(language)}',
+    abort: abort,
+    write: write,
+    zip: true,
+    progress: progress,
+  );
+
   Future<void> _readFile(
     String path, {
     required Future<void> abort,
     int? expectedSize,
     required Future<void> Function(List<int>) write,
+    bool zip = false,
+    void Function(int received)? progress,
   }) async {
     const limit = 100 * 1024 * 1024;
     if (expectedSize != null && (expectedSize < 0 || expectedSize > limit)) {
@@ -423,11 +442,29 @@ class SessionController extends ChangeNotifier {
       });
       var total = 0;
       final chunks = StreamIterator(
-        response.stream.timeout(const Duration(seconds: 30)),
+        // The zip is built as it streams, so a gap between parts can be longer.
+        response.stream.timeout(Duration(seconds: zip ? 120 : 30)),
       );
       final canceled = stop.future.then((_) => chunks.cancel());
       try {
         check();
+        if (zip) {
+          if (response.headers['content-type']?.split(';').first.trim() !=
+              'application/zip') {
+            throw const ApiException(502, 'Invalid case files download.');
+          }
+          while (await chunks.moveNext()) {
+            check();
+            total += chunks.current.length;
+            await write(chunks.current);
+            progress?.call(total);
+          }
+          check();
+          if (total == 0) {
+            throw const ApiException(502, 'Incomplete file. Try again.');
+          }
+          return;
+        }
         final size = expectedSize ?? response.contentLength;
         if (size == null ||
             size < 0 ||

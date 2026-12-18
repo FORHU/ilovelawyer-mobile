@@ -98,7 +98,10 @@ class _CaseSummaryDownloadState extends State<CaseSummaryDownload> {
     super.dispose();
   }
 
-  Future<void> save() async {
+  /// Bytes of the case files zip received so far, while it downloads.
+  int? received;
+
+  Future<void> save({bool files = false}) async {
     final session = widget.session;
     final generation = session.generation;
     final stop = Completer<void>();
@@ -120,17 +123,32 @@ class _CaseSummaryDownloadState extends State<CaseSummaryDownload> {
       final root = await getTemporaryDirectory();
       directory = await root.createTemp('shared-evidence-');
       if (stop.isCompleted) return;
-      final name = ko ? '사건 요약.pdf' : 'Case summary.pdf';
+      final name = files
+          ? (ko ? '사건 파일.zip' : 'Case files.zip')
+          : (ko ? '사건 요약.pdf' : 'Case summary.pdf');
       final file = await File(
         '${directory.path}/$name',
       ).open(mode: FileMode.write);
       try {
-        await session.readCaseSummary(
-          widget.caseId,
-          language,
-          abort: stop.future,
-          write: file.writeFrom,
-        );
+        if (files) {
+          setState(() => received = 0);
+          await session.readCaseFiles(
+            widget.caseId,
+            language,
+            abort: stop.future,
+            write: file.writeFrom,
+            progress: (bytes) {
+              if (mounted) setState(() => received = bytes);
+            },
+          );
+        } else {
+          await session.readCaseSummary(
+            widget.caseId,
+            language,
+            abort: stop.future,
+            write: file.writeFrom,
+          );
+        }
       } finally {
         await file.close();
       }
@@ -142,7 +160,9 @@ class _CaseSummaryDownloadState extends State<CaseSummaryDownload> {
         'id': pickerId,
       });
       if (saved == true) {
-        message = ko ? '사건 요약을 저장했습니다.' : 'Case summary saved.';
+        message = files
+            ? (ko ? '사건 파일을 저장했습니다.' : 'Case files saved.')
+            : (ko ? '사건 요약을 저장했습니다.' : 'Case summary saved.');
       }
     } catch (error) {
       if (mounted && error is ApiException && error.statusCode == 409) {
@@ -152,10 +172,18 @@ class _CaseSummaryDownloadState extends State<CaseSummaryDownload> {
           error is ApiException &&
               statusMessage(error.code?.replaceFirst('INTAKE_', '')) != null
           ? statusMessage(error.code?.replaceFirst('INTAKE_', ''))
+          : error is ApiException && error.statusCode == 429
+          ? (ko
+                ? '잠시 후 다시 시도해 주세요.'
+                : 'Too many downloads just now. Try again in a moment.')
           : error is ApiException && error.statusCode == 409
           ? (ko
                 ? '요약이 준비되면 저장할 수 있습니다.'
                 : 'You can save the case summary once it is ready.')
+          : files
+          ? (ko
+                ? '사건 파일을 저장하지 못했습니다. 다시 시도해 주세요.'
+                : 'Could not save the case files. Please try again.')
           : (ko
                 ? '사건 요약을 저장하지 못했습니다. 다시 시도해 주세요.'
                 : 'Could not save the case summary. Please try again.');
@@ -170,7 +198,10 @@ class _CaseSummaryDownloadState extends State<CaseSummaryDownload> {
         }
       }
       if (mounted) {
-        setState(() => operation = null);
+        setState(() {
+          operation = null;
+          received = null;
+        });
         if (!stop.isCompleted && message != null) {
           ScaffoldMessenger.of(
             context,
@@ -209,14 +240,42 @@ class _CaseSummaryDownloadState extends State<CaseSummaryDownload> {
               child: Text(widget.korean ? '상태 확인' : 'Check status'),
             ),
           OutlinedButton.icon(
+            key: const Key('save-case-summary'),
             onPressed: operation == null && hint == null ? save : null,
             icon: const Icon(Icons.download_outlined),
             label: Text(
               widget.korean ? '사건 요약 PDF 저장' : 'Save case summary PDF',
             ),
           ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('save-case-files'),
+            onPressed: operation == null && hint == null
+                ? () => save(files: true)
+                : null,
+            icon: const Icon(Icons.folder_zip_outlined),
+            label: Text(
+              widget.korean
+                  ? '사건 파일 저장 (요약과 모든 업로드)'
+                  : 'Download case files (summary and every upload)',
+            ),
+          ),
+          if (received case final bytes?)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                widget.korean
+                    ? '${_size(bytes)} 받는 중…'
+                    : 'Downloading… ${_size(bytes)}',
+              ),
+            ),
         ],
       );
     },
   );
+}
+
+String _size(int bytes) {
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).ceil()} KB';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
