@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../features/lawyers/evidence.dart';
 import '../features/cases/voice_consent.dart';
 import '../features/cases/case_followup.dart';
@@ -15,6 +16,7 @@ import '../design_system/theme.dart';
 import '../features/cases/case_pages.dart';
 import '../features/cases/client_shell.dart';
 import '../features/cases/case_repository.dart';
+import '../features/cases/case_drafts.dart';
 import '../features/cases/create_case.dart';
 import '../features/cases/conversation_repository.dart';
 import '../features/cases/conversation_page.dart';
@@ -61,6 +63,8 @@ class _ClientAppState extends State<ClientApp> {
   final storyTexts = <String, String>{};
   // What each chat box held when its screen closed, unsent.
   final unsentText = UnsentText();
+  // New cases left unfinished, kept on the phone per account (Drafts on Cases).
+  final caseDrafts = CaseDrafts();
   String? queuedCase;
   List<XFile> queuedFiles = const [];
 
@@ -153,6 +157,8 @@ class _ClientAppState extends State<ClientApp> {
     final current = session.signedIn
         ? '${session.tenantCode}/${session.userId}'
         : null;
+    // Signing out, or another account, deletes the last account's drafts.
+    unawaited(caseDrafts.sync(current));
     if ((previousAccount != null && previousAccount != current) ||
         (session.signedIn &&
             draftMarket != null &&
@@ -167,6 +173,10 @@ class _ClientAppState extends State<ClientApp> {
     resumeReview = true;
     router.go(session.signedIn ? '/cases/new' : '/signin?next=/cases/new');
   }
+
+  /// The draft New case continues, from Drafts on Cases.
+  SavedCaseDraft? saved(GoRouterState s) =>
+      caseDrafts.byId(s.uri.queryParameters['draft']);
 
   void caseCreated(String caseId, List<XFile> files) {
     queuedCase = caseId;
@@ -231,6 +241,7 @@ class _ClientAppState extends State<ClientApp> {
     session = widget.session ?? SessionController.production();
     nativePreferences.restore();
     session.addListener(checkAccount);
+    checkAccount();
     evidence = EvidenceRepository(session);
     cases = CaseRepository(session.request);
     if (native && !kIsWeb) {
@@ -561,6 +572,7 @@ class _ClientAppState extends State<ClientApp> {
             tenant: session.tenantCode!,
             openClient: openDestination,
             signOut: leaveAccount,
+            drafts: caseDrafts,
           ),
           routes: [
             GoRoute(
@@ -582,15 +594,24 @@ class _ClientAppState extends State<ClientApp> {
                   }.contains(s.uri.queryParameters['mode'])
                   ? conversationPage()
                   : CreateCase(
-                      initialDraft: draft,
+                      initialDraft: saved(s) == null
+                          ? draft
+                          : const IntakeDraft(),
+                      drafts: caseDrafts,
+                      saved: saved(s),
+                      onSavedAsDraft: () {
+                        draft = const IntakeDraft();
+                        resumeReview = false;
+                      },
                       onReviewConsent: (context) =>
                           reviewVoiceConsent(context, session),
                       confirmConsent: (ctx) =>
                           confirmStoryConsent(ctx, session),
                       confirmRecording: (ctx) =>
                           confirmStoryConsent(ctx, session, recording: true),
-                      onStoryChanged: (story) =>
-                          draft = draft.copyWith(story: story),
+                      onStoryChanged: saved(s) != null
+                          ? null
+                          : (story) => draft = draft.copyWith(story: story),
                       onStoryCreated: (id, files, story) {
                         storyTexts[id] = story;
                         if (files.isNotEmpty) {
@@ -778,6 +799,7 @@ class _ClientAppState extends State<ClientApp> {
   void dispose() {
     clearIntake();
     session.removeListener(checkAccount);
+    caseDrafts.dispose();
     router.dispose();
     evidence.dispose();
     cases.dispose();
