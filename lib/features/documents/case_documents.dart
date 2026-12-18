@@ -131,11 +131,16 @@ class _LibraryState extends State<_LibraryScreen> {
   };
   String query = '';
   bool draining = false, picking = false;
+
+  /// The case's open evidence gaps and the one worth adding next (null until loaded, or where
+  /// the API doesn't offer them).
+  MissingEvidence? gaps;
   int revision = 0;
   @override
   void initState() {
     super.initState();
     reload();
+    unawaited(loadGaps());
     final files = widget.takeInitialFiles?.call() ?? const <XFile>[];
     if (files.isNotEmpty) {
       enqueue(files, null, {});
@@ -184,6 +189,119 @@ class _LibraryState extends State<_LibraryScreen> {
       if (trail.value case final t?) path = t;
       if (gone.value case final g?) archived = g;
     });
+  }
+
+  Future<void> loadGaps() async {
+    final next = await widget.repo.missingEvidence(widget.caseId);
+    if (mounted) setState(() => gaps = next);
+  }
+
+  /// Adds a file for the suggested gap: it goes into the upload list like any other and the
+  /// API links it to the gap.
+  Future<void> uploadForGap(EvidenceGap gap) async {
+    if (picking) return;
+    setState(() => picking = true);
+    try {
+      final files = await widget.pickFiles();
+      if (!mounted || files.isEmpty) return;
+      setState(
+        () => queue.add(
+          _Entry(
+            PendingEvidence(
+              files.first,
+              null,
+              folderId: folderId,
+              missingEvidenceId: gap.id,
+            ),
+          ),
+        ),
+      );
+      unawaited(drain());
+    } catch (_) {
+      if (mounted) notice(strings.docPickFail);
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
+  Widget gapBanner(EvidenceGap gap) {
+    final b = Brand.of(context);
+    final ask = gaps?.message;
+    return Card(
+      key: const ValueKey('evidence-gap-banner'),
+      margin: const EdgeInsets.only(top: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.lightbulb_outline, size: 18, color: b.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: label(
+                            context,
+                            'Worth adding: ',
+                            '추가하면 좋은 자료: ',
+                          ),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        TextSpan(
+                          text: ask != null && ask.trim().isNotEmpty
+                              ? ask
+                              : gap.label,
+                        ),
+                        if (gap.detail case final detail?
+                            when detail.trim().isNotEmpty)
+                          TextSpan(text: ' ($detail)'),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                FilledButton.tonalIcon(
+                  key: const ValueKey('evidence-gap-upload'),
+                  onPressed: picking ? null : () => uploadForGap(gap),
+                  icon: const Icon(Icons.upload, size: 18),
+                  label: Text(label(context, 'Upload', '업로드')),
+                ),
+                if (widget.inCaseWorkspace && gmailOffered(widget.tenant))
+                  OutlinedButton.icon(
+                    key: const ValueKey('evidence-gap-gmail'),
+                    onPressed: () async {
+                      final added = await importFromGmail(
+                        context,
+                        widget.repo,
+                        widget.caseId,
+                        tenant: widget.tenant!,
+                        missingEvidenceId: gap.id,
+                      );
+                      if (added && mounted) {
+                        await reload();
+                        await loadGaps();
+                      }
+                    },
+                    icon: const Icon(Icons.mail_outline, size: 18),
+                    label: Text(label(context, 'Add from Gmail', 'Gmail에서 추가')),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void notice(String text) {
@@ -529,7 +647,10 @@ class _LibraryState extends State<_LibraryScreen> {
       }
     } finally {
       draining = false;
-      if (refresh && mounted) await reload();
+      if (refresh && mounted) {
+        await reload();
+        if (mounted) await loadGaps();
+      }
     }
   }
 
@@ -613,6 +734,12 @@ class _LibraryState extends State<_LibraryScreen> {
             Text(
               failureText(f),
               style: TextStyle(fontSize: 12, color: b.danger),
+            ),
+          if (gaps?.filledBy(f.id) case final gap?)
+            Text(
+              label(context, 'Added for: ${gap.label}', '요청 자료: ${gap.label}'),
+              key: ValueKey('file-gap-${f.id}'),
+              style: TextStyle(fontSize: 12, color: b.accent),
             ),
         ],
       ),
@@ -737,7 +864,7 @@ class _LibraryState extends State<_LibraryScreen> {
             }
           },
           child: RefreshIndicator(
-            onRefresh: reload,
+            onRefresh: () => Future.wait([reload(), loadGaps()]),
             child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
@@ -774,6 +901,10 @@ class _LibraryState extends State<_LibraryScreen> {
                           ),
                         ],
                       ),
+                      if (browsing && folderId == null)
+                        if (gaps?.next case final gap?
+                            when gap.filledByDocumentId == null)
+                          gapBanner(gap),
                       if (widget.inCaseWorkspace &&
                           gmailOffered(widget.tenant)) ...[
                         const SizedBox(height: 8),
