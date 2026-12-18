@@ -1,6 +1,8 @@
+import 'dart:async';
 import '../features/lawyers/evidence.dart';
 import '../features/cases/voice_consent.dart';
 import '../features/cases/case_followup.dart';
+import '../features/lawyers/chosen_lawyer.dart';
 import '../features/lawyers/lawyers.dart';
 import 'package:file_selector/file_selector.dart';
 import 'client_site.dart';
@@ -16,6 +18,7 @@ import '../design_system/theme.dart';
 import '../features/cases/case_pages.dart';
 import '../features/cases/client_shell.dart';
 import '../features/cases/case_repository.dart';
+import '../features/cases/case_drafts.dart';
 import '../features/cases/create_case.dart';
 import '../features/cases/conversation_repository.dart';
 import '../features/cases/unsent_text.dart';
@@ -27,9 +30,11 @@ import '../features/graph/graph_repository.dart';
 import '../features/landing/landing.dart';
 import '../features/session/session_controller.dart';
 import '../features/session/session_sign_in_page.dart';
+import '../features/notices/approval_alerts.dart';
 import '../features/notices/client_notices.dart';
 import '../features/support/support_engine.dart';
 import '../features/tour/client_tour.dart';
+import '../core/app_socket.dart';
 import '../features/voice/live_dictation.dart';
 import '../features/support/support_page.dart';
 
@@ -46,11 +51,15 @@ class _ClientAppState extends State<ClientApp> {
   late final EvidenceRepository evidence;
   late final GoRouter router;
   late final CaseRepository cases;
+  late final ApprovalAlerts approvalAlerts;
   late final TourProgress tours;
   late final ConversationRepository conversations;
   late final DocumentsRepository documents;
   late final GraphRepository graphs;
   late final GraphAvailability graphTabs;
+
+  /// Live events from the API for the signed-in account (null where the app runs without them).
+  AppSocket? live;
 
   IntakeDraft draft = const IntakeDraft();
   String? previousAccount, draftMarket;
@@ -61,6 +70,10 @@ class _ClientAppState extends State<ClientApp> {
   final storyTexts = <String, String>{};
   // What each chat box held when its screen closed, unsent.
   final unsentText = UnsentText();
+  // New cases left unfinished, kept on the phone per account (Drafts on Cases).
+  final caseDrafts = CaseDrafts();
+  // A lawyer the client chose before their case existed, kept for that case (Find a lawyer first).
+  final chosenLawyers = ChosenLawyers();
   String? queuedCase;
   List<XFile> queuedFiles = const [];
 
@@ -150,9 +163,17 @@ class _ClientAppState extends State<ClientApp> {
   }
 
   void checkAccount() {
+    approvalAlerts.sync(
+      session.signedIn ? '${session.tenantCode}/${session.userId}' : null,
+      kr: session.tenantCode == 'KR',
+    );
     final current = session.signedIn
         ? '${session.tenantCode}/${session.userId}'
         : null;
+    // Signing out, or another account, deletes the last account's drafts.
+    unawaited(caseDrafts.sync(current));
+    // Signing out, or another account, wipes the last account's chosen lawyers.
+    unawaited(chosenLawyers.sync(current));
     if ((previousAccount != null && previousAccount != current) ||
         (session.signedIn &&
             draftMarket != null &&
@@ -168,7 +189,12 @@ class _ClientAppState extends State<ClientApp> {
     router.go(session.signedIn ? '/cases/new' : '/signin?next=/cases/new');
   }
 
+  /// The draft New case continues, from Drafts on Cases.
+  SavedCaseDraft? saved(GoRouterState s) =>
+      caseDrafts.byId(s.uri.queryParameters['draft']);
+
   void caseCreated(String caseId, List<XFile> files) {
+    chosenLawyers.attach(caseId);
     queuedCase = caseId;
     queuedFiles = List.unmodifiable(files);
     draft = const IntakeDraft();
@@ -225,7 +251,9 @@ class _ClientAppState extends State<ClientApp> {
     super.initState();
     session = widget.session ?? SessionController.production();
     nativePreferences.restore();
+    approvalAlerts = ApprovalAlerts(session.request);
     session.addListener(checkAccount);
+    checkAccount();
     evidence = EvidenceRepository(session);
     cases = CaseRepository(session.request);
     if (native && !kIsWeb) {
@@ -238,6 +266,16 @@ class _ClientAppState extends State<ClientApp> {
           refresh: () => session.request('GET', '/users/me'),
         ),
       );
+    }
+    if (native && !kIsWeb) {
+      live = AppSocket(
+        account: () =>
+            session.signedIn ? '${session.tenantCode}/${session.userId}' : null,
+        open: () =>
+            SocketLiveConnection(session.apiOrigin, () => session.socketToken),
+        refresh: () => session.request('GET', '/users/me'),
+      );
+      session.addListener(live!.sync);
     }
     tours = TourProgress(
       session.request,
@@ -253,6 +291,7 @@ class _ClientAppState extends State<ClientApp> {
     graphs = GraphRepository(session.request);
     graphTabs = GraphAvailability(graphs);
     if (native) session.restore();
+    live?.sync();
     router = GoRouter(
       observers: [sentryNavigatorObserver],
       refreshListenable: session,
@@ -546,6 +585,7 @@ class _ClientAppState extends State<ClientApp> {
             tenant: session.tenantCode!,
             openClient: openDestination,
             signOut: leaveAccount,
+            drafts: caseDrafts,
           ),
           routes: [
             GoRoute(
@@ -563,14 +603,23 @@ class _ClientAppState extends State<ClientApp> {
             GoRoute(
               path: 'new',
               builder: (_, s) => CreateCase(
-                initialDraft: draft,
+                initialDraft: saved(s) == null ? draft : const IntakeDraft(),
+                drafts: caseDrafts,
+                saved: saved(s),
+                onSavedAsDraft: () {
+                  draft = const IntakeDraft();
+                  resumeReview = false;
+                },
                 onReviewConsent: (context) =>
                     reviewVoiceConsent(context, session),
                 confirmConsent: (ctx) => confirmStoryConsent(ctx, session),
                 confirmRecording: (ctx) =>
                     confirmStoryConsent(ctx, session, recording: true),
-                onStoryChanged: (story) => draft = draft.copyWith(story: story),
+                onStoryChanged: saved(s) != null
+                    ? null
+                    : (story) => draft = draft.copyWith(story: story),
                 onStoryCreated: (id, files, story) {
+                  chosenLawyers.attach(id);
                   storyTexts[id] = story;
                   if (files.isNotEmpty) {
                     storyAttachments.putIfAbsent(
@@ -722,6 +771,13 @@ class _ClientAppState extends State<ClientApp> {
   void dispose() {
     clearIntake();
     session.removeListener(checkAccount);
+    approvalAlerts.dispose();
+    caseDrafts.dispose();
+    chosenLawyers.dispose();
+    if (live case final socket?) {
+      session.removeListener(socket.sync);
+      socket.dispose();
+    }
     router.dispose();
     evidence.dispose();
     cases.dispose();
@@ -734,25 +790,37 @@ class _ClientAppState extends State<ClientApp> {
     listenable: Listenable.merge([session, nativePreferences]),
     builder: (_, _) => EvidenceScope(
       repository: evidence,
-      child: MaterialApp.router(
-        locale: session.signedIn
-            ? (session.tenantCode == 'KR'
-                  ? nativePreferences.koreanLocale
-                  : const Locale('en'))
-            : null,
-        title: 'iLoveLawyer',
-        debugShowCheckedModeBanner: false,
-        theme: brandTheme(),
-        themeMode: nativePreferences.mode,
-        darkTheme: brandTheme(brightness: Brightness.dark),
-        routerConfig: router,
-        builder: (context, child) => ClientNotices(
-          session: session,
-          openPath: (path) => router.push(path),
-          child: child ?? const SizedBox.shrink(),
+      child: ApprovalAlertsScope(
+        alerts: approvalAlerts,
+        child: ChosenLawyerScope(
+          lawyers: chosenLawyers,
+          child: MaterialApp.router(
+            locale: session.signedIn
+                ? (session.tenantCode == 'KR'
+                      ? nativePreferences.koreanLocale
+                      : const Locale('en'))
+                : null,
+            title: 'iLoveLawyer',
+            debugShowCheckedModeBanner: false,
+            theme: brandTheme(),
+            themeMode: nativePreferences.mode,
+            darkTheme: brandTheme(brightness: Brightness.dark),
+            routerConfig: router,
+            builder: (context, child) {
+              final notices = ClientNotices(
+                session: session,
+                openPath: (path) => router.push(path),
+                child: child ?? const SizedBox.shrink(),
+              );
+              final socket = live;
+              return socket == null
+                  ? notices
+                  : LiveUpdates(socket: socket, child: notices);
+            },
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+          ),
         ),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
       ),
     ),
   );

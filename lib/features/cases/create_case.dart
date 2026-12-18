@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'voice_intake.dart';
@@ -5,6 +6,8 @@ import '../../core/network/api_client.dart';
 import '../../design_system/auth_frame.dart';
 import '../../design_system/theme.dart';
 import '../landing/intake_draft.dart';
+import 'case_drafts.dart';
+import '../lawyers/chosen_lawyer.dart';
 import 'case_pages.dart';
 import 'case_repository.dart';
 import 'story_flow.dart';
@@ -32,7 +35,19 @@ class CreateCase extends StatefulWidget {
     this.confirmRecording,
     this.onStoryCreated,
     this.onStoryChanged,
+    this.drafts,
+    this.saved,
+    this.onSavedAsDraft,
   });
+
+  /// Where New case is kept as a draft when the client leaves it unfinished; none, not kept.
+  final CaseDrafts? drafts;
+
+  /// The draft being continued, if any.
+  final SavedCaseDraft? saved;
+
+  /// What was here is now in Drafts, so the in-memory story can go.
+  final VoidCallback? onSavedAsDraft;
   final Future<bool> Function(BuildContext)? confirmConsent, confirmRecording;
 
   /// The case a story made: its id, the files to upload with it, and the story as sent.
@@ -57,7 +72,7 @@ class _Party {
   String name = '', role = 'Opposing party';
 }
 
-class _CreateCaseState extends State<CreateCase> {
+class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
   final title = TextEditingController(),
       where = TextEditingController(),
       notes = TextEditingController(),
@@ -85,14 +100,90 @@ class _CreateCaseState extends State<CreateCase> {
     if (!kr) 'Budget',
     t('Documents', '문서'),
   ];
+  late final draftId = widget.saved?.id ?? newDraftId();
+
+  /// The case was made: nothing to keep as a draft.
+  bool made = false;
+
   @override
   void initState() {
     super.initState();
-    notes.text = widget.initialDraft.story.trim();
-    title.text = String.fromCharCodes(
-      notes.text.split('\n').first.runes.take(75),
-    );
+    final saved = widget.saved;
+    if (saved != null) {
+      restore(saved);
+    } else {
+      notes.text = widget.initialDraft.story.trim();
+      title.text = String.fromCharCodes(
+        notes.text.split('\n').first.runes.take(75),
+      );
+    }
     notes.addListener(storyChanged);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Picks a draft up where it was left.
+  void restore(SavedCaseDraft saved) {
+    story = saved.mode == 'story';
+    title.text = saved.title;
+    notes.text = saved.notes;
+    lastStory = saved.notes;
+    where.text = saved.where;
+    outcome.text = saved.outcome;
+    amount.text = saved.amount;
+    areas.addAll(saved.areas);
+    for (final (name, role) in saved.people) {
+      people.add(
+        _Party()
+          ..name = name
+          ..role = role,
+      );
+    }
+    region = saved.region;
+    side = saved.side;
+    fee = saved.fee;
+    budget = saved.budget ?? budget;
+    files.addAll(saved.pickedFiles);
+    typing = saved.notes.trim().isNotEmpty;
+  }
+
+  SavedCaseDraft snapshot() => SavedCaseDraft(
+    id: draftId,
+    updatedAt: DateTime.now(),
+    mode: story ? 'story' : 'form',
+    title: title.text,
+    notes: notes.text,
+    where: where.text,
+    outcome: outcome.text,
+    amount: amount.text,
+    areas: areas.toList(),
+    people: [for (final p in people) (p.name, p.role)],
+    region: region,
+    side: side,
+    fee: fee,
+    budget: budget,
+  );
+
+  /// Keeps what's here as a draft (or updates the one being continued). Nothing written or
+  /// picked keeps nothing, and a draft emptied out is deleted.
+  void keepDraft() {
+    final drafts = widget.drafts;
+    if (made || drafts == null) return;
+    final draft = snapshot();
+    if (!draft.hasContent && files.isEmpty && widget.saved == null) return;
+    unawaited(drafts.save(draft, List.of(files)));
+    if (draft.hasContent || files.isNotEmpty) widget.onSavedAsDraft?.call();
+  }
+
+  /// The case is made from this New case: its draft leaves the list.
+  void caseMade() {
+    made = true;
+    unawaited(widget.drafts?.made(draftId));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Android can close the app in the background; keep what's here first.
+    if (state == AppLifecycleState.paused) keepDraft();
   }
 
   String lastStory = '';
@@ -105,6 +196,8 @@ class _CreateCaseState extends State<CreateCase> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    keepDraft();
     for (final c in [title, where, notes, outcome, amount]) {
       c.dispose();
     }
@@ -203,7 +296,10 @@ class _CreateCaseState extends State<CreateCase> {
               }
             : null,
       );
-      if (mounted) widget.onCreated(c.id, List.unmodifiable(files));
+      if (mounted) {
+        caseMade();
+        widget.onCreated(c.id, List.unmodifiable(files));
+      }
     } catch (_) {
       if (mounted) {
         setState(
@@ -386,6 +482,7 @@ class _CreateCaseState extends State<CreateCase> {
       );
       final id = result['case']['id'] as String;
       if (mounted) {
+        caseMade();
         final created = widget.onStoryCreated;
         if (created != null) {
           created(id, List.unmodifiable(files), text);
@@ -508,6 +605,10 @@ class _CreateCaseState extends State<CreateCase> {
     ),
   );
   List<Widget> details(List<CaseArea> options) => [
+    ChosenLawyerBanner(
+      tenant: widget.tenant,
+      padding: const EdgeInsets.only(bottom: 16),
+    ),
     heading(
       t("What's your case about?", '어떤 사건인가요?'),
       t(
@@ -1414,6 +1515,10 @@ class _CreateCaseState extends State<CreateCase> {
                   ],
                 ),
                 const SizedBox(height: 16),
+                ChosenLawyerBanner(
+                  tenant: widget.tenant,
+                  padding: const EdgeInsets.only(bottom: 16),
+                ),
                 ...(choosing ? chooseScreen() : editScreen()),
                 if (error != null && choosing) ...[
                   const SizedBox(height: 12),

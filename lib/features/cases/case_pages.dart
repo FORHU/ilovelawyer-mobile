@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart'
 import 'story_attachments.dart';
 import '../../design_system/theme.dart';
 import 'client_shell.dart';
+import '../lawyers/chosen_lawyer.dart';
 import '../lawyers/consultation_request.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../documents/case_documents.dart';
 import '../graph/case_graph_page.dart';
+import 'case_drafts.dart';
 import 'case_edit.dart';
 import 'case_interview.dart';
 import 'unsent_text.dart';
@@ -530,12 +532,16 @@ class MyCases extends StatefulWidget {
     this.documents,
     required this.tenant,
     required this.openClient,
+    this.drafts,
   });
   final DocumentsRepository? documents;
   final String tenant;
   final Future<bool> Function(Uri) openClient;
   final CaseRepository repo;
   final Future<void> Function() signOut;
+
+  /// New cases left unfinished on this phone; none, no Drafts.
+  final CaseDrafts? drafts;
   @override
   State<MyCases> createState() => _MyCasesState();
 }
@@ -620,6 +626,16 @@ class _MyCasesState extends State<MyCases> {
                 style: TextStyle(fontSize: 13, color: b.muted),
               ),
             ),
+            if (widget.drafts case final drafts?)
+              CaseDraftsSection(
+                drafts: drafts,
+                onContinue: (d) => context.push(
+                  Uri(
+                    path: '/cases/new',
+                    queryParameters: {'mode': d.mode, 'draft': d.id},
+                  ).toString(),
+                ),
+              ),
             const SizedBox(height: 18),
             TextField(
               decoration: InputDecoration(
@@ -1145,6 +1161,28 @@ class CaseDetails extends StatelessWidget {
                                     ),
                                   ),
                                 const SizedBox(height: 26),
+                                // A lawyer chosen before the case existed (Find a lawyer first).
+                                ChosenLawyerCard(
+                                  caseId: id,
+                                  tenant: tenant,
+                                  areas: c.areaCodes,
+                                  ukJurisdiction: c.ukJurisdiction,
+                                  onSend: (lawyer) => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => ConsultationRequestPage(
+                                        request: repo.request,
+                                        tenant: tenant,
+                                        lawyer: lawyer.asLawyer,
+                                        caseId: id,
+                                        documents: docs,
+                                      ),
+                                    ),
+                                  ),
+                                  onChooseAnother: () => context.push(
+                                    '/lawyers?caseId=${Uri.encodeQueryComponent(id)}',
+                                  ),
+                                ),
                                 // A lawyer the client already has, invited by email or link.
                                 InviteOwnLawyerCard(
                                   request: repo.request,

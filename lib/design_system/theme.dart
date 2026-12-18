@@ -159,12 +159,13 @@ ThemeData brandTheme({Brightness brightness = Brightness.light}) {
     extensions: [b],
     scaffoldBackgroundColor: b.canvas,
     canvasColor: b.canvas,
-    // Swipe back: the iPhone's left-edge slide, and on Android the system back gesture's
-    // preview of the screen underneath. Named here so a Flutter upgrade can't change them.
+    // Swipe back: the iPhone's left-edge slide, and on Android either the system back
+    // gesture's preview or, on phones without that gesture, the same left-edge slide.
+    // Named here so a Flutter upgrade can't change them.
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
         TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+        TargetPlatform.android: AndroidSwipeBackPageTransitionsBuilder(),
       },
     ),
     dividerColor: b.line,
@@ -782,4 +783,47 @@ class PageFrame extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Page transitions for Android that always let people swipe back.
+///
+/// With gesture navigation, Android owns the left edge: its back gesture shows
+/// a preview of the screen underneath ([PredictiveBackPageTransitionsBuilder]).
+/// With 3-button navigation Android has no back swipe at all, so the app draws
+/// the iPhone's left-edge slide instead ([CupertinoPageTransitionsBuilder]).
+/// The phone reports gesture navigation through a left system gesture inset.
+class AndroidSwipeBackPageTransitionsBuilder extends PageTransitionsBuilder {
+  const AndroidSwipeBackPageTransitionsBuilder();
+
+  static const _systemGesture = PredictiveBackPageTransitionsBuilder();
+  static const _edgeSwipe = CupertinoPageTransitionsBuilder();
+
+  /// Whether the phone has its own back gesture on the left edge.
+  static bool hasSystemBackGesture(BuildContext context) =>
+      (MediaQuery.maybeSystemGestureInsetsOf(context)?.left ?? 0) > 0;
+
+  @override
+  Duration get transitionDuration => _systemGesture.transitionDuration;
+
+  @override
+  Duration get reverseTransitionDuration =>
+      _systemGesture.reverseTransitionDuration;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final builder = hasSystemBackGesture(context) ? _systemGesture : _edgeSwipe;
+    return builder.buildTransitions<T>(
+      route,
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+    );
+  }
 }

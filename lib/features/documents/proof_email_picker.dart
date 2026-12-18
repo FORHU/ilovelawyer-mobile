@@ -31,17 +31,20 @@ Future<bool> pickProofEmail(
     false;
 
 /// Opened from Documents: what's ticked is added to the case. True when something was added.
+/// With [missingEvidenceId], what's added answers that evidence gap.
 Future<bool> importFromGmail(
   BuildContext context,
   DocumentsRepository documents,
   String caseId, {
   required String tenant,
+  String? missingEvidenceId,
 }) async =>
     await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => GmailEmailPage(
           documents: documents,
           caseId: caseId,
+          suggestionId: missingEvidenceId,
           tenant: tenant,
           import: true,
         ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../design_system/auth_frame.dart';
 import '../../design_system/theme.dart';
+import '../notices/approval_alerts.dart';
 
 const webGold = gold;
 bool korean(BuildContext context) =>
@@ -19,7 +20,7 @@ class ClientHeader extends StatelessWidget implements PreferredSizeWidget {
     automaticallyImplyLeading: false,
     titleSpacing: 18,
     title: const BrandLockup(),
-    actions: [...actions, const SizedBox(width: 6)],
+    actions: [...actions, const ApprovalBell(), const SizedBox(width: 6)],
   );
 }
 
