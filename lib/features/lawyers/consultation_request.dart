@@ -5,6 +5,7 @@ import 'consultation_consent.dart';
 import 'consultation_evidence.dart';
 import 'evidence.dart';
 import 'evidence_file_card.dart';
+import '../../core/app_socket.dart';
 import '../../design_system/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
@@ -44,6 +45,9 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
       evidenceInFlight = false;
   int evidenceVersion = 0, evidenceRequest = 0;
   Timer? evidencePoll;
+  StreamSubscription<LiveEvent>? liveEvents;
+  AppSocket? liveSocket;
+  int pollTicks = 0;
 
   Future<void> refreshEvidence({bool suspendActions = false}) async {
     if (id == null || busy || (!evidenceSharing && !suspendActions)) return;
@@ -348,6 +352,8 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
     WidgetsBinding.instance.addObserver(this);
     evidencePoll = Timer.periodic(const Duration(seconds: 10), (_) {
       final lifecycle = WidgetsBinding.instance.lifecycleState;
+      // With live events a new message arrives as an event; poll every 30s as a fallback.
+      if (liveSocket?.connected == true && ++pollTicks % 3 != 0) return;
       if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
           ModalRoute.of(context)?.isCurrent == true &&
           !evidenceRefreshing) {
@@ -361,6 +367,23 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     messenger = ScaffoldMessenger.maybeOf(context);
+    final socket = LiveUpdates.maybeOf(context);
+    if (!identical(socket, liveSocket)) {
+      liveEvents?.cancel();
+      liveSocket = socket;
+      liveEvents = socket?.events.listen(onLive);
+    }
+  }
+
+  /// A change to this request, or a message in its thread, refreshes the page now.
+  void onLive(LiveEvent event) {
+    if (id == null || event.data['requestId'] != id) return;
+    if (event.name == 'engagement:message' && evidenceSharing) {
+      unawaited(refreshEvidence());
+    } else if (event.name == 'engagement:message' ||
+        event.name == 'client-request:updated') {
+      if (!busy) unawaited(load());
+    }
   }
 
   @override
@@ -375,6 +398,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
     }
     WidgetsBinding.instance.removeObserver(this);
     evidencePoll?.cancel();
+    liveEvents?.cancel();
     scopeExpiry?.cancel();
     note.dispose();
     names.dispose();
