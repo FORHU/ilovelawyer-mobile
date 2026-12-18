@@ -764,6 +764,14 @@ class _ConversationPageState extends State<ConversationPage>
                     tenant: widget.tenant,
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                   ),
+                // Pinned above the messages, so the case stays one tap away in a long chat.
+                if (state?.caseId case final caseId?)
+                  CaseFileBar(
+                    label: t('Open case file', '사건 파일 열기', 'Buksan ang kaso'),
+                    onOpen: () => context.push(
+                      '/cases/${Uri.encodeComponent(caseId)}?tab=overview',
+                    ),
+                  ),
                 Expanded(
                   child: ListView(
                     controller: scroll,
@@ -813,23 +821,6 @@ class _ConversationPageState extends State<ConversationPage>
                             ),
                           ),
                       ],
-                      if (state?.caseId case final caseId?)
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: TextButton.icon(
-                            onPressed: () => context.push(
-                              '/cases/${Uri.encodeComponent(caseId)}?tab=overview',
-                            ),
-                            icon: const Icon(Icons.folder_open_outlined),
-                            label: Text(
-                              t(
-                                'Open case file',
-                                '사건 파일 열기',
-                                'Buksan ang kaso',
-                              ),
-                            ),
-                          ),
-                        ),
                       for (final m
                           in state?.messages ?? <ConversationMessage>[])
                         messageCard(m),
@@ -1024,4 +1015,55 @@ class _EditDraftState extends State<_EditDraft> {
       ),
     ],
   );
+}
+
+/// The bar under the conversation's top bar that opens its case. It stays put while the messages
+/// scroll, unlike a button inside the list.
+class CaseFileBar extends StatelessWidget {
+  const CaseFileBar({super.key, required this.label, required this.onOpen});
+  final String label;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      key: const Key('case-file-bar'),
+      color: colors.surfaceContainerLow,
+      child: InkWell(
+        onTap: onOpen,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+          ),
+          child: Semantics(
+            button: true,
+            child: Row(
+              children: [
+                Icon(
+                  Icons.folder_open_outlined,
+                  size: 20,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.labelLarge?.copyWith(color: colors.primary),
+                  ),
+                ),
+                Icon(Icons.chevron_right, size: 20, color: colors.primary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
