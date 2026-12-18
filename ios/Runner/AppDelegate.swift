@@ -26,6 +26,14 @@ import UIKit
       else { result(false); return }
       UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
     }
+    // Where the phone is, for the first run's region: its time zone. iOS no longer tells apps
+    // the mobile network's country, and this needs no permission.
+    let region = FlutterMethodChannel(name: "ilovelawyer/region",
+                                      binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    region.setMethodCallHandler { call, result in
+      guard call.method == "signals" else { result(FlutterMethodNotImplemented); return }
+      result(["timeZone": TimeZone.current.identifier])
+    }
     // The system share sheet for a line of text, such as a lawyer invite link.
     let share = FlutterMethodChannel(name: "ilovelawyer/share",
                                      binaryMessenger: engineBridge.applicationRegistrar.messenger())

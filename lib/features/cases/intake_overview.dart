@@ -219,10 +219,11 @@ class IntakeOverview extends StatefulWidget {
   final Widget Function(List<IntakeEvent> generated)? timeline;
   final Duration pollEvery;
   @override
-  State<IntakeOverview> createState() => _IntakeOverviewState();
+  State<IntakeOverview> createState() => IntakeOverviewState();
 }
 
-class _IntakeOverviewState extends State<IntakeOverview> {
+/// Public so the Overview's pull-to-refresh can wait for [load].
+class IntakeOverviewState extends State<IntakeOverview> {
   CaseIntake? intake;
   bool failed = false, updating = false;
   String? updateError;
@@ -528,12 +529,14 @@ class _Sections {
                 children: [
                   Icon(Icons.warning_amber_rounded, size: 16, color: b.notice),
                   const SizedBox(width: 6),
-                  Text(
-                    t('Double-check', '다시 확인'),
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: b.text,
+                  Flexible(
+                    child: Text(
+                      t('Double-check', '다시 확인'),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: b.text,
+                      ),
                     ),
                   ),
                 ],
@@ -925,17 +928,18 @@ class _Deadline extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // The date sits beside the deadline, and goes under it when they don't fit.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
+            runSpacing: 2,
             children: [
-              Expanded(
-                child: Text(
-                  deadline.text,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: passed ? b.muted : b.text,
-                    decoration: passed ? TextDecoration.lineThrough : null,
-                  ),
+              Text(
+                deadline.text,
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: passed ? b.muted : b.text,
+                  decoration: passed ? TextDecoration.lineThrough : null,
                 ),
               ),
               if (at != null)
@@ -1412,9 +1416,11 @@ class ReadinessBanner extends StatelessWidget {
                             Icon(Icons.check, size: 12, color: b.success),
                             const SizedBox(width: 4),
                           ],
-                          Text(
-                            name(c),
-                            style: TextStyle(fontSize: 12, color: b.text),
+                          Flexible(
+                            child: Text(
+                              name(c),
+                              style: TextStyle(fontSize: 12, color: b.text),
+                            ),
                           ),
                         ],
                       ),

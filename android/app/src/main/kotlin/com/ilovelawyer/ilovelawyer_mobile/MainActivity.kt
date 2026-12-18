@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.telephony.TelephonyManager
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -11,6 +12,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
+import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
@@ -45,6 +47,21 @@ class MainActivity : FlutterActivity() {
                 } catch (e: Exception) {
                     result.success(false)
                 }
+            }
+        }
+        // Where the phone is, for the first run's region: the mobile network's country and the
+        // time zone. Neither needs a permission or goes online.
+        MethodChannel(messenger, "ilovelawyer/region").setMethodCallHandler { call, result ->
+            if (call.method != "signals") {
+                result.notImplemented()
+            } else {
+                val telephony = getSystemService(TELEPHONY_SERVICE) as? TelephonyManager
+                result.success(
+                    mapOf(
+                        "network" to runCatching { telephony?.networkCountryIso }.getOrNull(),
+                        "timeZone" to TimeZone.getDefault().id,
+                    ),
+                )
             }
         }
         // The system share sheet for a line of text, such as a lawyer invite link.

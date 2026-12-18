@@ -166,6 +166,17 @@ void main() {
       expect(find.byKey(const Key('overview-edit-details')), findsNothing);
       router.go('/cases/uk1?tab=overview');
       await tester.pumpAndSettle();
+      // Edit is on the Case details card, after the overview, as on the web.
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('overview-edit-details')),
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('case-overview')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(find.byKey(const Key('overview-edit-details')), findsOneWidget);
     },
   );
@@ -302,6 +313,18 @@ void main() {
       expect(find.byKey(const Key('chat-input')), findsOneWidget);
       await tester.tap(find.text('Overview'));
       await tester.pumpAndSettle();
+      // PH opens on its case details; the timeline follows them.
+      expect(find.text('Case details'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Case timeline'),
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('case-overview')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(find.text('Case timeline'), findsOneWidget);
       await tester.tap(find.byKey(const Key('case-back')));
       await tester.pumpAndSettle();
@@ -313,7 +336,8 @@ void main() {
       expect(find.text('Find a lawyer'), findsNothing);
       await tester.tap(find.byTooltip('Sign out'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('web-start')), findsOneWidget);
+      // Signed out, the app is back on its first run.
+      expect(find.byKey(const Key('onboarding-continue')), findsOneWidget);
       expect(find.text('Tenant case'), findsNothing);
     },
   );

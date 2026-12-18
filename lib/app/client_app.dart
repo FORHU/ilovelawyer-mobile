@@ -28,6 +28,7 @@ import '../features/documents/case_documents.dart';
 import '../features/graph/case_graph_page.dart';
 import '../features/graph/graph_repository.dart';
 import '../features/landing/landing.dart';
+import '../features/onboarding/mobile_onboarding.dart';
 import '../features/session/session_controller.dart';
 import '../features/session/session_sign_in_page.dart';
 import '../features/notices/approval_alerts.dart';
@@ -368,43 +369,55 @@ class _ClientAppState extends State<ClientApp> {
       routes: [
         GoRoute(
           path: '/',
-          builder: (c, s) => Landing(
-            openClient: openDestination,
-            initialDraft: draft,
-            resumeDraft: resumeReview && draft.story.isNotEmpty,
-            onDraftChanged: (value) => draft = value,
-            onSaveDraft: native ? saveDraft : null,
-            onNativeSignIn: (market) {
-              draftMarket = market.code;
-              c.go(
-                Uri(
-                  path: '/signin',
-                  queryParameters: {
-                    'market': market.code,
-                    if (draft.story.trim().isNotEmpty) 'next': '/cases/new',
-                  },
-                ).toString(),
-              );
-            },
-            onAccount: native
-                ? (signIn) =>
-                      c.go(signIn ? '/signin' : '/signin?next=/cases/new')
-                : null,
-            onNativeStart: native
-                ? (market) {
+          // The app opens on its first run (region, Intake, Case Map, then an account); the web
+          // build keeps the public home page.
+          builder: (c, s) => native
+              ? ListenableBuilder(
+                  listenable: nativePreferences,
+                  builder: (_, _) => MobileOnboarding(
+                    initialMarket: Market.values
+                        .where(
+                          (m) =>
+                              m.code ==
+                              (draftMarket ?? nativePreferences.market),
+                        )
+                        .firstOrNull,
+                    onMarket: (market) {
+                      draftMarket = market.code;
+                      nativePreferences.setMarket(market.code);
+                    },
+                    onSignIn: (market) => c.go(
+                      Uri(
+                        path: '/signin',
+                        queryParameters: {'market': market.code},
+                      ).toString(),
+                    ),
+                    // Sign-up goes on to the first case, as "Start your case" did.
+                    onCreateAccount: (market) => openAccount(
+                      market.code,
+                      Uri(path: '/signup', queryParameters: {'flow': 'start'}),
+                    ),
+                  ),
+                )
+              : Landing(
+                  openClient: openDestination,
+                  initialDraft: draft,
+                  resumeDraft: resumeReview && draft.story.isNotEmpty,
+                  onDraftChanged: (value) => draft = value,
+                  onNativeSignIn: (market) {
                     draftMarket = market.code;
                     c.go(
                       Uri(
                         path: '/signin',
                         queryParameters: {
                           'market': market.code,
-                          'next': '/cases/new',
+                          if (draft.story.trim().isNotEmpty)
+                            'next': '/cases/new',
                         },
                       ).toString(),
                     );
-                  }
-                : null,
-          ),
+                  },
+                ),
           routes: [
             GoRoute(
               path: 'signin',

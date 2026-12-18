@@ -19,6 +19,7 @@ import 'package:intl/intl.dart';
 import '../documents/case_documents.dart';
 import '../graph/case_graph_page.dart';
 import 'case_drafts.dart';
+import 'case_details_card.dart';
 import 'case_edit.dart';
 import 'case_interview.dart';
 import 'unsent_text.dart';
@@ -43,8 +44,13 @@ class CaseLoad<T> extends StatefulWidget {
     required this.load,
     required this.render,
     this.refreshOn,
+    this.keepWhileReloading = false,
   });
   final Listenable? refreshOn;
+
+  /// Keeps showing what was loaded while it loads again (or if loading again fails), in place of
+  /// the spinner: for a page that refreshes under the client, such as the case page.
+  final bool keepWhileReloading;
   final Future<T> Function() load;
   final Widget Function(T) render;
   @override
@@ -53,6 +59,7 @@ class CaseLoad<T> extends StatefulWidget {
 
 class _CaseLoadState<T> extends State<CaseLoad<T>> {
   Future<T>? result;
+  (T,)? last;
   void reload() {
     setState(() {
       result = null;
@@ -84,6 +91,14 @@ class _CaseLoadState<T> extends State<CaseLoad<T>> {
   Widget build(BuildContext context) => FutureBuilder<T>(
     future: result ??= widget.load(),
     builder: (context, s) {
+      if (s.connectionState == ConnectionState.done && s.hasData) {
+        last = (s.requireData,);
+      }
+      if (widget.keepWhileReloading &&
+          last != null &&
+          (s.connectionState != ConnectionState.done || s.hasError)) {
+        return widget.render(last!.$1);
+      }
       if (s.connectionState != ConnectionState.done) {
         return const Center(
           child: Padding(
@@ -851,6 +866,7 @@ class CaseDetails extends StatelessWidget {
       body: SafeArea(
         child: CaseLoad<ClientCase>(
           refreshOn: repo,
+          keepWhileReloading: true,
           load: () => repo.get(id),
           render: (c) {
             final ko = korean(context);
@@ -1077,149 +1093,14 @@ class CaseDetails extends StatelessWidget {
                                 documents: docs,
                               ),
                             )
-                          : ListView(
-                              padding: const EdgeInsets.fromLTRB(
-                                22,
-                                26,
-                                22,
-                                32,
-                              ),
-                              children: [
-                                if (attachments case final items?)
-                                  StoryAttachmentStatus(
-                                    attachments: items,
-                                    korean: ko,
-                                    onOpen: () =>
-                                        context.push('$path/evidence'),
-                                  ),
-                                Align(
-                                  alignment: AlignmentDirectional.centerEnd,
-                                  child: TextButton.icon(
-                                    key: const Key('overview-edit-details'),
-                                    onPressed: () => editCaseDetails(
-                                      context,
-                                      repo: repo,
-                                      tenant: tenant,
-                                      item: c,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.edit_outlined,
-                                      size: 18,
-                                    ),
-                                    label: Text(ko ? '정보 수정' : 'Edit details'),
-                                  ),
-                                ),
-                                // What the AI understood from the intake, where the AI is open.
-                                if (aiOpen) ...[
-                                  IntakeOverview(
-                                    repo: repo,
-                                    caseId: id,
-                                    tenant: tenant,
-                                    onOpenChat: () => context.go(path),
-                                    onOpenDocument: (doc, name) =>
-                                        _openOriginal(
-                                          context,
-                                          docs,
-                                          id,
-                                          doc,
-                                          name,
-                                        ),
-                                    // The timeline the client keeps, with the intake's events to suggest.
-                                    timeline: (generated) => CaseTimeline(
-                                      api: TimelineApi(repo.request),
-                                      caseId: id,
-                                      docs: docs,
-                                      generated: generated,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 26),
-                                ],
-                                if (c.notes.isNotEmpty) ...[
-                                  Eyebrow(
-                                    AppLocalizations.of(context)!.yourNotes,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  ClientNote(c.notes),
-                                  const SizedBox(height: 30),
-                                ],
-                                if (!aiOpen)
-                                  CaseLoad<CaseOverview>(
-                                    load: () => repo.overview(id),
-                                    render: (o) => _CaseChronology(
-                                      overview: o,
-                                      docs: docs,
-                                      caseId: id,
-                                      documentPath: '$path?tab=docs',
-                                      // The timeline the client keeps: the AI's events are in it too.
-                                      timeline: CaseTimeline(
-                                        api: TimelineApi(repo.request),
-                                        caseId: id,
-                                        docs: docs,
-                                        // No AI intake here, so nothing to suggest.
-                                        generated: const [],
-                                      ),
-                                    ),
-                                  ),
-                                const SizedBox(height: 26),
-                                // A lawyer chosen before the case existed (Find a lawyer first).
-                                ChosenLawyerCard(
-                                  caseId: id,
-                                  tenant: tenant,
-                                  areas: c.areaCodes,
-                                  ukJurisdiction: c.ukJurisdiction,
-                                  onSend: (lawyer) => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => ConsultationRequestPage(
-                                        request: repo.request,
-                                        tenant: tenant,
-                                        lawyer: lawyer.asLawyer,
-                                        caseId: id,
-                                        documents: docs,
-                                      ),
-                                    ),
-                                  ),
-                                  onChooseAnother: () => context.push(
-                                    '/lawyers?caseId=${Uri.encodeQueryComponent(id)}',
-                                  ),
-                                ),
-                                // A lawyer the client already has, invited by email or link.
-                                InviteOwnLawyerCard(
-                                  request: repo.request,
-                                  caseId: id,
-                                  tenant: tenant,
-                                ),
-                                const SizedBox(height: 26),
-                                if (session != null &&
-                                    !kIsWeb &&
-                                    (defaultTargetPlatform ==
-                                            TargetPlatform.android ||
-                                        defaultTargetPlatform ==
-                                            TargetPlatform.iOS))
-                                  CaseSummaryDownload(
-                                    session: session!,
-                                    caseId: id,
-                                    korean: ko,
-                                  ),
-                                _CaseActions(
-                                  addProof: () async {
-                                    if (await showAddProofSheet(
-                                      context,
-                                      documents: docs,
-                                      caseId: id,
-                                      tenant: tenant,
-                                    )) {
-                                      repo.refresh();
-                                    }
-                                  },
-                                  path: path,
-                                  caseId: id,
-                                ),
-                                if (aiOpen) ...[
-                                  const SizedBox(height: 22),
-                                  overviewDisclaimer(context),
-                                ],
-                              ],
+                          : _OverviewTab(
+                              key: ValueKey('overview-$id'),
+                              item: c,
+                              repo: repo,
+                              docs: docs,
+                              tenant: tenant,
+                              session: session,
+                              attachments: attachments,
                             )),
                 ),
               ],
@@ -1229,6 +1110,189 @@ class CaseDetails extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// The Overview tab, as the web's phone Overview (overview.mobile.tsx): one column in the order a
+/// client acts on it. Where the case stands and what the AI gathered first, then the case's own
+/// details (collapsed under an overview, open without one), the lawyer the client already has, the
+/// summary download and the shortcuts. Pull down to refresh. On a wide screen the column keeps a
+/// readable width and sits in the middle.
+class _OverviewTab extends StatefulWidget {
+  const _OverviewTab({
+    super.key,
+    required this.item,
+    required this.repo,
+    required this.docs,
+    required this.tenant,
+    this.session,
+    this.attachments,
+  });
+  final ClientCase item;
+  final CaseRepository repo;
+  final DocumentsRepository docs;
+  final String tenant;
+  final SessionController? session;
+  final StoryAttachments? attachments;
+
+  /// The widest the column grows, on a tablet or a phone on its side.
+  static const maxWidth = 720.0;
+  @override
+  State<_OverviewTab> createState() => _OverviewTabState();
+}
+
+class _OverviewTabState extends State<_OverviewTab> {
+  final intake = GlobalKey<IntakeOverviewState>();
+
+  Future<void> refresh() async {
+    // The case reloads in place (its page keeps showing meanwhile); the overview is waited for.
+    widget.repo.refresh();
+    await intake.currentState?.load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.item;
+    final id = c.id;
+    final docs = widget.docs;
+    final repo = widget.repo;
+    final tenant = widget.tenant;
+    final ko = korean(context);
+    final path = '/cases/${Uri.encodeComponent(id)}';
+    // The intake overview is the AI's work: not where the AI isn't open (PH today).
+    final aiOpen = tenant != 'PH';
+    final session = widget.session;
+    final details = CaseDetailsCard(
+      item: c,
+      tenant: tenant,
+      initiallyOpen: !aiOpen,
+      onEdit: () =>
+          editCaseDetails(context, repo: repo, tenant: tenant, item: c),
+    );
+    final children = <Widget>[
+      if (widget.attachments case final items?)
+        StoryAttachmentStatus(
+          attachments: items,
+          korean: ko,
+          onOpen: () => context.push('$path/evidence'),
+        ),
+      // What the AI understood from the intake, where the AI is open.
+      if (aiOpen)
+        IntakeOverview(
+          key: intake,
+          repo: repo,
+          caseId: id,
+          tenant: tenant,
+          onOpenChat: () => context.go(path),
+          onOpenDocument: (doc, name) =>
+              _openOriginal(context, docs, id, doc, name),
+          // The timeline the client keeps, with the intake's events to suggest.
+          timeline: (generated) => CaseTimeline(
+            api: TimelineApi(repo.request),
+            caseId: id,
+            docs: docs,
+            generated: generated,
+          ),
+        ),
+      details,
+      if (!aiOpen)
+        CaseLoad<CaseOverview>(
+          load: () => repo.overview(id),
+          render: (o) => _CaseChronology(
+            overview: o,
+            docs: docs,
+            caseId: id,
+            documentPath: '$path?tab=docs',
+            // The timeline the client keeps: the AI's events are in it too.
+            timeline: CaseTimeline(
+              api: TimelineApi(repo.request),
+              caseId: id,
+              docs: docs,
+              // No AI intake here, so nothing to suggest.
+              generated: const [],
+            ),
+          ),
+        ),
+      // A lawyer chosen before the case existed (Find a lawyer first).
+      if (ChosenLawyerScope.maybeOf(context)?.forCase(id) != null)
+        ChosenLawyerCard(
+          caseId: id,
+          tenant: tenant,
+          areas: c.areaCodes,
+          ukJurisdiction: c.ukJurisdiction,
+          onSend: (lawyer) => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ConsultationRequestPage(
+                request: repo.request,
+                tenant: tenant,
+                lawyer: lawyer.asLawyer,
+                caseId: id,
+                documents: docs,
+              ),
+            ),
+          ),
+          onChooseAnother: () =>
+              context.push('/lawyers?caseId=${Uri.encodeQueryComponent(id)}'),
+        ),
+      // A lawyer the client already has, invited by email or link.
+      InviteOwnLawyerCard(request: repo.request, caseId: id, tenant: tenant),
+      if (session != null &&
+          !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS))
+        CaseSummaryDownload(session: session, caseId: id, korean: ko),
+      _CaseActions(
+        addProof: () async {
+          if (await showAddProofSheet(
+            context,
+            documents: docs,
+            caseId: id,
+            tenant: tenant,
+          )) {
+            repo.refresh();
+          }
+        },
+        path: path,
+        caseId: id,
+      ),
+      aiOpen
+          ? overviewDisclaimer(context)
+          : Text(
+              label(
+                context,
+                'This is what you’ve told us about your case so far. It isn’t legal advice.',
+                '지금까지 알려 주신 사건 내용입니다. 법률 자문이 아닙니다.',
+              ),
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.5,
+                color: Brand.of(context).muted,
+              ),
+            ),
+    ];
+    return LayoutBuilder(
+      builder: (context, box) {
+        final side = math.max(16.0, (box.maxWidth - _OverviewTab.maxWidth) / 2);
+        return RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView.separated(
+            key: const ValueKey('case-overview'),
+            // Pull to refresh works on a short overview too.
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(
+              side,
+              16,
+              side,
+              32 + MediaQuery.paddingOf(context).bottom,
+            ),
+            itemCount: children.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 16),
+            itemBuilder: (_, i) => children[i],
+          ),
+        );
+      },
+    );
+  }
 }
 
 Future<void> _openOriginal(
@@ -1404,32 +1468,42 @@ class _CaseActions extends StatelessWidget {
             ),
           ),
         );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: tile(
-                Icons.chat_bubble_outline,
-                ko ? '대화' : 'Conversation',
-                ko ? '대화 계속하기' : 'Continue conversation',
-                () => context.go(path),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: tile(
-                Icons.upload_outlined,
-                ko ? '증거 추가' : 'Add proof',
-                ko ? '사진, 파일, 이메일' : 'Photos, files, emails',
-                addProof,
-              ),
-            ),
-          ],
-        ),
-      ],
+    final tiles = [
+      tile(
+        Icons.chat_bubble_outline,
+        ko ? '인터뷰' : 'Interview',
+        ko ? '인터뷰 계속하기' : 'Continue the interview',
+        () => context.go(path),
+      ),
+      tile(
+        Icons.upload_outlined,
+        ko ? '증거 추가' : 'Add proof',
+        ko ? '사진, 파일, 이메일' : 'Photos, files, emails',
+        addProof,
+      ),
+    ];
+    // Side by side while each tile has room for its words; one above the other on a narrow
+    // phone or with large text.
+    return LayoutBuilder(
+      builder: (context, box) {
+        final room = MediaQuery.textScalerOf(context).scale(150);
+        if (box.maxWidth < room * 2 + 10) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [tiles[0], const SizedBox(height: 10), tiles[1]],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: tiles[0]),
+              const SizedBox(width: 10),
+              Expanded(child: tiles[1]),
+            ],
+          ),
+        );
+      },
     );
   }
 }

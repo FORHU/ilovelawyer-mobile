@@ -237,9 +237,13 @@ class _CaseTimelineState extends State<CaseTimeline> {
       key: const ValueKey('case-timeline'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        // The title and Add event share a line, and Add event goes under it when they don't fit
+        // (large text on a narrow phone).
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Expanded(child: Eyebrow(t('Case timeline', '사건 연표'))),
+            Eyebrow(t('Case timeline', '사건 연표')),
             if (rows != null)
               TextButton.icon(
                 key: const ValueKey('timeline-add'),
