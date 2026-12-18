@@ -6,6 +6,8 @@ import 'package:http/testing.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ilovelawyer_mobile/app/client_app.dart';
 import 'package:ilovelawyer_mobile/core/network/api_client.dart';
+import 'package:ilovelawyer_mobile/features/cases/case_followup.dart';
+import 'package:ilovelawyer_mobile/features/graph/case_graph_page.dart';
 import 'package:ilovelawyer_mobile/features/session/session_controller.dart';
 import 'package:ilovelawyer_mobile/features/session/session_vault.dart';
 
@@ -20,7 +22,7 @@ class _Vault implements SessionVault {
 
 void main() {
   testWidgets(
-    'old case and Questions links reopen filed history and accept a correction and a practical question',
+    'old case links reopen filed history and accept a correction and a practical question; Questions opens the Questions step',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -35,13 +37,6 @@ void main() {
         },
       ];
       final record = {'id': 'uk1', 'title': 'Deposit dispute', 'documents': []};
-      Map<String, dynamic> thread() => {
-        'id': 'owned-thread',
-        'caseId': 'uk1',
-        'title': 'Deposit dispute',
-        'documents': [],
-        'messages': messages,
-      };
       final api = MockClient((r) async {
         final path = r.url.path;
         Object? result;
@@ -58,23 +53,30 @@ void main() {
         } else if (path.endsWith('/cases/uk1')) {
           result = record;
         } else if (path.endsWith('/conversations')) {
-          expect(jsonDecode(r.body)['caseId'], 'uk1');
-          result = thread();
-        } else if (path.endsWith('/owned-thread/turns')) {
-          expect(r.url.queryParameters['viewCaseId'], 'uk1');
-          final input = jsonDecode(r.body);
-          turns.add(input['text']);
-          messages.add({
-            'id': input['id'],
-            'role': 'user',
-            'text': input['text'],
-          });
-          messages.add({
-            'id': 'reply',
-            'role': 'assistant',
-            'text': 'Subject: April invoice',
-          });
-          result = thread();
+          fail('The Interview is the case chat, not an account conversation');
+        } else if (path.endsWith('/cases/uk1/messages')) {
+          // As on the web, the Interview reads and writes the case's own messages.
+          if (r.method == 'POST') {
+            final input = jsonDecode(r.body);
+            turns.add(input['text']);
+            messages.add({
+              'id': 'sent${turns.length}',
+              'role': 'user',
+              'text': input['text'],
+            });
+            messages.add({
+              'id': 'reply${turns.length}',
+              'role': 'ai',
+              'text': 'Subject: April invoice',
+            });
+            result = {'ok': true};
+          } else {
+            result = {'messages': messages, 'replying': false};
+          }
+        } else if (path.endsWith('/cases/uk1/intake')) {
+          result = {'missing': []};
+        } else if (path.endsWith('/cases/uk1/questions')) {
+          return http.Response('{}', 404);
         } else if (path.endsWith('/consents')) {
           result = [
             {'purpose': 'SENSITIVE_INFO', 'status': 'granted'},
@@ -116,11 +118,7 @@ void main() {
       }
 
       final router = GoRouter.of(tester.element(find.text('Your cases')));
-      for (final path in [
-        '/cases/uk1',
-        '/cases/uk1?tab=chat',
-        '/cases/uk1/questions',
-      ]) {
+      for (final path in ['/cases/uk1', '/cases/uk1?tab=chat']) {
         router.go(path);
         await tester.pumpAndSettle();
         expect(
@@ -128,23 +126,52 @@ void main() {
           findsOneWidget,
           reason: path,
         );
-        expect(find.byKey(const Key('conversation-input')), findsOneWidget);
+        expect(find.byKey(const Key('chat-input')), findsOneWidget);
+        expect(find.byKey(const Key('conversation-input')), findsNothing);
         expect(find.textContaining('questions left'), findsNothing);
       }
+      // As on the web, the case opens on its tabbed page: the header and tabs stay, and the
+      // Interview holds the case chat.
+      expect(find.byKey(const Key('case-back')), findsOneWidget);
+      for (final tab in ['Interview', 'Overview', 'Documents 0', 'Graph']) {
+        expect(find.text(tab), findsOneWidget, reason: tab);
+      }
       const correction = 'It was York. What subject should I use?';
-      await tester.enterText(
-        find.byKey(const Key('conversation-input')),
-        correction,
-      );
+      await tester.enterText(find.byKey(const Key('chat-input')), correction);
       await tester.pumpAndSettle();
-      await tap(find.byKey(const Key('conversation-send')));
+      await tap(find.byKey(const Key('chat-send')));
       expect(turns, [correction]);
       expect(find.text('Subject: April invoice'), findsOneWidget);
+      // As on the web, Questions is its own step after the story, not the case conversation.
+      router.go('/cases/uk1/questions');
+      await tester.pumpAndSettle();
+      expect(find.byType(CaseQuestions), findsOneWidget);
+      expect(find.byKey(const Key('conversation-input')), findsNothing);
+      // Each tab a link names opens inside the same page, under the case header.
+      for (final tab in ['overview', 'docs']) {
+        router.go('/cases/uk1?tab=$tab');
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('case-back')), findsOneWidget, reason: tab);
+        expect(find.text('Interview'), findsOneWidget, reason: tab);
+        expect(find.byKey(const Key('chat-input')), findsNothing, reason: tab);
+      }
+      // The graph is its own screen, the phone's one graph screen: its tab link opens it.
+      router.go('/cases/uk1?tab=graph');
+      await tester.pumpAndSettle();
+      expect(
+        router.routeInformationProvider.value.uri.path,
+        '/cases/uk1/graph',
+      );
+      expect(find.byType(CaseGraphPage), findsOneWidget);
+      expect(find.byKey(const Key('overview-edit-details')), findsNothing);
+      router.go('/cases/uk1?tab=overview');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('overview-edit-details')), findsOneWidget);
     },
   );
 
   testWidgets(
-    'PH case wizard creates a case, opens its conversation and retains case navigation',
+    'PH case wizard creates a case, opens its Interview and retains case navigation',
     (tester) async {
       final saved = <Map<String, dynamic>>[];
       final api = MockClient((r) async {
@@ -184,21 +211,17 @@ void main() {
             saved.add(result as Map<String, dynamic>);
           } else if (path == '/api/client/cases') {
             result = saved;
-          } else if (path == '/api/client/conversations' &&
-              r.method == 'POST') {
-            expect(jsonDecode(r.body)['caseId'], 'abc-1');
+          } else if (path == '/api/client/cases/abc-1/messages') {
+            // The Interview is the case's own chat, on PH as on the web.
             result = {
-              'id': 'ph-thread',
-              'caseId': 'abc-1',
-              'title': 'Tenant case',
-              'documents': [],
               'messages': [
                 {
                   'id': 'reply-ph',
-                  'role': 'assistant',
+                  'role': 'ai',
                   'text': 'Naitala ang deposito.',
                 },
               ],
+              'replying': false,
             };
           } else if (path == '/api/client/cases/abc-1') {
             result = saved.single;
@@ -276,7 +299,8 @@ void main() {
       await act('case-save');
       expect(find.text('Naitala ang deposito.'), findsOneWidget);
       expect(find.text('Tenant case'), findsOneWidget);
-      await tester.tap(find.text('Open case file'));
+      expect(find.byKey(const Key('chat-input')), findsOneWidget);
+      await tester.tap(find.text('Overview'));
       await tester.pumpAndSettle();
       expect(find.text('Case timeline'), findsOneWidget);
       await tester.tap(find.byKey(const Key('case-back')));

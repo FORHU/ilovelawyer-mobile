@@ -23,10 +23,14 @@ class CaseDocuments extends StatelessWidget {
     this.pickFiles = openFiles,
     this.takeInitialFiles,
     this.inCaseWorkspace = false,
+    this.embedded = false,
     this.tenant,
   });
   final List<XFile> Function()? takeInitialFiles;
   final bool inCaseWorkspace;
+
+  /// Inside the case page's Documents tab, which has the header and tabs: no app bar of its own.
+  final bool embedded;
   final String caseId;
 
   /// The client's site: Gmail import is offered on UK and PH.
@@ -38,6 +42,7 @@ class CaseDocuments extends StatelessWidget {
     key: ValueKey(caseId),
     caseId: caseId,
     inCaseWorkspace: inCaseWorkspace,
+    embedded: embedded,
     tenant: tenant,
     repo: repository,
     pickFiles: pickFiles,
@@ -53,11 +58,12 @@ class _LibraryScreen extends StatefulWidget {
     required this.pickFiles,
     required this.takeInitialFiles,
     required this.inCaseWorkspace,
+    this.embedded = false,
     this.tenant,
   });
   final List<XFile> Function()? takeInitialFiles;
   final String caseId;
-  final bool inCaseWorkspace;
+  final bool inCaseWorkspace, embedded;
   final String? tenant;
   final DocumentsRepository repo;
   final Future<List<XFile>> Function() pickFiles;
@@ -630,49 +636,53 @@ class _LibraryState extends State<_LibraryScreen> {
         ? label(context, 'All documents', '전체 서류')
         : (path.lastOrNull?.name ?? '…');
     return Scaffold(
-      appBar: AppBar(
-        title: Text(data?.title ?? strings.documents, style: display(22)),
-        bottom: widget.inCaseWorkspace
-            ? PreferredSize(
-                preferredSize: const Size.fromHeight(45),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    TextButton(
-                      onPressed: () => context.go('$casePath/conversation'),
-                      child: Text(label(context, 'Interview', '인터뷰')),
-                    ),
-                    TextButton(
-                      onPressed: () => context.go('$casePath?tab=overview'),
-                      child: Text(label(context, 'Overview', '개요')),
-                    ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: Brand.of(context).accent,
-                            width: 2,
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              title: Text(data?.title ?? strings.documents, style: display(22)),
+              bottom: widget.inCaseWorkspace
+                  ? PreferredSize(
+                      preferredSize: const Size.fromHeight(45),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          TextButton(
+                            onPressed: () => context.go(casePath),
+                            child: Text(label(context, 'Interview', '인터뷰')),
                           ),
-                        ),
+                          TextButton(
+                            onPressed: () =>
+                                context.go('$casePath?tab=overview'),
+                            child: Text(label(context, 'Overview', '개요')),
+                          ),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: Brand.of(context).accent,
+                                  width: 2,
+                                ),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Text(strings.documents),
+                            ),
+                          ),
+                        ],
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Text(strings.documents),
-                      ),
-                    ),
-                  ],
+                    )
+                  : null,
+              actions: [
+                IconButton(
+                  tooltip: strings.docRefresh,
+                  icon: const Icon(Icons.refresh),
+                  onPressed: reload,
                 ),
-              )
-            : null,
-        actions: [
-          IconButton(
-            tooltip: strings.docRefresh,
-            icon: const Icon(Icons.refresh),
-            onPressed: reload,
-          ),
-        ],
-      ),
+              ],
+            ),
       body: SafeArea(
+        top: !widget.embedded,
         child: PopScope(
           // Back goes up a folder before it leaves the Documents tab.
           canPop: folderId == null,

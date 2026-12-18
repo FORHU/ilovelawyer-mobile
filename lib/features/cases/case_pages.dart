@@ -18,6 +18,9 @@ import 'package:intl/intl.dart';
 import '../documents/case_documents.dart';
 import '../graph/case_graph_page.dart';
 import 'case_edit.dart';
+import 'case_interview.dart';
+import 'unsent_text.dart';
+import 'voice_consent.dart';
 import 'case_removal.dart';
 import 'case_timeline.dart';
 import 'intake_overview.dart';
@@ -361,9 +364,7 @@ class _CaseFolder extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         onTap:
             onTap ??
-            () => context.push(
-              '/cases/${Uri.encodeComponent(item.id)}/conversation',
-            ),
+            () => context.push('/cases/${Uri.encodeComponent(item.id)}'),
         child: FolderCover(
           item.title,
           menu: menu,
@@ -619,14 +620,6 @@ class _MyCasesState extends State<MyCases> {
                 style: TextStyle(fontSize: 13, color: b.muted),
               ),
             ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: () => context.push('/conversations'),
-                icon: const Icon(Icons.forum_outlined),
-                label: Text(label(context, 'My conversations', '내 대화')),
-              ),
-            ),
             const SizedBox(height: 18),
             TextField(
               decoration: InputDecoration(
@@ -802,16 +795,30 @@ class CaseDetails extends StatelessWidget {
     required this.openClient,
     required this.id,
     this.session,
-    this.showLawyer = false,
+    this.tab = 'overview',
     this.attachments,
     this.tour,
+    this.interview,
+    this.documentsTab,
     this.graphTabs,
+    this.unsent,
   });
   final CaseRepository repo;
   final DocumentsRepository docs;
 
-  /// Which cases show the Graph tab; no Graph tab when null.
+  /// The tab showing, as the web's case page names them: chat (the Interview), overview, docs,
+  /// graph or lawyer. The app opens a case on chat, as the web does.
+  final String tab;
+
+  /// What the Interview and Documents tabs hold, in place of the case's own: the Interview (the
+  /// case chat, as the web's) and its documents.
+  final Widget Function()? interview, documentsTab;
+
+  /// Which cases show the Graph tab; no Graph tab when null. The tab opens the graph's own screen.
   final GraphAvailability? graphTabs;
+
+  /// Where the Interview's unsent text waits while the tab isn't open.
+  final UnsentText? unsent;
 
   /// Where the client is in the guided tour; none, no tour.
   final TourProgress? tour;
@@ -819,7 +826,7 @@ class CaseDetails extends StatelessWidget {
   final Future<bool> Function(Uri) openClient;
   final String id;
   final SessionController? session;
-  final bool showLawyer;
+  bool get showLawyer => tab == 'lawyer';
   final StoryAttachments? attachments;
   @override
   Widget build(BuildContext context) => CaseTourHost(
@@ -839,8 +846,37 @@ class CaseDetails extends StatelessWidget {
             final host = CaseTourHost.maybeOf(context);
             List<TourStep> tourSteps() =>
                 caseTourSteps(ko: ko, ai: aiOpen, lawyers: tenant != 'PH');
+            // Interview and Documents hold their own screens here.
+            final embedded = switch (tab) {
+              // The web's Interview: the case's own chat (/client/cases/:id/messages).
+              'chat' =>
+                interview?.call() ??
+                    CaseInterview(
+                      key: ValueKey('interview-$id'),
+                      id: id,
+                      repo: repo,
+                      tenant: tenant,
+                      documents: docs,
+                      placeKnown: tenant == 'UK'
+                          ? c.ukJurisdiction != null
+                          : c.location.trim().isNotEmpty,
+                      onReviewConsent: session == null
+                          ? null
+                          : (ctx) => reviewVoiceConsent(ctx, session!),
+                      unsent: unsent,
+                    ),
+              'docs' =>
+                documentsTab?.call() ??
+                    CaseDocuments(
+                      caseId: id,
+                      embedded: true,
+                      tenant: tenant,
+                      repository: docs,
+                    ),
+              _ => null,
+            };
             // Not while another of the case's screens is open on top of it: the tour
-            // starts when the Overview itself is on screen.
+            // starts when the case page itself is on screen.
             if (!showLawyer && (ModalRoute.of(context)?.isCurrent ?? true)) {
               host?.firstVisit(
                 steps: tourSteps,
@@ -913,12 +949,6 @@ class CaseDetails extends StatelessWidget {
                           }
                         },
                         itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'conversation',
-                            child: Text(
-                              ko ? '대화 계속하기' : 'Continue conversation',
-                            ),
-                          ),
                           // The graph, for a case whose Graph tab is hidden; as on the web, the
                           // tab itself is the way in where it shows.
                           if (!(graphTabs?.shows(id) ?? false))
@@ -971,158 +1001,188 @@ class CaseDetails extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
+                // The web's case tabs: Interview, Overview, Documents (with a count), Graph, and
+                // Lawyer once the case has a lawyer request.
                 ListenableBuilder(
                   listenable: graphTabs ?? const _NoGraphTabs(),
-                  builder: (context, _) => _CaseTabs(
-                    keys: [
-                      host?.keyFor('tab-chat'),
-                      host?.keyFor('tab-overview'),
-                      host?.keyFor('tab-docs'),
-                    ],
-                    items: [
-                      (ko ? '대화' : 'Conversation', false, '$path/conversation'),
-                      (
-                        ko ? '개요' : 'Overview',
-                        !showLawyer,
-                        '$path?tab=overview',
-                      ),
-                      (
-                        AppLocalizations.of(context)!.documents,
-                        false,
-                        '$path/documents',
-                      ),
-                      if (graphTabs?.shows(id) ?? false)
-                        (ko ? '관계도' : 'Graph', false, '$path/graph'),
-                      if (showLawyer)
-                        (ko ? '변호사' : 'Lawyer', true, '$path?tab=lawyer'),
-                    ],
+                  builder: (context, _) => _LawyerTabGate(
+                    request: tenant == 'PH' ? null : repo.request,
+                    caseId: id,
+                    builder: (hasRequest) => _CaseTabs(
+                      keys: [
+                        host?.keyFor('tab-chat'),
+                        host?.keyFor('tab-overview'),
+                        host?.keyFor('tab-docs'),
+                      ],
+                      items: [
+                        (ko ? '인터뷰' : 'Interview', tab == 'chat', path),
+                        (
+                          ko ? '개요' : 'Overview',
+                          tab == 'overview',
+                          '$path?tab=overview',
+                        ),
+                        (
+                          c.documentCount == null
+                              ? AppLocalizations.of(context)!.documents
+                              : '${AppLocalizations.of(context)!.documents} ${c.documentCount}',
+                          tab == 'docs',
+                          '$path?tab=docs',
+                        ),
+                        if (graphTabs?.shows(id) ?? false)
+                          (ko ? '관계도' : 'Graph', false, '$path/graph'),
+                        if (showLawyer || hasRequest)
+                          (
+                            ko ? '변호사' : 'Lawyer',
+                            showLawyer,
+                            '$path?tab=lawyer',
+                          ),
+                      ],
+                    ),
                   ),
                 ),
                 Expanded(
-                  child: showLawyer
-                      ? CaseLoad<Json>(
-                          load: () async =>
-                              await repo.request(
-                                    'GET',
-                                    '/client/lawyer-requests?caseId=${Uri.encodeQueryComponent(id)}&limit=5',
-                                  )
-                                  as Json,
-                          render: (page) => _LawyerRequests(
-                            requests: (page['data'] as List)
-                                .whereType<Map>()
-                                .toList(),
-                            repo: repo,
-                            tenant: tenant,
-                            caseId: id,
-                            documents: docs,
-                          ),
-                        )
-                      : ListView(
-                          padding: const EdgeInsets.fromLTRB(22, 26, 22, 32),
-                          children: [
-                            if (attachments case final items?)
-                              StoryAttachmentStatus(
-                                attachments: items,
-                                korean: ko,
-                                onOpen: () => context.push('$path/evidence'),
-                              ),
-                            Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: TextButton.icon(
-                                key: const Key('overview-edit-details'),
-                                onPressed: () => editCaseDetails(
-                                  context,
-                                  repo: repo,
-                                  tenant: tenant,
-                                  item: c,
-                                ),
-                                icon: const Icon(Icons.edit_outlined, size: 18),
-                                label: Text(ko ? '정보 수정' : 'Edit details'),
-                              ),
-                            ),
-                            // What the AI understood from the intake, where the AI is open.
-                            if (aiOpen) ...[
-                              IntakeOverview(
+                  child:
+                      embedded ??
+                      (showLawyer
+                          ? CaseLoad<Json>(
+                              load: () async =>
+                                  await repo.request(
+                                        'GET',
+                                        '/client/lawyer-requests?caseId=${Uri.encodeQueryComponent(id)}&limit=5',
+                                      )
+                                      as Json,
+                              render: (page) => _LawyerRequests(
+                                requests: (page['data'] as List)
+                                    .whereType<Map>()
+                                    .toList(),
                                 repo: repo,
-                                caseId: id,
                                 tenant: tenant,
-                                onOpenChat: () =>
-                                    context.go('$path/conversation'),
-                                onOpenDocument: (doc, name) =>
-                                    _openOriginal(context, docs, id, doc, name),
-                                // The timeline the client keeps, with the intake's events to suggest.
-                                timeline: (generated) => CaseTimeline(
-                                  api: TimelineApi(repo.request),
-                                  caseId: id,
-                                  docs: docs,
-                                  generated: generated,
-                                ),
+                                caseId: id,
+                                documents: docs,
                               ),
-                              const SizedBox(height: 26),
-                            ],
-                            if (c.notes.isNotEmpty) ...[
-                              Eyebrow(AppLocalizations.of(context)!.yourNotes),
-                              const SizedBox(height: 10),
-                              ClientNote(c.notes),
-                              const SizedBox(height: 30),
-                            ],
-                            if (!aiOpen)
-                              CaseLoad<CaseOverview>(
-                                load: () => repo.overview(id),
-                                render: (o) => _CaseChronology(
-                                  overview: o,
-                                  docs: docs,
-                                  caseId: id,
-                                  documentPath: '$path/documents',
-                                  // The timeline the client keeps: the AI's events are in it too.
-                                  timeline: CaseTimeline(
-                                    api: TimelineApi(repo.request),
-                                    caseId: id,
-                                    docs: docs,
-                                    // No AI intake here, so nothing to suggest.
-                                    generated: const [],
+                            )
+                          : ListView(
+                              padding: const EdgeInsets.fromLTRB(
+                                22,
+                                26,
+                                22,
+                                32,
+                              ),
+                              children: [
+                                if (attachments case final items?)
+                                  StoryAttachmentStatus(
+                                    attachments: items,
+                                    korean: ko,
+                                    onOpen: () =>
+                                        context.push('$path/evidence'),
+                                  ),
+                                Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: TextButton.icon(
+                                    key: const Key('overview-edit-details'),
+                                    onPressed: () => editCaseDetails(
+                                      context,
+                                      repo: repo,
+                                      tenant: tenant,
+                                      item: c,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                    ),
+                                    label: Text(ko ? '정보 수정' : 'Edit details'),
                                   ),
                                 ),
-                              ),
-                            const SizedBox(height: 26),
-                            // A lawyer the client already has, invited by email or link.
-                            InviteOwnLawyerCard(
-                              request: repo.request,
-                              caseId: id,
-                              tenant: tenant,
-                            ),
-                            const SizedBox(height: 26),
-                            if (session != null &&
-                                !kIsWeb &&
-                                (defaultTargetPlatform ==
-                                        TargetPlatform.android ||
-                                    defaultTargetPlatform ==
-                                        TargetPlatform.iOS))
-                              CaseSummaryDownload(
-                                session: session!,
-                                caseId: id,
-                                korean: ko,
-                              ),
-                            _CaseActions(
-                              addProof: () async {
-                                if (await showAddProofSheet(
-                                  context,
-                                  documents: docs,
+                                // What the AI understood from the intake, where the AI is open.
+                                if (aiOpen) ...[
+                                  IntakeOverview(
+                                    repo: repo,
+                                    caseId: id,
+                                    tenant: tenant,
+                                    onOpenChat: () => context.go(path),
+                                    onOpenDocument: (doc, name) =>
+                                        _openOriginal(
+                                          context,
+                                          docs,
+                                          id,
+                                          doc,
+                                          name,
+                                        ),
+                                    // The timeline the client keeps, with the intake's events to suggest.
+                                    timeline: (generated) => CaseTimeline(
+                                      api: TimelineApi(repo.request),
+                                      caseId: id,
+                                      docs: docs,
+                                      generated: generated,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 26),
+                                ],
+                                if (c.notes.isNotEmpty) ...[
+                                  Eyebrow(
+                                    AppLocalizations.of(context)!.yourNotes,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  ClientNote(c.notes),
+                                  const SizedBox(height: 30),
+                                ],
+                                if (!aiOpen)
+                                  CaseLoad<CaseOverview>(
+                                    load: () => repo.overview(id),
+                                    render: (o) => _CaseChronology(
+                                      overview: o,
+                                      docs: docs,
+                                      caseId: id,
+                                      documentPath: '$path?tab=docs',
+                                      // The timeline the client keeps: the AI's events are in it too.
+                                      timeline: CaseTimeline(
+                                        api: TimelineApi(repo.request),
+                                        caseId: id,
+                                        docs: docs,
+                                        // No AI intake here, so nothing to suggest.
+                                        generated: const [],
+                                      ),
+                                    ),
+                                  ),
+                                const SizedBox(height: 26),
+                                // A lawyer the client already has, invited by email or link.
+                                InviteOwnLawyerCard(
+                                  request: repo.request,
                                   caseId: id,
                                   tenant: tenant,
-                                )) {
-                                  repo.refresh();
-                                }
-                              },
-                              path: path,
-                              caseId: id,
-                            ),
-                            if (aiOpen) ...[
-                              const SizedBox(height: 22),
-                              overviewDisclaimer(context),
-                            ],
-                          ],
-                        ),
+                                ),
+                                const SizedBox(height: 26),
+                                if (session != null &&
+                                    !kIsWeb &&
+                                    (defaultTargetPlatform ==
+                                            TargetPlatform.android ||
+                                        defaultTargetPlatform ==
+                                            TargetPlatform.iOS))
+                                  CaseSummaryDownload(
+                                    session: session!,
+                                    caseId: id,
+                                    korean: ko,
+                                  ),
+                                _CaseActions(
+                                  addProof: () async {
+                                    if (await showAddProofSheet(
+                                      context,
+                                      documents: docs,
+                                      caseId: id,
+                                      tenant: tenant,
+                                    )) {
+                                      repo.refresh();
+                                    }
+                                  },
+                                  path: path,
+                                  caseId: id,
+                                ),
+                                if (aiOpen) ...[
+                                  const SizedBox(height: 22),
+                                  overviewDisclaimer(context),
+                                ],
+                              ],
+                            )),
                 ),
               ],
             );
@@ -1152,7 +1212,47 @@ Future<void> _openOriginal(
   }
 }
 
-/// Text tabs with a brass underline under the current one.
+/// Whether the case has a lawyer request, asked once, for the Lawyer tab. No answer, no tab.
+class _LawyerTabGate extends StatefulWidget {
+  const _LawyerTabGate({
+    required this.request,
+    required this.caseId,
+    required this.builder,
+  });
+  final CaseRequest? request;
+  final String caseId;
+  final Widget Function(bool hasRequest) builder;
+  @override
+  State<_LawyerTabGate> createState() => _LawyerTabGateState();
+}
+
+class _LawyerTabGateState extends State<_LawyerTabGate> {
+  bool hasRequest = false;
+  @override
+  void initState() {
+    super.initState();
+    final request = widget.request;
+    if (request == null) return;
+    () async {
+      try {
+        final page = await request(
+          'GET',
+          '/client/lawyer-requests?caseId=${Uri.encodeQueryComponent(widget.caseId)}&limit=1',
+        );
+        final rows = page is Map ? page['data'] : null;
+        if (mounted && rows is List && rows.isNotEmpty) {
+          setState(() => hasRequest = true);
+        }
+      } catch (_) {
+        // Couldn't tell: the tab stays hidden, and the case menu still opens it.
+      }
+    }();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(hasRequest);
+}
+
 /// Stands in for the Graph tab's availability when the screen has none: never changes.
 class _NoGraphTabs implements Listenable {
   const _NoGraphTabs();
@@ -1162,6 +1262,7 @@ class _NoGraphTabs implements Listenable {
   void removeListener(VoidCallback listener) {}
 }
 
+/// Text tabs with a brass underline under the current one.
 class _CaseTabs extends StatelessWidget {
   const _CaseTabs({required this.items, this.keys = const []});
   final List<(String, bool, String)> items;
@@ -1276,7 +1377,7 @@ class _CaseActions extends StatelessWidget {
                 Icons.chat_bubble_outline,
                 ko ? '대화' : 'Conversation',
                 ko ? '대화 계속하기' : 'Continue conversation',
-                () => context.push('$path/conversation'),
+                () => context.go(path),
               ),
             ),
             const SizedBox(width: 10),

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilovelawyer_mobile/features/cases/case_pages.dart';
+import 'package:ilovelawyer_mobile/features/graph/case_graph_page.dart';
 
 import 'case_app_fixture.dart';
 
@@ -23,9 +24,9 @@ Future<void> backGesture(
 }
 
 void main() {
-  final chatInput = find.byKey(const Key('conversation-input'));
+  final graph = find.byType(CaseGraphPage);
 
-  testWidgets('Android back preview shows the Overview, then lands there', (
+  testWidgets('Android back preview shows the case page, then lands there', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -33,9 +34,9 @@ void main() {
       final router = await pumpSignedInApp(tester);
       router.go('/cases/uk1?tab=overview');
       await tester.pumpAndSettle();
-      router.go('/cases/uk1/conversation');
+      router.go('/cases/uk1/graph');
       await tester.pumpAndSettle();
-      expect(chatInput, findsOneWidget);
+      expect(graph, findsOneWidget);
       expect(find.byType(CaseDetails), findsNothing);
 
       await backGesture(tester, 'startBackGesture', {
@@ -51,14 +52,14 @@ void main() {
         'swipeEdge': 0,
       });
       await tester.pump();
-      // While the finger is down, both screens are drawn: the chat on
-      // top and the Overview it goes back to underneath.
-      expect(chatInput, findsOneWidget);
+      // While the finger is down, both screens are drawn: the Graph on
+      // top and the case page it goes back to underneath.
+      expect(graph, findsOneWidget);
       expect(find.byType(CaseDetails), findsOneWidget);
 
       await backGesture(tester, 'commitBackGesture');
       await tester.pumpAndSettle();
-      expect(chatInput, findsNothing);
+      expect(graph, findsNothing);
       expect(find.byType(CaseDetails), findsOneWidget);
     } finally {
       debugDefaultTargetPlatformOverride = null;

@@ -4,6 +4,7 @@ import '../features/cases/case_followup.dart';
 import '../features/lawyers/lawyers.dart';
 import 'package:file_selector/file_selector.dart';
 import 'client_site.dart';
+import '../core/monitoring/error_reporting.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -17,7 +18,6 @@ import '../features/cases/client_shell.dart';
 import '../features/cases/case_repository.dart';
 import '../features/cases/create_case.dart';
 import '../features/cases/conversation_repository.dart';
-import '../features/cases/conversation_page.dart';
 import '../features/cases/unsent_text.dart';
 import '../features/cases/story_review.dart';
 import '../features/cases/story_attachments.dart';
@@ -174,7 +174,8 @@ class _ClientAppState extends State<ClientApp> {
     draft = const IntakeDraft();
     resumeReview = false;
     final path = '/cases/${Uri.encodeComponent(caseId)}';
-    router.go(queuedFiles.isEmpty ? '$path/conversation' : '$path/documents');
+    // Files still to upload open the case on its Documents tab, which takes them.
+    router.go(queuedFiles.isEmpty ? path : '$path?tab=docs');
   }
 
   List<XFile> takeProof(String id) {
@@ -193,23 +194,17 @@ class _ClientAppState extends State<ClientApp> {
 
   bool get native => widget.connectAccount ?? session.supportsNativeAuth;
 
-  /// One case's own address, /cases/:id (not /cases/new or /cases/intake).
-  static final caseHome = RegExp(r'^/cases/(?!(?:new|intake)$)[A-Za-z0-9_-]+$');
-  bool routerReady = false;
-
-  /// The address on screen now, or null before the router's first page.
-  String? get shownLocation {
-    if (!routerReady) return null;
-    final shown = router.routerDelegate.currentConfiguration;
-    return shown.isEmpty ? null : shown.uri.toString();
-  }
-
   static final casePath = RegExp(
-    r'^/cases(?:/(?:new|[A-Za-z0-9_-]+)(?:/(?:documents|questions|evidence|story|conversation|map))?)?$',
+    r'^/cases(?:/(?:new|[A-Za-z0-9_-]+)(?:/(?:documents|questions|evidence|story|conversation|map|graph))?)?$',
+  );
+
+  /// The removed conversations page's old addresses.
+  static final conversationsPath = RegExp(
+    r'^/conversations(?:/[A-Za-z0-9_-]+)?$',
   );
   bool protected(String path) =>
       casePath.hasMatch(path) ||
-      RegExp(r'^/conversations(?:/[A-Za-z0-9_-]+)?$').hasMatch(path) ||
+      conversationsPath.hasMatch(path) ||
       path == '/settings' ||
       path == '/support' ||
       RegExp(r'^/lawyers(?:/[A-Za-z0-9_-]+)?$').hasMatch(path);
@@ -259,6 +254,7 @@ class _ClientAppState extends State<ClientApp> {
     graphTabs = GraphAvailability(graphs);
     if (native) session.restore();
     router = GoRouter(
+      observers: [sentryNavigatorObserver],
       refreshListenable: session,
       redirect: (_, s) {
         final path = s.uri.path;
@@ -286,23 +282,27 @@ class _ClientAppState extends State<ClientApp> {
               queryParameters: {'next': next},
             ).toString();
           }
-          if (casePath.hasMatch(path) &&
-              s.uri.queryParameters['tab'] == 'docs' &&
-              RegExp(r'^/cases/[^/]+$').hasMatch(path)) {
-            return '$path/documents';
+          // Documents is a tab of the case page now, as on the web: the old page's address
+          // opens it there.
+          final documentsPage = RegExp(
+            r'^(/cases/[^/]+)/documents$',
+          ).firstMatch(path);
+          if (documentsPage != null && path != '/cases/new/documents') {
+            return '${documentsPage.group(1)}?tab=docs';
           }
-          // A link to a case (or its old ?tab=chat) opens its conversation. Back from one of
-          // the case's screens lands on that same address, already on screen: there it
-          // stays the case Overview, so a refresh mustn't send it to the chat.
-          final tab = s.uri.queryParameters['tab'];
-          if (caseHome.hasMatch(path) &&
-              (tab == null || tab == 'chat') &&
-              s.uri.toString() != shownLocation) {
-            final rest = {...s.uri.queryParameters}..remove('tab');
-            return Uri(
-              path: '$path/conversation',
-              queryParameters: rest.isEmpty ? null : rest,
-            ).toString();
+          // The case's conversation is its Interview tab now, and the account conversations
+          // page is gone: their old addresses open the case, or the case list.
+          final conversationPage = RegExp(
+            r'^(/cases/[^/]+)/conversation$',
+          ).firstMatch(path);
+          if (conversationPage != null && path != '/cases/new/conversation') {
+            return conversationPage.group(1);
+          }
+          if (conversationsPath.hasMatch(path)) return '/cases';
+          // The graph is its own screen, as on the web: a link to the case's Graph tab opens it.
+          if (RegExp(r'^/cases/(?!new$)[^/]+$').hasMatch(path) &&
+              s.uri.queryParameters['tab'] == 'graph') {
+            return '$path/graph';
           }
           return null;
         }
@@ -538,21 +538,6 @@ class _ClientAppState extends State<ClientApp> {
                 ),
         ),
         GoRoute(
-          path: '/conversations',
-          builder: (_, _) => ConversationListPage(
-            repo: conversations,
-            filipino: replyLanguage == 'tl',
-          ),
-          routes: [
-            GoRoute(
-              path: ':conversationId',
-              builder: (_, s) => conversationPage(
-                conversationId: s.pathParameters['conversationId'],
-              ),
-            ),
-          ],
-        ),
-        GoRoute(
           path: '/cases',
           builder: (_, s) => MyCases(
             documents: documents,
@@ -573,52 +558,47 @@ class _ClientAppState extends State<ClientApp> {
                 onSaveDraft: saveDraft,
               ),
             ),
+            // New case is the story, as on the web (ilovelawyer-client cases/new); `?mode=form` opens
+            // the form.
             GoRoute(
               path: 'new',
-              builder: (_, s) =>
-                  !const {
-                    'form',
-                    'story',
-                  }.contains(s.uri.queryParameters['mode'])
-                  ? conversationPage()
-                  : CreateCase(
-                      initialDraft: draft,
-                      onReviewConsent: (context) =>
-                          reviewVoiceConsent(context, session),
-                      confirmConsent: (ctx) =>
-                          confirmStoryConsent(ctx, session),
-                      confirmRecording: (ctx) =>
-                          confirmStoryConsent(ctx, session, recording: true),
-                      onStoryChanged: (story) =>
-                          draft = draft.copyWith(story: story),
-                      onStoryCreated: (id, files, story) {
-                        storyTexts[id] = story;
-                        if (files.isNotEmpty) {
-                          storyAttachments.putIfAbsent(
-                            id,
-                            () => StoryAttachments(id, documents, files),
-                          );
-                        }
-                        draft = const IntakeDraft();
-                        resumeReview = false;
-                        router.replace(
-                          '/cases/${Uri.encodeComponent(id)}/story',
-                        );
-                      },
-                      onCreated: caseCreated,
-                      preferForm: s.uri.queryParameters['mode'] == 'form',
-                      repo: cases,
-                      tenant: session.tenantCode!,
-                      openClient: openDestination,
-                    ),
+              builder: (_, s) => CreateCase(
+                initialDraft: draft,
+                onReviewConsent: (context) =>
+                    reviewVoiceConsent(context, session),
+                confirmConsent: (ctx) => confirmStoryConsent(ctx, session),
+                confirmRecording: (ctx) =>
+                    confirmStoryConsent(ctx, session, recording: true),
+                onStoryChanged: (story) => draft = draft.copyWith(story: story),
+                onStoryCreated: (id, files, story) {
+                  storyTexts[id] = story;
+                  if (files.isNotEmpty) {
+                    storyAttachments.putIfAbsent(
+                      id,
+                      () => StoryAttachments(id, documents, files),
+                    );
+                  }
+                  draft = const IntakeDraft();
+                  resumeReview = false;
+                  router.replace('/cases/${Uri.encodeComponent(id)}/story');
+                },
+                onCreated: caseCreated,
+                preferForm: s.uri.queryParameters['mode'] == 'form',
+                repo: cases,
+                tenant: session.tenantCode!,
+                openClient: openDestination,
+              ),
             ),
             GoRoute(
               path: ':id',
-              // The case itself is its Overview, so back from any of its tabs (Documents,
-              // Graph, Conversation) lands here. The chat is at /cases/:id/conversation.
               builder: (_, s) {
                 final id = s.pathParameters['id']!;
-                final tab = s.uri.queryParameters['tab'];
+                // A case opens on its tabbed page, on the Interview unless a link names a tab,
+                // as the web's case page does (?tab=chat|overview|docs|lawyer). Graph is its own
+                // screen, at /cases/:id/graph.
+                const tabs = {'chat', 'overview', 'docs', 'lawyer'};
+                final asked = s.uri.queryParameters['tab'];
+                final tab = tabs.contains(asked) ? asked! : 'chat';
                 return CaseDetails(
                   session: session,
                   key: ValueKey(id),
@@ -628,17 +608,20 @@ class _ClientAppState extends State<ClientApp> {
                   tenant: session.tenantCode!,
                   openClient: openDestination,
                   id: id,
-                  showLawyer: tab == 'lawyer',
+                  tab: tab,
                   attachments: storyAttachments[id],
                   tour: tours,
+                  documentsTab: () => CaseDocuments(
+                    caseId: id,
+                    embedded: true,
+                    tenant: session.tenantCode,
+                    repository: documents,
+                    takeInitialFiles: () => takeProof(id),
+                  ),
+                  unsent: unsentText,
                 );
               },
               routes: [
-                GoRoute(
-                  path: 'conversation',
-                  builder: (_, s) =>
-                      conversationPage(caseId: s.pathParameters['id']),
-                ),
                 // The old Case map screen: the graph is the one screen now, as on the web.
                 GoRoute(
                   path: 'map',
@@ -657,8 +640,9 @@ class _ClientAppState extends State<ClientApp> {
                       korean:
                           session.tenantCode == 'KR' &&
                           Localizations.localeOf(ctx).languageCode == 'ko',
+                      // The Questions step, as the web's story goes on to (cases/[id]/questions).
                       onQuestions: () => router.push(
-                        '/cases/${Uri.encodeComponent(id)}/conversation',
+                        '/cases/${Uri.encodeComponent(id)}/questions',
                       ),
                       onEvidence: () => router.push(
                         '/cases/${Uri.encodeComponent(id)}/evidence',
@@ -676,8 +660,18 @@ class _ClientAppState extends State<ClientApp> {
                 ),
                 GoRoute(
                   path: 'questions',
-                  builder: (_, s) =>
-                      conversationPage(caseId: s.pathParameters['id']),
+                  builder: (_, s) => CaseQuestions(
+                    key: ValueKey(s.pathParameters['id']),
+                    caseId: s.pathParameters['id']!,
+                    tenant: session.tenantCode!,
+                    request: session.request,
+                    openClient: openDestination,
+                    onCaseChanged: cases.refresh,
+                    onReviewConsent: (context) =>
+                        reviewVoiceConsent(context, session),
+                    confirmRecording: (ctx) =>
+                        confirmStoryConsent(ctx, session, recording: true),
+                  ),
                 ),
                 GoRoute(
                   path: 'evidence',
@@ -716,61 +710,11 @@ class _ClientAppState extends State<ClientApp> {
                         ensureConversationConsent(ctx, session),
                   ),
                 ),
-                GoRoute(
-                  path: 'documents',
-                  builder: (_, s) => CaseDocuments(
-                    caseId: s.pathParameters['id']!,
-                    inCaseWorkspace: true,
-                    tenant: session.tenantCode,
-                    repository: documents,
-                    takeInitialFiles: () => takeProof(s.pathParameters['id']!),
-                  ),
-                ),
               ],
             ),
           ],
         ),
       ],
-    );
-    routerReady = true;
-  }
-
-  Widget conversationPage({String? caseId, String? conversationId}) {
-    final fresh = caseId == null && conversationId == null;
-    return ConversationPage(
-      key: ValueKey((
-        session.tenantCode,
-        session.userId,
-        caseId,
-        conversationId,
-      )),
-      repo: conversations,
-      cases: cases,
-      documents: documents,
-      tenant: session.tenantCode!,
-      caseId: caseId,
-      conversationId: conversationId,
-      initialLanguage: session.tenantCode == 'PH' ? replyLanguage : null,
-      onLanguageChanged: (value) => replyLanguage = value,
-      initialDraft: fresh ? draft : const IntakeDraft(),
-      onStarted: fresh
-          ? (id) {
-              draft = const IntakeDraft();
-              resumeReview = false;
-              router.replace('/conversations/${Uri.encodeComponent(id)}');
-            }
-          : null,
-      onManual: fresh
-          ? (value) {
-              draft = value;
-              router.push('/cases/new?mode=form');
-            }
-          : null,
-      confirmConsent: (ctx) => ensureConversationConsent(ctx, session),
-      confirmRecording: (ctx) =>
-          confirmStoryConsent(ctx, session, recording: true),
-      reviewConsent: (ctx) => reviewVoiceConsent(ctx, session),
-      unsent: unsentText,
     );
   }
 

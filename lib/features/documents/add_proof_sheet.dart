@@ -12,6 +12,10 @@ import '../../core/network/api_client.dart';
 import 'documents_repository.dart';
 import 'proof_email_picker.dart';
 
+/// Where the sheet starts when a suggestion's own button opened it, as the web's suggestion card
+/// does: a file picker, the memo recorder, Gmail, or a saved email (PDF or text).
+enum ProofStart { file, memo, email, savedEmail }
+
 Future<bool> showAddProofSheet(
   BuildContext context, {
   required DocumentsRepository documents,
@@ -20,6 +24,7 @@ Future<bool> showAddProofSheet(
   String? suggestionId,
   bool stagingOnly = false,
   bool addOriginalEmail = false,
+  ProofStart? start,
   Future<bool> Function(BuildContext)? confirmRecording,
 }) async {
   var changed = false;
@@ -37,6 +42,7 @@ Future<bool> showAddProofSheet(
         suggestionId: suggestionId,
         stagingOnly: stagingOnly,
         addOriginalEmail: addOriginalEmail,
+        start: start,
         confirmRecording: confirmRecording,
         onSaved: () => changed = true,
       ),
@@ -55,9 +61,11 @@ class AddProofSheet extends StatefulWidget {
     this.suggestionId,
     this.stagingOnly = false,
     this.addOriginalEmail = false,
+    this.start,
     this.confirmRecording,
   });
   final DocumentsRepository documents;
+  final ProofStart? start;
   final String caseId, tenant;
   final String? suggestionId;
   final VoidCallback onSaved;
@@ -117,7 +125,23 @@ class _AddProofState extends State<AddProofSheet> {
         }
       }
       if (mounted) await refresh();
-      if (mounted && widget.addOriginalEmail) await addEmail();
+      if (!mounted) return;
+      if (widget.addOriginalEmail) {
+        await addEmail();
+      } else {
+        switch (widget.start) {
+          case ProofStart.file:
+            await pick();
+          case ProofStart.memo:
+            await recordMemo();
+          case ProofStart.email:
+            await addEmail();
+          case ProofStart.savedEmail:
+            await pickSavedEmail();
+          case null:
+            break;
+        }
+      }
     });
   }
 
@@ -257,6 +281,30 @@ class _AddProofState extends State<AddProofSheet> {
     if (mounted) await refresh();
   }
 
+  Future<void> recordMemo() async {
+    final clip = await showDialog<XFile>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const ProofMemo(),
+    );
+    if (clip != null && mounted) await stageFiles([clip]);
+  }
+
+  /// A saved copy of an email, as a PDF or text file.
+  Future<void> pickSavedEmail() async {
+    final files = await openFiles(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: 'Email',
+          extensions: ['pdf', 'txt'],
+          mimeTypes: ['application/pdf', 'text/plain'],
+          uniformTypeIdentifiers: ['com.adobe.pdf', 'public.plain-text'],
+        ),
+      ],
+    );
+    await stageFiles(files);
+  }
+
   Future<void> addEmail() async {
     if (widget.tenant == 'KR') {
       final choose = await showDialog<bool>(
@@ -281,19 +329,7 @@ class _AddProofState extends State<AddProofSheet> {
           ],
         ),
       );
-      if (choose == true && mounted) {
-        final files = await openFiles(
-          acceptedTypeGroups: const [
-            XTypeGroup(
-              label: 'Email',
-              extensions: ['pdf', 'txt'],
-              mimeTypes: ['application/pdf', 'text/plain'],
-              uniformTypeIdentifiers: ['com.adobe.pdf', 'public.plain-text'],
-            ),
-          ],
-        );
-        await stageFiles(files);
-      }
+      if (choose == true && mounted) await pickSavedEmail();
       return;
     }
     final staged = await pickProofEmail(
@@ -398,16 +434,7 @@ class _AddProofState extends State<AddProofSheet> {
               OutlinedButton.icon(
                 icon: const Icon(Icons.mic_none),
                 label: Text(t('Voice memo', '음성 메모')),
-                onPressed: busy
-                    ? null
-                    : () => run(() async {
-                        final clip = await showDialog<XFile>(
-                          context: context,
-                          barrierDismissible: false,
-                          builder: (_) => const ProofMemo(),
-                        );
-                        if (clip != null && mounted) await stageFiles([clip]);
-                      }),
+                onPressed: busy ? null : () => run(recordMemo),
               ),
               OutlinedButton.icon(
                 onPressed: busy

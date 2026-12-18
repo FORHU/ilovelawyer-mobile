@@ -262,6 +262,83 @@ void main() {
     },
   );
 
+  testWidgets(
+    'what we understood says a reply is being written until it arrives',
+    (tester) async {
+      final reply = Completer<Object?>();
+      final repo = CaseRepository((method, path, {body}) async {
+        if (path.endsWith('/intake')) {
+          return {
+            'status': 'READY',
+            'storySoFar': [
+              {'id': 'a', 'kind': 'FACT', 'text': 'Your deposit was kept.'},
+            ],
+          };
+        }
+        if (path.endsWith('/questions')) return reply.future;
+        if (path.endsWith('/story/facts')) return {'facts': []};
+        return {'id': 'c1', 'title': 'Deposit', 'documents': []};
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StoryReview(
+            repo: repo,
+            caseId: 'c1',
+            korean: false,
+            story: 'My landlord kept my deposit.',
+            onOpen: () {},
+            onQuestions: () async {},
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Here’s your story so far'), findsOneWidget);
+      expect(find.byKey(const Key('story-reply-loading')), findsOneWidget);
+      expect(find.text('Writing a reply to your story…'), findsOneWidget);
+      reply.complete({
+        'status': 'OPEN',
+        'messages': [
+          {'id': 'm1', 'role': 'user', 'text': 'My story'},
+          {'id': 'm2', 'role': 'assistant', 'text': 'I understand. When?'},
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('story-reply-loading')), findsNothing);
+      expect(find.text('I understand. When?'), findsOneWidget);
+    },
+  );
+
+  testWidgets('the reply status goes when the reply could not be fetched', (
+    tester,
+  ) async {
+    final repo = CaseRepository((method, path, {body}) async {
+      if (path.endsWith('/intake')) {
+        return {'status': 'READY', 'storySoFar': []};
+      }
+      if (path.endsWith('/questions')) throw StateError('offline');
+      if (path.endsWith('/story/facts')) return {'facts': []};
+      return {'id': 'c1', 'title': 'Deposit', 'documents': []};
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StoryReview(
+          repo: repo,
+          caseId: 'c1',
+          korean: false,
+          story: 'My landlord kept my deposit.',
+          onOpen: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('story-reply-loading')), findsOneWidget);
+    // One retry after a second, then it gives up: the Questions step asks again.
+    await pumpFor(tester, const Duration(seconds: 2));
+    expect(find.byKey(const Key('story-reply-loading')), findsNothing);
+  });
+
   testWidgets('a fix is sent into the case conversation and read again', (
     tester,
   ) async {
