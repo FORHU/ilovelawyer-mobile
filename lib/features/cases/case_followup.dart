@@ -51,7 +51,7 @@ class _FollowupFrame extends StatelessWidget {
                   Flexible(
                     child: TextButton.icon(
                       icon: const Icon(Icons.arrow_back, size: 16),
-                      onPressed: () => context.go(home),
+                      onPressed: () => context.go('$home/conversation'),
                       label: Text(
                         _copy(context, 'Your case', '내 사건'),
                         style: const TextStyle(
@@ -531,7 +531,7 @@ class _QuestionsState extends State<CaseQuestions> {
       const SizedBox(height: 10),
       OutlinedButton(
         style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-        onPressed: () => context.go(home),
+        onPressed: () => context.go('$home/conversation'),
         child: Text(t('Open my case', '내 사건 열기')),
       ),
     ],

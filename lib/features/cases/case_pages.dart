@@ -361,7 +361,9 @@ class _CaseFolder extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         onTap:
             onTap ??
-            () => context.push('/cases/${Uri.encodeComponent(item.id)}'),
+            () => context.push(
+              '/cases/${Uri.encodeComponent(item.id)}/conversation',
+            ),
         child: FolderCover(
           item.title,
           menu: menu,
@@ -837,7 +839,9 @@ class CaseDetails extends StatelessWidget {
             final host = CaseTourHost.maybeOf(context);
             List<TourStep> tourSteps() =>
                 caseTourSteps(ko: ko, ai: aiOpen, lawyers: tenant != 'PH');
-            if (!showLawyer) {
+            // Not while another of the case's screens is open on top of it: the tour
+            // starts when the Overview itself is on screen.
+            if (!showLawyer && (ModalRoute.of(context)?.isCurrent ?? true)) {
               host?.firstVisit(
                 steps: tourSteps,
                 countCases: () async => (await repo.list()).length,
@@ -1042,7 +1046,8 @@ class CaseDetails extends StatelessWidget {
                                 repo: repo,
                                 caseId: id,
                                 tenant: tenant,
-                                onOpenChat: () => context.go(path),
+                                onOpenChat: () =>
+                                    context.go('$path/conversation'),
                                 onOpenDocument: (doc, name) =>
                                     _openOriginal(context, docs, id, doc, name),
                                 // The timeline the client keeps, with the intake's events to suggest.

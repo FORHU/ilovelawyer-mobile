@@ -639,7 +639,7 @@ class _LibraryState extends State<_LibraryScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     TextButton(
-                      onPressed: () => context.go(casePath),
+                      onPressed: () => context.go('$casePath/conversation'),
                       child: Text(label(context, 'Interview', '인터뷰')),
                     ),
                     TextButton(

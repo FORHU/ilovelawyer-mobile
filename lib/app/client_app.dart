@@ -170,7 +170,7 @@ class _ClientAppState extends State<ClientApp> {
     draft = const IntakeDraft();
     resumeReview = false;
     final path = '/cases/${Uri.encodeComponent(caseId)}';
-    router.go(queuedFiles.isEmpty ? path : '$path/documents');
+    router.go(queuedFiles.isEmpty ? '$path/conversation' : '$path/documents');
   }
 
   List<XFile> takeProof(String id) {
@@ -188,6 +188,18 @@ class _ClientAppState extends State<ClientApp> {
   }
 
   bool get native => widget.connectAccount ?? session.supportsNativeAuth;
+
+  /// One case's own address, /cases/:id (not /cases/new or /cases/intake).
+  static final caseHome = RegExp(r'^/cases/(?!(?:new|intake)$)[A-Za-z0-9_-]+$');
+  bool routerReady = false;
+
+  /// The address on screen now, or null before the router's first page.
+  String? get shownLocation {
+    if (!routerReady) return null;
+    final shown = router.routerDelegate.currentConfiguration;
+    return shown.isEmpty ? null : shown.uri.toString();
+  }
+
   static final casePath = RegExp(
     r'^/cases(?:/(?:new|[A-Za-z0-9_-]+)(?:/(?:documents|questions|evidence|story|conversation|map))?)?$',
   );
@@ -274,6 +286,19 @@ class _ClientAppState extends State<ClientApp> {
               s.uri.queryParameters['tab'] == 'docs' &&
               RegExp(r'^/cases/[^/]+$').hasMatch(path)) {
             return '$path/documents';
+          }
+          // A link to a case (or its old ?tab=chat) opens its conversation. Back from one of
+          // the case's screens lands on that same address, already on screen: there it
+          // stays the case Overview, so a refresh mustn't send it to the chat.
+          final tab = s.uri.queryParameters['tab'];
+          if (caseHome.hasMatch(path) &&
+              (tab == null || tab == 'chat') &&
+              s.uri.toString() != shownLocation) {
+            final rest = {...s.uri.queryParameters}..remove('tab');
+            return Uri(
+              path: '$path/conversation',
+              queryParameters: rest.isEmpty ? null : rest,
+            ).toString();
           }
           return null;
         }
@@ -585,13 +610,11 @@ class _ClientAppState extends State<ClientApp> {
             ),
             GoRoute(
               path: ':id',
+              // The case itself is its Overview, so back from any of its tabs (Documents,
+              // Graph, Conversation) lands here. The chat is at /cases/:id/conversation.
               builder: (_, s) {
                 final id = s.pathParameters['id']!;
                 final tab = s.uri.queryParameters['tab'];
-                final overview = tab == 'overview' || tab == 'lawyer';
-                if (s.uri.pathSegments.length == 2 && !overview) {
-                  return conversationPage(caseId: id);
-                }
                 return CaseDetails(
                   session: session,
                   key: ValueKey(id),
@@ -705,6 +728,7 @@ class _ClientAppState extends State<ClientApp> {
         ),
       ],
     );
+    routerReady = true;
   }
 
   Widget conversationPage({String? caseId, String? conversationId}) {
