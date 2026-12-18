@@ -95,10 +95,54 @@ class UploadControl {
   }
 }
 
+/// One open evidence gap on a case ("need the bank statement"), from GET
+/// /client/cases/:id/missing-evidence.
+class EvidenceGap {
+  const EvidenceGap({
+    required this.id,
+    required this.label,
+    this.detail,
+    this.filledByDocumentId,
+  });
+  factory EvidenceGap.fromJson(Map<String, dynamic> json) => EvidenceGap(
+    id: json['id'] as String,
+    label: json['label'] as String? ?? '',
+    detail: json['detail'] as String?,
+    filledByDocumentId: json['filledByDocumentId'] as String?,
+  );
+  final String id, label;
+  final String? detail;
+
+  /// The document the client added for it, if any.
+  final String? filledByDocumentId;
+}
+
+/// The case's open gaps, and the AI's pick of the one most worth adding next with its ask.
+class MissingEvidence {
+  const MissingEvidence(this.gaps, {this.nextId, this.message});
+  final List<EvidenceGap> gaps;
+  final String? nextId, message;
+
+  /// The suggested gap, if the AI picked one that's in the list.
+  EvidenceGap? get next => gaps.where((g) => g.id == nextId).firstOrNull;
+
+  /// The gap this document was added for, if any.
+  EvidenceGap? filledBy(String documentId) =>
+      gaps.where((g) => g.filledByDocumentId == documentId).firstOrNull;
+}
+
 class PendingEvidence {
-  PendingEvidence(this.file, this.folder, {this.folderId});
+  PendingEvidence(
+    this.file,
+    this.folder, {
+    this.folderId,
+    this.missingEvidenceId,
+  });
   final XFile file;
   final String? folder;
+
+  /// The evidence gap this file answers: the API links them when it's added to the case.
+  final String? missingEvidenceId;
 
   /// The nested folder it goes into once it's on the case (null = the top level).
   final String? folderId;
@@ -106,6 +150,10 @@ class PendingEvidence {
   Object? _created;
   String? _uploadedKey;
   int? _length;
+
+  /// Set once a file over [DocumentsRepository.largeFileBytes] is in storage through the
+  /// uploads routes, so its confirmation goes to the same routes on a retry.
+  bool _inParts = false;
   String get contentType =>
       file.mimeType ?? lookupMimeType(file.name) ?? 'application/octet-stream';
   bool get needsConfirmation => _uploadedKey != null;
@@ -145,6 +193,47 @@ class _StoragePut extends http.BaseRequest implements http.Abortable {
   }
 }
 
+/// One part of a file sent in parts: the bytes from [start] to [end] of the file, PUT to the
+/// part's own address. The storage answers with an ETag that the API needs to put the parts
+/// together.
+class _PartPut extends http.BaseRequest implements http.Abortable {
+  _PartPut(
+    Uri url,
+    this.file,
+    this.start,
+    this.end,
+    this.control,
+    this.progress,
+  ) : super('PUT', url) {
+    contentLength = end - start;
+    followRedirects = false;
+  }
+  final XFile file;
+  final int start, end;
+  final UploadControl control;
+  final void Function(int) progress;
+  @override
+  Future<void> get abortTrigger => control.onCancel;
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    var sent = 0;
+    return http.ByteStream(
+      file.openRead(start, end).map((bytes) {
+        control.ensureActive();
+        sent += bytes.length;
+        progress(sent);
+        return bytes;
+      }),
+    );
+  }
+}
+
+/// Files over this size go to the API's uploads routes, which hand out a part address for
+/// each 100 MB (S3 multipart) and keep the grant for up to a day, so a long upload on a slow
+/// line doesn't run out of time. The API has no size limit, and neither does the app.
+const largeFileBytes = 100 * 1024 * 1024;
+
 class DocumentsRepository {
   DocumentsRepository({
     required this.request,
@@ -153,8 +242,16 @@ class DocumentsRepository {
     this.currentUserId,
     http.Client Function()? storageClient,
     Future<bool> Function(Uri)? launchOriginal,
+    this.largeFiles = largeFileBytes,
+    this.partRetryDelay = const Duration(seconds: 2),
   }) : _storageClient = storageClient ?? http.Client.new,
        _launchOriginal = launchOriginal;
+
+  /// Files larger than this go up in parts ([largeFileBytes] outside tests).
+  final int largeFiles;
+
+  /// The wait before a failed part is sent again, longer after each try.
+  final Duration partRetryDelay;
   final DocumentsRequest request;
   final Uri apiOrigin;
   final Uri Function() clientWebOrigin;
@@ -296,6 +393,20 @@ class DocumentsRepository {
     bool evidenceDraft = false,
   }) async {
     final stageDraft = evidenceDraft || suggestionId != null;
+    // A gap answer goes up in one piece, since only that route links it to the gap.
+    if (!stageDraft &&
+        item.missingEvidenceId == null &&
+        (item._inParts ||
+            (!item.needsConfirmation &&
+                (item._length ??= await item.file.length()) > largeFiles))) {
+      return _uploadLarge(
+        caseId,
+        item,
+        control,
+        progress: progress,
+        confirming: confirming,
+      );
+    }
     final path = stageDraft
         ? '${_case(caseId)}/evidence/drafts'
         : '${_case(caseId)}/documents';
@@ -362,23 +473,7 @@ class DocumentsRepository {
         },
       );
       final key = grant[stageDraft ? 'id' : 'key'] as String;
-      final signedUrl = Uri.parse(grant['uploadUrl'] as String);
-      final localStorage =
-          kDebugMode &&
-          apiOrigin.scheme == 'http' &&
-          signedUrl.scheme == 'http' &&
-          apiOrigin.host == signedUrl.host &&
-          const {
-            '127.0.0.1',
-            'localhost',
-            '::1',
-            '10.0.2.2',
-          }.contains(apiOrigin.host);
-      if ((signedUrl.scheme != 'https' && !localStorage) ||
-          signedUrl.host.isEmpty ||
-          signedUrl.userInfo.isNotEmpty) {
-        throw const DocumentActionException(DocumentProblem.secureAddress);
-      }
+      final signedUrl = _storageAddress(grant['uploadUrl'] as String);
       control.ensureActive();
       final client = _storageClient();
       try {
@@ -420,9 +515,250 @@ class DocumentsRepository {
         'contentType': item.contentType,
         'fileSize': size,
         if (item.folder != null) 'category': item.folder,
+        'missingEvidenceId': ?item.missingEvidenceId,
       },
     );
     return created is Map ? created.cast<String, dynamic>() : null;
+  }
+
+  /// The case's open evidence gaps. Null where the API won't say (the AI is off for this
+  /// site, or the client hasn't agreed to it): the screen then shows no suggestion.
+  Future<MissingEvidence?> missingEvidence(String caseId) async {
+    try {
+      final result = await request('GET', '${_case(caseId)}/missing-evidence');
+      if (result is! Map) return null;
+      final suggestion = result['suggestion'];
+      return MissingEvidence(
+        [
+          for (final g
+              in (result['gaps'] as List? ?? const []).whereType<Map>())
+            EvidenceGap.fromJson(g.cast<String, dynamic>()),
+        ],
+        nextId: suggestion is Map ? suggestion['gapId'] as String? : null,
+        message: suggestion is Map ? suggestion['message'] as String? : null,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Uri _storageAddress(String address) {
+    final url = Uri.parse(address);
+    final localStorage =
+        kDebugMode &&
+        apiOrigin.scheme == 'http' &&
+        url.scheme == 'http' &&
+        apiOrigin.host == url.host &&
+        const {
+          '127.0.0.1',
+          'localhost',
+          '::1',
+          '10.0.2.2',
+        }.contains(apiOrigin.host);
+    if ((url.scheme != 'https' && !localStorage) ||
+        url.host.isEmpty ||
+        url.userInfo.isNotEmpty) {
+      throw const DocumentActionException(DocumentProblem.secureAddress);
+    }
+    return url;
+  }
+
+  /// A file over [largeFiles], through the same uploads routes as the web app: the API hands
+  /// out a part address for each part, the phone sends three parts at a time (each tried up
+  /// to three times), then asks the API to put them together and adds the file to the case.
+  /// A cancel or failure before that tells the API to drop the parts already sent.
+  Future<Map<String, dynamic>?> _uploadLarge(
+    String caseId,
+    PendingEvidence item,
+    UploadControl control, {
+    required void Function(int, int) progress,
+    required void Function() confirming,
+  }) async {
+    final path = '${_case(caseId)}/uploads';
+    final file = item.file;
+    final size = item._length ??= await file.length();
+    control.ensureActive();
+    if (!item.needsConfirmation) {
+      final grant = await request(
+        'POST',
+        '$path/presign',
+        body: {
+          'files': [
+            {
+              'filename': file.name,
+              'contentType': item.contentType,
+              'fileSize': size,
+              'folderId': ?item.folderId,
+            },
+          ],
+        },
+      );
+      final granted = ((grant as Map)['items'] as List).first as Map;
+      final key = granted['key'] as String;
+      final multipart = granted['multipart'] as Map?;
+      String? uploadId;
+      try {
+        if (multipart == null) {
+          // The API sends a file this size in one piece only if its own threshold is higher.
+          final url = _storageAddress(granted['uploadUrl'] as String);
+          control.ensureActive();
+          final client = _storageClient();
+          try {
+            final response = await client.send(
+              _StoragePut(url, file, size, item.contentType, control, progress),
+            );
+            await response.stream.drain<void>();
+            if (response.statusCode < 200 || response.statusCode >= 300) {
+              throw const DocumentActionException(
+                DocumentProblem.storageFailed,
+              );
+            }
+          } finally {
+            client.close();
+          }
+        } else {
+          uploadId = multipart['uploadId'] as String;
+          final partSize = multipart['partSize'] as int;
+          final parts = [
+            for (final p in (multipart['parts'] as List).cast<Map>())
+              (
+                number: p['partNumber'] as int,
+                url: _storageAddress(p['url'] as String),
+              ),
+          ]..sort((a, b) => a.number.compareTo(b.number));
+          final sent = List.filled(parts.length, 0);
+          final tags = <int, String>{};
+          var next = 0;
+          var failed = false;
+          Future<void> worker() async {
+            while (!failed && next < parts.length) {
+              final index = next++;
+              final part = parts[index];
+              final start = (part.number - 1) * partSize;
+              final end = start + partSize > size ? size : start + partSize;
+              try {
+                tags[part.number] = await _sendPart(
+                  part.url,
+                  file,
+                  start,
+                  end,
+                  control,
+                  (bytes) {
+                    sent[index] = bytes;
+                    progress(sent.fold(0, (a, b) => a + b), size);
+                  },
+                );
+              } catch (_) {
+                failed = true;
+                rethrow;
+              }
+            }
+          }
+
+          await Future.wait([
+            for (var i = 0; i < 3; i++) worker(),
+          ], eagerError: true);
+          control.ensureActive();
+          await request(
+            'POST',
+            '$path/multipart/complete',
+            body: {
+              'key': key,
+              'uploadId': uploadId,
+              'parts': [
+                for (final p in parts)
+                  {'partNumber': p.number, 'etag': tags[p.number]},
+              ],
+            },
+          );
+        }
+      } catch (_) {
+        // Nothing is on the case yet, so the parts sent so far go too. Best effort: the
+        // bucket's rule for unfinished uploads clears anything this misses.
+        unawaited(
+          Future.sync(
+            () => request(
+              'POST',
+              '$path/cancel',
+              body: {
+                'items': [
+                  {'key': key, 'uploadId': ?uploadId},
+                ],
+              },
+            ),
+          ).catchError((_) => null),
+        );
+        rethrow;
+      }
+      item
+        .._uploadedKey = key
+        .._inParts = true;
+    }
+    control.ensureActive();
+    confirming();
+    // A lost confirmation response must not create a second grant for the same file.
+    final created = item._created ??= await request(
+      'POST',
+      '$path/confirm',
+      body: {
+        'items': [
+          {
+            'key': item._uploadedKey,
+            'name': file.name,
+            'contentType': item.contentType,
+            'fileSize': size,
+            'folderId': ?item.folderId,
+            if (item.folder != null) 'category': item.folder,
+          },
+        ],
+      },
+    );
+    // The confirmation names the folder, so the file needs no move afterwards.
+    item._placed = true;
+    final first = created is List && created.isNotEmpty ? created.first : null;
+    return first is Map ? first.cast<String, dynamic>() : null;
+  }
+
+  /// Sends one part, up to three tries, and returns the ETag the storage gave it.
+  Future<String> _sendPart(
+    Uri url,
+    XFile file,
+    int start,
+    int end,
+    UploadControl control,
+    void Function(int) progress,
+  ) async {
+    for (var attempt = 1; ; attempt++) {
+      control.ensureActive();
+      final client = _storageClient();
+      try {
+        final response = await client.send(
+          _PartPut(url, file, start, end, control, progress),
+        );
+        await response.stream.drain<void>();
+        final tag = response.headers['etag'];
+        if (response.statusCode >= 200 &&
+            response.statusCode < 300 &&
+            tag != null &&
+            tag.isNotEmpty) {
+          return tag;
+        }
+        if (attempt >= 3) {
+          throw const DocumentActionException(DocumentProblem.storageFailed);
+        }
+      } on DocumentActionException {
+        rethrow;
+      } catch (_) {
+        control.ensureActive();
+        if (attempt >= 3) {
+          throw const DocumentActionException(DocumentProblem.storageFailed);
+        }
+      } finally {
+        client.close();
+      }
+      progress(0);
+      await Future<void>.delayed(partRetryDelay * attempt);
+    }
   }
 
   String _folders(String caseId) => '${_case(caseId)}/folders';
