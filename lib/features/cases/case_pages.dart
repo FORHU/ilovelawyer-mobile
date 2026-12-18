@@ -18,6 +18,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../documents/case_documents.dart';
 import '../graph/case_graph_page.dart';
+import 'case_drafts.dart';
 import 'case_edit.dart';
 import 'case_removal.dart';
 import 'case_timeline.dart';
@@ -530,12 +531,16 @@ class MyCases extends StatefulWidget {
     this.documents,
     required this.tenant,
     required this.openClient,
+    this.drafts,
   });
   final DocumentsRepository? documents;
   final String tenant;
   final Future<bool> Function(Uri) openClient;
   final CaseRepository repo;
   final Future<void> Function() signOut;
+
+  /// New cases left unfinished on this phone; none, no Drafts.
+  final CaseDrafts? drafts;
   @override
   State<MyCases> createState() => _MyCasesState();
 }
@@ -628,6 +633,16 @@ class _MyCasesState extends State<MyCases> {
                 label: Text(label(context, 'My conversations', '내 대화')),
               ),
             ),
+            if (widget.drafts case final drafts?)
+              CaseDraftsSection(
+                drafts: drafts,
+                onContinue: (d) => context.push(
+                  Uri(
+                    path: '/cases/new',
+                    queryParameters: {'mode': d.mode, 'draft': d.id},
+                  ).toString(),
+                ),
+              ),
             const SizedBox(height: 18),
             TextField(
               decoration: InputDecoration(
