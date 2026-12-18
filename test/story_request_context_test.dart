@@ -115,8 +115,9 @@ void main() {
     expect(find.text('Here’s your story so far'), findsOneWidget);
     await tester.tap(find.text('Continue conversation'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('conversation-input')), findsOneWidget);
-    expect(find.text('What happened next?'), findsNothing);
+    // The Questions step, as on the web: one question at a time, not the case conversation.
+    expect(find.text('What happened next?'), findsOneWidget);
+    expect(find.byKey(const Key('conversation-input')), findsNothing);
     router.pop();
     await tester.pumpAndSettle();
     // A story that was understood leaves proof to the case; its evidence page is the same route.

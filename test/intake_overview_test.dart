@@ -387,8 +387,11 @@ void main() {
       WidgetTester tester,
       String tenant, {
       GraphAvailability? graphTabs,
+      Size size = const Size(1000, 6000),
+      double textScale = 1,
+      Map<String, Object?> answers = const {},
     }) async {
-      tester.view.physicalSize = const Size(1000, 6000);
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final api = Api({
@@ -403,9 +406,16 @@ void main() {
         'GET /client/cases/c1/timeline-events': [],
         'GET /client/cases/c1/evidence/references': [],
         'GET /client/cases/c1/questions': {'total': 0},
+        ...answers,
       });
       await tester.pumpWidget(
         MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: CaseDetails(
@@ -484,5 +494,120 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('case-menu-graph')), findsOneWidget);
     });
+
+    testWidgets(
+      'fits a narrow phone with large text: nothing overflows, the tiles stack',
+      (tester) async {
+        await page(
+          tester,
+          'UK',
+          size: const Size(320, 9000),
+          textScale: 2,
+          answers: {
+            'GET /client/cases/c1': {
+              'id': 'c1',
+              'title': 'Unfair dismissal after a pay complaint',
+              'notes': 'What happened: I was dismissed.',
+              'where': 'Leeds',
+            },
+          },
+        );
+        // Scrolled through to the end: a RenderFlex overflow on the way fails the test.
+        await tester.scrollUntilVisible(
+          find.text('Add proof'),
+          400,
+          scrollable: find
+              .descendant(
+                of: find.byKey(const ValueKey('case-overview')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final interview = tester.getTopLeft(find.text('Interview').last);
+        final proof = tester.getTopLeft(find.text('Add proof'));
+        expect(proof.dy, greaterThan(interview.dy));
+        expect(proof.dx, interview.dx);
+      },
+    );
+
+    testWidgets('on a wide screen the overview keeps a readable width', (
+      tester,
+    ) async {
+      await page(tester, 'UK', size: const Size(1200, 6000));
+      final card = tester.getRect(
+        find.byKey(const ValueKey('intake-readiness')),
+      );
+      expect(card.width, lessThanOrEqualTo(720));
+      expect(card.center.dx, closeTo(600, 1));
+    });
+
+    testWidgets(
+      'case details: collapsed under the AI overview, opens, and Edit stays in reach',
+      (tester) async {
+        await page(
+          tester,
+          'UK',
+          answers: {
+            'GET /client/cases/c1': {
+              'id': 'c1',
+              'title': 'Unfair dismissal',
+              'notes': 'What happened: Dismissed.\n\nWhat I want: My job back.',
+              'where': 'Leeds',
+              'side': 'CLAIMANT',
+              'documents': [
+                {'id': 'd1'},
+              ],
+            },
+          },
+        );
+        expect(find.byKey(const ValueKey('case-details-card')), findsOneWidget);
+        expect(find.byKey(const Key('overview-edit-details')), findsOneWidget);
+        expect(find.text('Your side'), findsNothing);
+        expect(find.text('Your notes'), findsNothing);
+        await tap(tester, find.byKey(const ValueKey('case-details-toggle')));
+        expect(find.text('Bringing the complaint'), findsOneWidget);
+        expect(find.text('Dismissed.'), findsOneWidget);
+        expect(find.text('My job back.'), findsOneWidget);
+        expect(find.text('Part of the UK'), findsOneWidget);
+        expect(find.text('1 attached'), findsOneWidget);
+      },
+    );
+
+    testWidgets('PH opens its case details and says it isn’t legal advice', (
+      tester,
+    ) async {
+      await page(tester, 'PH');
+      expect(find.text('Your side'), findsOneWidget);
+      expect(find.text('Part of the UK'), findsNothing);
+      expect(
+        find.text(
+          'This is what you’ve told us about your case so far. It isn’t legal advice.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      'pulling down reloads the overview while the page stays on screen',
+      (tester) async {
+        final api = await page(tester, 'UK', size: const Size(400, 900));
+        int count(String call) => api.calls.where((c) => c == call).length;
+        final before = count('GET $intakePath');
+        final cases = count('GET /client/cases/c1');
+        await tester.fling(
+          find.byKey(const ValueKey('case-overview')),
+          const Offset(0, 500),
+          1000,
+        );
+        await tester.pump();
+        // The case reloads in place: no spinner in place of the page.
+        expect(find.byKey(const Key('case-back')), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(count('GET $intakePath'), greaterThan(before));
+        expect(count('GET /client/cases/c1'), greaterThan(cases));
+      },
+    );
   });
 }

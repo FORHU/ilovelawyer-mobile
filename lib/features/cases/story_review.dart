@@ -64,6 +64,10 @@ class _StoryReviewState extends State<StoryReview> {
   int factsElapsed = -1;
   bool slow = false, lookFailed = false, fixing = false, sendingFix = false;
   bool factsAsked = false, refreshed = false;
+
+  /// Asks for the AI's first reply still under way. While one is and no reply shows yet, the
+  /// screen says so: the story lines alone looked like the end of it.
+  int replyAsks = 0;
   List<Json> facts = const [];
   late String story = widget.story?.trim() ?? '';
   // The fix being sent, and its turn id: sending the same fix again reuses the id.
@@ -159,6 +163,7 @@ class _StoryReviewState extends State<StoryReview> {
   }
 
   Future<void> readReply() async {
+    setState(() => replyAsks++);
     try {
       final state = await startQuestions(
         widget.repo.request,
@@ -168,6 +173,8 @@ class _StoryReviewState extends State<StoryReview> {
       if (mounted) setState(() => questions = state);
     } catch (_) {
       /* The reply is extra: the Questions step asks again. */
+    } finally {
+      if (mounted) setState(() => replyAsks--);
     }
   }
 
@@ -504,6 +511,9 @@ class _StoryReviewState extends State<StoryReview> {
         final last = messages == null || messages.isEmpty
             ? null
             : messages.last as Map;
+        final reply = last?['role'] == 'assistant' && last?['text'] is String
+            ? last!['text'] as String
+            : null;
         return [
           StoryHeading(
             eyebrow: t('What we understood', '저희가 이해한 내용'),
@@ -517,11 +527,17 @@ class _StoryReviewState extends State<StoryReview> {
               summary?.isNotEmpty == true ? summary! : story,
               style: TextStyle(fontSize: 15.5, height: 1.55, color: b.text),
             ),
-          if (last?['role'] == 'assistant' && last?['text'] is String) ...[
+          if (reply != null) ...[
             const SizedBox(height: 12),
             Text(
-              last!['text'] as String,
+              reply,
               style: TextStyle(fontSize: 15.5, height: 1.5, color: b.text),
+            ),
+          ] else if (replyAsks > 0) ...[
+            const SizedBox(height: 16),
+            WorkingStatus(
+              key: const Key('story-reply-loading'),
+              t('Writing a reply to your story…', '이야기에 대한 답변을 작성하는 중…'),
             ),
           ],
         ];

@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilovelawyer_mobile/design_system/theme.dart';
+import 'package:ilovelawyer_mobile/features/cases/case_interview.dart';
 import 'package:ilovelawyer_mobile/features/cases/case_repository.dart';
-import 'package:ilovelawyer_mobile/features/cases/conversation_page.dart';
-import 'package:ilovelawyer_mobile/features/cases/conversation_repository.dart';
 import 'package:ilovelawyer_mobile/features/cases/unsent_text.dart';
-import 'package:ilovelawyer_mobile/features/documents/documents_repository.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 
 void main() {
-  final field = find.byKey(const Key('conversation-input'));
+  final field = find.byKey(const Key('chat-input'));
 
   test('blank text is forgotten', () {
     final unsent = UnsentText()..write('new', 'Half a message');
@@ -25,19 +23,22 @@ void main() {
   testWidgets('going back from the chat keeps what was typed for next time', (
     tester,
   ) async {
-    Future<dynamic> request(String method, String path, {Object? body}) =>
-        throw StateError('No request expected: $method $path');
+    Future<dynamic> request(String method, String path, {Object? body}) async {
+      if (method == 'GET' && path == '/client/cases/case-1/messages') {
+        return {'replying': false, 'messages': []};
+      }
+      throw StateError('No request expected: $method $path');
+    }
+
     final unsent = UnsentText();
-    Widget chat() => ConversationPage(
-      tenant: 'UK',
-      repo: ConversationRepository(request),
-      cases: CaseRepository(request),
-      documents: DocumentsRepository(
-        request: request,
-        apiOrigin: Uri.parse('https://api.example.test'),
-        clientWebOrigin: () => Uri.parse('https://client.example.test'),
+    // The case's Interview tab: its chat box.
+    Widget chat() => Scaffold(
+      body: CaseInterview(
+        id: 'case-1',
+        tenant: 'UK',
+        repo: CaseRepository(request),
+        unsent: unsent,
       ),
-      unsent: unsent,
     );
     await tester.pumpWidget(
       MaterialApp(

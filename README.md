@@ -31,7 +31,11 @@ The output is `build/app/outputs/bundle/release/app-release.aab`. Compare its ce
 
 **Flutter CI** checks pull requests and pushes to `main`. To release to internal testers, open **Actions → Deploy Dev → Run workflow**, select `main`, and click **Run workflow**. This tests, signs and publishes the Android bundle to the real internal testing track. The build assigns a version code and passes the signed artifact and checksum directly to the publish job. The run summary records the source, version and AAB checksum. If publishing fails, **Re-run failed jobs** retries the previously built bytes. A new full build gets a fresh version code.
 
-The `android-signing` environment supplies `ANDROID_KEYSTORE_BASE64`, the three `ANDROID_UPLOAD_*` password and alias secrets, the secret `MOBILE_GOOGLE_SERVER_CLIENT_ID` (the API's Web OAuth client ID, the same value as its `GOOGLE_CLIENT_ID`), and the variables `MOBILE_API_ORIGIN`, `CLIENT_WEB_TIER`, `MOBILE_TURNSTILE_SITE_KEY` (the client website's Turnstile site key) and `ANDROID_UPLOAD_CERT_SHA256` (uppercase hexadecimal fingerprint from the Play upload certificate). The `play-internal` environment supplies `PLAY_SERVICE_ACCOUNT_JSON` for a publisher authorized for this app. Restrict both environments to `main`. Signed artifacts expire after 14 days.
+The `android-signing` environment supplies `ANDROID_KEYSTORE_BASE64`, the three `ANDROID_UPLOAD_*` password and alias secrets, the secret `MOBILE_GOOGLE_SERVER_CLIENT_ID` (the API's Web OAuth client ID, the same value as its `GOOGLE_CLIENT_ID`), and the variables `MOBILE_API_ORIGIN`, `CLIENT_WEB_TIER`, `MOBILE_TURNSTILE_SITE_KEY` (the client website's Turnstile site key), `SENTRY_DSN` (optional, the Sentry project's DSN for crash reporting) and `ANDROID_UPLOAD_CERT_SHA256` (uppercase hexadecimal fingerprint from the Play upload certificate). The `play-internal` environment supplies `PLAY_SERVICE_ACCOUNT_JSON` for a publisher authorized for this app. Restrict both environments to `main`. Signed artifacts expire after 14 days.
+
+### Crash reporting
+
+Pass `--dart-define=SENTRY_DSN=<dsn>` to report crashes and unhandled errors to Sentry, tagged with the `CLIENT_WEB_TIER` environment. Without it Sentry stays off, which is the case for tests and local runs. Reports carry no PII, screenshots, view hierarchy or request bodies.
 
 ## Project layout
 

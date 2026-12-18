@@ -53,6 +53,7 @@ dependencies:
   xml: ^7.0.1
   webview_flutter: ^4.14.1
   socket_io_client: ^3.1.6
+  sentry_flutter: ^10.8.0
 
 dev_dependencies:
   flutter_test:

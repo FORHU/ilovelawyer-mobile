@@ -13,6 +13,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:image_picker/image_picker.dart';
 import '../documents/documents_repository.dart';
 import 'chat_attachments.dart';
+import 'unsent_text.dart';
 import 'citation_text.dart';
 import '../voice/live_dictation.dart';
 
@@ -30,8 +31,12 @@ class CaseInterview extends StatefulWidget {
     this.uploadFile,
     this.openLink = openInBrowser,
     this.live,
+    this.unsent,
   });
   final String id, tenant;
+
+  /// Where the message box's unsent text waits while this chat isn't open.
+  final UnsentText? unsent;
 
   /// Live dictation, where the site has it; the app's own connector when not given.
   final LiveDictationConnector? live;
@@ -61,7 +66,11 @@ enum _Mic { idle, listening, transcribing }
 
 class _CaseInterviewState extends State<CaseInterview>
     with WidgetsBindingObserver {
-  final text = TextEditingController();
+  /// This chat's place in [CaseInterview.unsent]: its case.
+  late final unsentKey = 'case:${widget.id}';
+  late final text = TextEditingController(
+    text: widget.unsent?.read(unsentKey) ?? '',
+  );
   _Mic mic = _Mic.idle;
   late bool placeKnown = widget.placeKnown;
   VoiceRecorder? recorder;
@@ -90,10 +99,14 @@ class _CaseInterviewState extends State<CaseInterview>
   /// Document ids on sent messages whose names were looked up already.
   final _named = <String>{};
   String get path => '/client/cases/${Uri.encodeComponent(widget.id)}/messages';
+
+  /// The box as it stands, kept for when this chat opens again; a sent message clears it.
+  void keepUnsent() => widget.unsent?.write(unsentKey, text.text);
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    text.addListener(keepUnsent);
     final documents = widget.documents;
     final upload =
         widget.uploadFile ??
@@ -894,6 +907,7 @@ class _CaseInterviewState extends State<CaseInterview>
                       children: [
                         Expanded(
                           child: TextField(
+                            key: const Key('chat-input'),
                             controller: text,
                             enabled: !sending && !waiting,
                             minLines: 1,

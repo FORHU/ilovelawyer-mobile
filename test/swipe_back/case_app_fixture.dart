@@ -19,7 +19,7 @@ class _Vault implements SessionVault {
   Future<void> clear() async {}
 }
 
-/// The whole app, signed in to UK with one case, uk1, and its conversation.
+/// The whole app, signed in to UK with one case, uk1, and its Interview (the case chat).
 /// Returns the app's router once My Cases is on screen.
 /// Wide enough for Documents' header buttons in the tests' block-letter font.
 Future<GoRouter> pumpSignedInApp(
@@ -31,11 +31,8 @@ Future<GoRouter> pumpSignedInApp(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   final record = {'id': 'uk1', 'title': 'Deposit dispute', 'documents': []};
-  final thread = {
-    'id': 'owned-thread',
-    'caseId': 'uk1',
-    'title': 'Deposit dispute',
-    'documents': [],
+  final chat = {
+    'replying': false,
     'messages': [
       {'id': 'earlier', 'role': 'user', 'text': 'The customer paid in Leeds.'},
     ],
@@ -55,8 +52,8 @@ Future<GoRouter> pumpSignedInApp(
       result = [record];
     } else if (path.endsWith('/cases/uk1')) {
       result = record;
-    } else if (path.endsWith('/conversations')) {
-      result = thread;
+    } else if (path.endsWith('/cases/uk1/messages')) {
+      result = chat;
     } else if (path.endsWith('/consents')) {
       result = [
         {'purpose': 'SENSITIVE_INFO', 'status': 'granted'},

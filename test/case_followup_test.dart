@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:ilovelawyer_mobile/features/cases/case_followup.dart';
 import 'package:ilovelawyer_mobile/features/cases/case_repository.dart';
 import 'package:ilovelawyer_mobile/core/network/api_client.dart';
@@ -400,7 +401,7 @@ void main() {
       first.completeError(const ApiException(502, 'EVIDENCE_FAILED'));
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('You can still add your own proof'),
+        find.textContaining('You can still add what you have'),
         findsOneWidget,
       );
       final before = requests.length;
@@ -589,6 +590,8 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
+      // Held evidence now shows on every site, as on the web, so the draft sits further down.
+      await t.scrollUntilVisible(find.text('letter.pdf').hitTestable(), 100);
       expect(find.text('letter.pdf'), findsOneWidget);
       final dateChoice = find.byKey(const ValueKey('proof-date-proof-a'));
       await t.scrollUntilVisible(dateChoice.hitTestable(), 100);
@@ -608,7 +611,159 @@ void main() {
         'POST /client/cases/case-1/evidence/drafts/proof-a/confirm',
         'POST /client/cases/case-1/evidence/done',
       ]);
-      expect(find.text('All set'), findsOneWidget);
+      expect(find.text('Your case is ready'), findsOneWidget);
+    },
+  );
+
+  Future<dynamic> Function(String, String, {Object? body}) proofApi(
+    List<Map<String, dynamic>> suggestions,
+  ) => (method, path, {body}) async {
+    if (path.endsWith('/drafts')) return [];
+    if (path.endsWith('/evidence-suggestions')) {
+      return {'suggestions': suggestions};
+    }
+    return {
+      'documents': [
+        {'id': 'doc-a', 'name': 'contract.pdf', 'note': null},
+      ],
+    };
+  };
+  Future<void> tallView(WidgetTester t) async {
+    t.view.physicalSize = const Size(800, 3200);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+  }
+
+  final mixed = <Map<String, dynamic>>[
+    {
+      'id': 's-email',
+      'title': 'The dismissal email',
+      'why': 'It shows the date.',
+      'source': 'email',
+      'state': 'OPEN',
+    },
+    {
+      'id': 's-memo',
+      'title': 'What your manager said',
+      'why': 'In your own words.',
+      'source': 'memo',
+      'state': 'OPEN',
+    },
+    {
+      'id': 's-photo',
+      'title': 'Photos of the notice',
+      'why': 'It shows the wording.',
+      'source': 'photos',
+      'state': 'OPEN',
+    },
+    {
+      'id': 's-contract',
+      'title': 'Your contract',
+      'why': 'It shows the notice period.',
+      'source': 'files',
+      'state': 'ADDED',
+      'documentId': 'doc-a',
+    },
+    {
+      'id': 's-pay',
+      'title': 'Payslips',
+      'why': 'They show your pay.',
+      'source': 'files',
+      'state': 'DISMISSED',
+    },
+  ];
+
+  testWidgets(
+    'each suggestion has its own way to add, as on the web, with progress and what was added',
+    (t) async {
+      await tallView(t);
+      await t.pumpWidget(
+        MaterialApp(
+          home: CaseProof(
+            caseId: 'case-1',
+            tenant: 'UK',
+            request: proofApi(mixed),
+            openClient: (_) async => true,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('1 of 5 suggested added'), findsOneWidget);
+      expect(find.text('1 added'), findsOneWidget);
+      expect(find.text('Add emails'), findsOneWidget);
+      expect(find.text('Record a memo'), findsOneWidget);
+      expect(find.text('Add a file instead'), findsNWidgets(2));
+      expect(find.text('Add photo or file'), findsOneWidget);
+      expect(find.text('I don’t have this'), findsNWidgets(3));
+      expect(find.text('Added'), findsOneWidget);
+      expect(find.text('Add more'), findsOneWidget);
+      expect(
+        find.text('You don’t have this. Your lawyer can ask about it.'),
+        findsOneWidget,
+      );
+      expect(find.text('They show your pay.'), findsNothing);
+      expect(find.text('Undo'), findsOneWidget);
+      // Held elsewhere is on every site now, not only KR.
+      expect(find.text('Evidence held elsewhere'), findsOneWidget);
+      expect(find.text('Adding proof saves it to your case.'), findsOneWidget);
+    },
+  );
+
+  testWidgets('KR chooses a saved email for an email suggestion', (t) async {
+    await tallView(t);
+    await t.pumpWidget(
+      MaterialApp(
+        home: CaseProof(
+          caseId: 'case-1',
+          tenant: 'KR',
+          request: proofApi([mixed.first]),
+          openClient: (_) async => true,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Choose a saved email (PDF or text)'), findsOneWidget);
+    expect(find.text('Add emails'), findsNothing);
+    expect(find.text('Add a file instead'), findsNothing);
+  });
+
+  testWidgets(
+    'offline: proof says so, locks adding, and reloads when the connection is back',
+    (t) async {
+      await tallView(t);
+      var online = false;
+      final api = proofApi(mixed);
+      await t.pumpWidget(
+        MaterialApp(
+          home: CaseProof(
+            caseId: 'case-1',
+            tenant: 'UK',
+            request: (method, path, {body}) {
+              if (!online) throw http.ClientException('No connection');
+              return api(method, path, body: body);
+            },
+            openClient: (_) async => true,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      const notice =
+          'You’re offline. You can add proof when you’re back online.';
+      expect(find.text(notice), findsOneWidget);
+      online = true;
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(find.text(notice), findsNothing);
+      expect(find.text('Add emails'), findsOneWidget);
+      expect(
+        t
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Add proof'),
+            )
+            .onPressed,
+        isNotNull,
+      );
     },
   );
 }

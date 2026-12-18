@@ -31,7 +31,8 @@ void main() {
         await vault.clear();
         final record = await fixture(market.key);
         var session = SessionController.production();
-        final menu = find.byKey(const Key('web-menu'));
+        // The first run's region page: "I already have an account".
+        final signIn = find.byKey(const Key('onboarding-sign-in'));
         Finder key(String name) => find.byKey(Key(name));
         String tr(String en, String ko) => kr ? ko : en;
         Future<void> tap(Finder finder) async {
@@ -49,8 +50,7 @@ void main() {
         void mark(String progress) => debugPrint('E2E ${market.key} $progress');
         try {
           await t.pumpWidget(ClientApp(session: session));
-          await tap(menu);
-          await tap(find.text('로그인'));
+          await tap(signIn);
           await tap(find.byType(DropdownButtonFormField<String>));
           await tap(find.text(market.value).last);
           expect(
@@ -133,7 +133,7 @@ void main() {
           await t.pump();
           await t.pumpWidget(ClientApp(session: session));
           await tap(find.byTooltip(tr('Sign out', '로그아웃')));
-          await visible(t, menu);
+          await visible(t, signIn);
           expect(session.signedIn, false);
           expect(await vault.read(), isNull);
           mark('logout passed');

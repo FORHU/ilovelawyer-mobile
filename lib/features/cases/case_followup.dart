@@ -3,6 +3,7 @@ import '../documents/proof_date.dart';
 import 'story_attachments.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import '../documents/add_proof_sheet.dart';
 import '../documents/documents_repository.dart';
 import 'evidence_references.dart';
@@ -51,7 +52,7 @@ class _FollowupFrame extends StatelessWidget {
                   Flexible(
                     child: TextButton.icon(
                       icon: const Icon(Icons.arrow_back, size: 16),
-                      onPressed: () => context.go('$home/conversation'),
+                      onPressed: () => context.go(home),
                       label: Text(
                         _copy(context, 'Your case', '내 사건'),
                         style: const TextStyle(
@@ -69,7 +70,7 @@ class _FollowupFrame extends StatelessWidget {
                           child: Text(_copy(context, 'Case overview', '사건 개요')),
                         ),
                         PopupMenuItem(
-                          value: '$home/documents',
+                          value: '$home?tab=docs',
                           child: Text(_copy(context, 'Documents', '문서')),
                         ),
                       ],
@@ -531,7 +532,7 @@ class _QuestionsState extends State<CaseQuestions> {
       const SizedBox(height: 10),
       OutlinedButton(
         style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-        onPressed: () => context.go('$home/conversation'),
+        onPressed: () => context.go(home),
         child: Text(t('Open my case', '내 사건 열기')),
       ),
     ],
@@ -916,12 +917,49 @@ class _ProofState extends State<CaseProof> {
   bool suggestionsFailed = false, loadingSuggestions = false;
   int suggestionGeneration = 0;
   String? error;
+
+  /// No connection: proof can't be added until it's back, as the web's "You're offline".
+  bool offline = false;
+  Timer? reconnect;
+  bool get locked => busy || offline;
   String get base => '/client${_root(widget.caseId)}';
   String t(String e, String k) => _copy(context, e, k);
   @override
   void initState() {
     super.initState();
     load();
+  }
+
+  @override
+  void dispose() {
+    reconnect?.cancel();
+    super.dispose();
+  }
+
+  /// A request that never reached the API, as opposed to one it refused.
+  static bool isNetworkFailure(Object e) =>
+      e is http.ClientException || e is TimeoutException;
+
+  /// Marks the screen offline and looks for the connection every few seconds, reloading once a
+  /// request gets through.
+  void goOffline() {
+    if (!mounted) return;
+    setState(() {
+      offline = true;
+      error = null;
+    });
+    reconnect ??= Timer.periodic(const Duration(seconds: 5), (_) async {
+      try {
+        await widget.request('GET', base);
+      } catch (e) {
+        if (isNetworkFailure(e)) return;
+      }
+      reconnect?.cancel();
+      reconnect = null;
+      if (!mounted) return;
+      setState(() => offline = false);
+      await load();
+    });
   }
 
   Future<void> action(Future<void> Function() operation) async {
@@ -933,7 +971,9 @@ class _ProofState extends State<CaseProof> {
     try {
       await operation();
     } catch (e) {
-      if (mounted) {
+      if (isNetworkFailure(e)) {
+        goOffline();
+      } else if (mounted) {
         setState(
           () => error = e is ApiException
               ? e.message
@@ -978,9 +1018,10 @@ class _ProofState extends State<CaseProof> {
       if (mounted && generation == suggestionGeneration) {
         setState(() => suggestions = _rows(response['suggestions']));
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted && generation == suggestionGeneration) {
         setState(() => suggestionsFailed = true);
+        if (isNetworkFailure(e)) goOffline();
       }
     } finally {
       if (mounted && generation == suggestionGeneration) {
@@ -1029,10 +1070,11 @@ class _ProofState extends State<CaseProof> {
   Future<void> upload([
     String? suggestionId,
     bool addOriginalEmail = false,
+    ProofStart? start,
   ]) async {
     final documents = widget.documents;
     if (documents == null) {
-      await context.push('${_root(widget.caseId)}/documents');
+      await context.push('${_root(widget.caseId)}?tab=docs');
     } else {
       final saved = await showAddProofSheet(
         context,
@@ -1041,6 +1083,7 @@ class _ProofState extends State<CaseProof> {
         tenant: widget.tenant,
         stagingOnly: true,
         addOriginalEmail: addOriginalEmail,
+        start: start,
         confirmRecording: widget.confirmRecording,
         suggestionId: suggestionId,
       );
@@ -1199,34 +1242,307 @@ class _ProofState extends State<CaseProof> {
       style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
     ),
   );
+
+  Future<void> setDismissed(String id, bool dismissed) => action(() async {
+    final obj = await widget.request(
+      'PATCH',
+      '$base/evidence-suggestions/${Uri.encodeComponent(id)}',
+      body: {'dismissed': dismissed},
+    );
+    if (mounted) setState(() => suggestions = _rows(obj['suggestions']));
+  });
+
+  /// What a suggestion's own button says, as the web's SOURCE_ACTION.
+  String sourceAction(String source) => switch (source) {
+    'photos' => t('Add photo or file', '사진이나 파일 추가'),
+    'email' => t('Add emails', '이메일 추가'),
+    'memo' => t('Record a memo', '음성 메모 녹음'),
+    _ => t('Add a file', '파일 추가'),
+  };
+
+  /// One suggestion, as the web's SuggestionCard: its own way to add it (a file, Gmail, a memo or
+  /// a saved email), "I don't have this", and once added, what was added with Remove and Add more.
+  Widget suggestionCard(Json s) {
+    final b = Brand.of(context);
+    final id = s['id'] as String;
+    final state = s['state'] as String?;
+    final source = s['source'] as String? ?? 'files';
+    final why = s['why'] as String?;
+    // Gmail is searched everywhere but KR, which chooses a saved copy instead.
+    final canSearchEmail = widget.tenant != 'KR';
+    final addLocked = locked || widget.documents == null;
+    final filled = docs
+        .where(
+          (d) => d['id'] == s['documentId'] || d['evidenceSuggestionId'] == id,
+        )
+        .toList();
+    final pending = drafts.any((d) => d['suggestionId'] == id);
+    Widget quiet(String label, VoidCallback? onTap) =>
+        TextButton(onPressed: onTap, child: Text(label));
+    Widget soft(String label, VoidCallback? onTap) =>
+        OutlinedButton(onPressed: onTap, child: Text(label));
+    VoidCallback? add(ProofStart start) =>
+        addLocked ? null : () => upload(id, false, start);
+    return Opacity(
+      opacity: state == 'DISMISSED' ? .75 : 1,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s['title'] as String? ?? '',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: state == 'DISMISSED' ? b.muted : b.text,
+                        ),
+                      ),
+                      if (state != 'DISMISSED' && why != null && why.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            why,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.45,
+                              color: b.muted,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (state == 'ADDED')
+                  Container(
+                    margin: const EdgeInsets.only(left: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: b.accent.withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check, size: 12, color: b.accent),
+                        const SizedBox(width: 4),
+                        Text(
+                          t('Added', '추가됨'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            if (state == 'ADDED')
+              Wrap(
+                spacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final d in filled) ...[
+                    Text(
+                      d['name'] as String? ?? '',
+                      style: TextStyle(fontSize: 13, color: b.muted),
+                    ),
+                    quiet(
+                      t('Remove', '삭제'),
+                      locked ? null : () => removeDocument(d),
+                    ),
+                  ],
+                  if (source == 'email' && canSearchEmail)
+                    quiet(sourceAction('email'), add(ProofStart.email)),
+                  quiet(t('Add more', '더 추가하기'), add(ProofStart.file)),
+                ],
+              ),
+            if (state == 'OPEN')
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if ((source == 'email' && canSearchEmail) ||
+                        source == 'memo') ...[
+                      soft(
+                        sourceAction(source),
+                        add(
+                          source == 'email'
+                              ? ProofStart.email
+                              : ProofStart.memo,
+                        ),
+                      ),
+                      quiet(
+                        t('Add a file instead', '대신 파일 추가'),
+                        add(ProofStart.file),
+                      ),
+                    ] else
+                      soft(
+                        source == 'email'
+                            ? t(
+                                'Choose a saved email (PDF or text)',
+                                '저장한 이메일 선택 (PDF 또는 텍스트)',
+                              )
+                            : sourceAction(source),
+                        add(
+                          source == 'email'
+                              ? ProofStart.savedEmail
+                              : ProofStart.file,
+                        ),
+                      ),
+                    quiet(
+                      t('I don’t have this', '갖고 있지 않아요'),
+                      locked || pending ? null : () => setDismissed(id, true),
+                    ),
+                  ],
+                ),
+              ),
+            if (state == 'DISMISSED')
+              Wrap(
+                spacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    t(
+                      'You don’t have this. Your lawyer can ask about it.',
+                      '갖고 있지 않은 자료예요. 변호사가 이에 대해 물어볼 수 있어요.',
+                    ),
+                    style: TextStyle(fontSize: 13, color: b.muted),
+                  ),
+                  quiet(
+                    t('Undo', '되돌리기'),
+                    locked ? null : () => setDismissed(id, false),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Items the client can't upload yet (a paper receipt, a witness), on every site as on the web.
+  Widget heldEvidence() => Card(
+    elevation: 0,
+    shape: RoundedRectangleBorder(
+      side: BorderSide(color: Brand.of(context).line),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: ListTile(
+      title: Text(t('Evidence held elsewhere', '별도로 보관 중인 증거')),
+      subtitle: Text(
+        t(
+          'Record items you cannot upload yet.',
+          '종이 영수증이나 증인 진술서처럼 아직 업로드할 수 없는 자료를 기록하세요.',
+        ),
+      ),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EvidenceReferences(
+            request: widget.request,
+            caseId: widget.caseId,
+            documents: docs,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget offlineNotice() => Semantics(
+    liveRegion: true,
+    child: Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        border: Border.all(color: Brand.of(context).line),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.wifi_off, size: 16),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              t(
+                'You’re offline. You can add proof when you’re back online.',
+                '오프라인 상태예요. 다시 연결되면 증거를 추가할 수 있어요.',
+              ),
+              style: const TextStyle(fontSize: 13.5),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// "Your case is ready": what the case has, as the web's checklist.
+  Widget checkRow(String label, String value, {bool ok = true}) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(label),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (ok) const Icon(Icons.check, size: 14),
+        if (ok) const SizedBox(width: 4),
+        Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final kr = widget.tenant == 'KR';
+    final b = Brand.of(context);
     if (finished) {
       final missing = suggestions.where((s) => s['state'] != 'ADDED').length;
+      final proof = docs.length + drafts.length;
       return _FollowupFrame(
         id: widget.caseId,
-        title: t('All set', '준비가 끝났어요'),
+        title: t('Your case is ready', '사건 준비가 끝났어요'),
         content: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            ListTile(
-              title: Text(t('Your story', '나의 이야기')),
-              trailing: const Icon(Icons.check),
+            Text(
+              t(
+                'Here’s what your case has. You can add more any time.',
+                '지금 사건에 있는 내용이에요. 언제든 더 추가할 수 있어요.',
+              ),
+              style: TextStyle(fontSize: 15, height: 1.55, color: b.muted),
             ),
-            ListTile(
-              title: Text(t('Proof', '증거')),
-              trailing: Text('${docs.length + drafts.length}'),
+            const SizedBox(height: 12),
+            heldEvidence(),
+            checkRow(t('Your story', '나의 이야기'), t('Told', '말씀하셨어요')),
+            checkRow(
+              t('Proof', '증거'),
+              proof == 1
+                  ? t('1 document', '서류 1개')
+                  : t('$proof documents', '서류 $proof개'),
+              ok: proof > 0,
             ),
             if (missing > 0)
-              ListTile(
-                title: Text(t('Not added', '추가하지 않은 자료')),
-                trailing: Text('$missing'),
+              checkRow(
+                t('Not added', '추가 안 함'),
+                t(
+                  '$missing for your lawyer to ask about',
+                  '변호사가 물어볼 항목 $missing개',
+                ),
+                ok: false,
               ),
-            TextButton(
-              onPressed: () => context.go('/cases'),
-              child: Text(t('Go to my home', '내 홈으로 이동')),
-            ),
             if (widget.tenant != 'PH')
               TextButton(
                 onPressed: () => context.push(
@@ -1239,7 +1555,11 @@ class _ProofState extends State<CaseProof> {
                 setState(() => finished = false);
                 await load();
               },
-              child: Text(t('Add more proof', '증거 더하기')),
+              child: Text(t('Add more evidence', '증거 더 추가하기')),
+            ),
+            TextButton(
+              onPressed: () => context.go('/cases'),
+              child: Text(t('Go to my cases', '내 사건으로 가기')),
             ),
           ],
         ),
@@ -1247,24 +1567,57 @@ class _ProofState extends State<CaseProof> {
           width: double.infinity,
           child: FilledButton(
             onPressed: () => context.go('${_root(widget.caseId)}?tab=overview'),
-            child: Text(t('Open your case', '내 사건 열기')),
+            child: Text(t('Open my case', '내 사건 열기')),
           ),
         ),
       );
     }
 
+    final added = suggestions.where((s) => s['state'] == 'ADDED').length;
     return _FollowupFrame(
       id: widget.caseId,
       title: t('Add your proof', '증거 추가하기'),
       error: error,
-      retry: busy ? null : load,
+      retry: locked ? null : load,
       content: !loaded
           ? (busy
                 ? const Center(child: CircularProgressIndicator())
+                : offline
+                ? ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [offlineNotice()],
+                  )
                 : const SizedBox())
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
               children: [
+                // How far along it is, as the web's header.
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: suggestions.isEmpty
+                            ? const SizedBox()
+                            : Text(
+                                t(
+                                  '$added of ${suggestions.length} suggested added',
+                                  '제안된 ${suggestions.length}개 중 $added개 추가됨',
+                                ),
+                                style: TextStyle(fontSize: 14, color: b.muted),
+                              ),
+                      ),
+                      Text(
+                        t('${docs.length} added', '${docs.length}개 추가됨'),
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          color: b.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 if (kr)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 18),
@@ -1282,21 +1635,27 @@ class _ProofState extends State<CaseProof> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        t(
-                          'Adding proof here does not send it to a lawyer.',
-                          '여기에 증거를 추가해도 변호사에게 전송되지 않습니다.',
-                        ),
+                        kr
+                            ? t(
+                                'Adding proof saves it to your case. When you request a consultation, you choose what the lawyer may see after approval.',
+                                '추가한 증거는 내 사건에 저장돼요. 상담을 요청할 때 승인 후 변호사가 볼 수 있는 자료를 직접 선택해요.',
+                              )
+                            : t(
+                                'Adding proof saves it to your case.',
+                                '추가한 증거는 내 사건에 저장돼요.',
+                              ),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
                   ],
                 ),
+                if (offline) offlineNotice(),
                 if (widget.earlyFiles case final early?)
                   StoryAttachmentStatus(
                     attachments: early,
                     korean:
                         Localizations.localeOf(context).languageCode == 'ko',
-                    onStage: busy
+                    onStage: locked
                         ? null
                         : (item) => action(() async {
                             await early.stage(item);
@@ -1309,20 +1668,23 @@ class _ProofState extends State<CaseProof> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: WorkingStatus(
-                      t('Looking for suggestions…', '추천 자료를 찾고 있습니다…'),
+                      t(
+                        'Finding what would help your case…',
+                        '사건에 도움이 될 자료를 찾고 있어요…',
+                      ),
                     ),
                   )
                 else if (suggestionsFailed) ...[
                   Text(
                     t(
-                      'Suggestions could not be loaded. You can still add your own proof.',
-                      '추천 자료를 불러오지 못했습니다. 증거는 직접 추가할 수 있습니다.',
+                      'We couldn’t suggest anything just now. You can still add what you have.',
+                      '지금은 추천하지 못했어요. 갖고 계신 자료는 그대로 추가할 수 있어요.',
                     ),
                   ),
                   Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: TextButton.icon(
-                      onPressed: busy ? null : loadSuggestions,
+                      onPressed: locked ? null : loadSuggestions,
                       icon: const Icon(Icons.refresh),
                       label: Text(t('Try again', '다시 시도')),
                     ),
@@ -1334,84 +1696,17 @@ class _ProofState extends State<CaseProof> {
                       '아직 이 사건에 추천된 자료가 없습니다.',
                     ),
                   ),
-                for (final s in suggestions)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(s['title'] as String),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(s['why'] as String? ?? ''),
-                        if (s['state'] == 'OPEN')
-                          TextButton(
-                            onPressed: busy || widget.documents == null
-                                ? null
-                                : () => upload(s['id']),
-                            child: Text(t('Add suggested proof', '추천 증거 추가')),
-                          ),
-                        if (s['state'] != 'ADDED' &&
-                            !drafts.any((d) => d['suggestionId'] == s['id']))
-                          TextButton(
-                            onPressed: busy
-                                ? null
-                                : () => action(() async {
-                                    final obj = await widget.request(
-                                      'PATCH',
-                                      "$base/evidence-suggestions/${Uri.encodeComponent(s['id'] as String)}",
-                                      body: {
-                                        'dismissed': s['state'] != 'DISMISSED',
-                                      },
-                                    );
-                                    if (mounted) {
-                                      setState(
-                                        () => suggestions = _rows(
-                                          obj['suggestions'],
-                                        ),
-                                      );
-                                    }
-                                  }),
-                            child: Text(
-                              s['state'] == 'DISMISSED'
-                                  ? t('Undo', '실행 취소')
-                                  : t('I don’t have this', '이 자료가 없어요'),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+                for (final (i, s) in suggestions.indexed) ...[
+                  if (i > 0) const Divider(height: 1),
+                  suggestionCard(s),
+                ],
                 section(t('Add other proof', '다른 증거 추가')),
                 OutlinedButton.icon(
-                  onPressed: busy ? null : upload,
+                  onPressed: locked ? null : upload,
                   icon: const Icon(Icons.add),
                   label: Text(t('Add proof', '증거 더하기')),
                 ),
-                if (kr)
-                  Card(
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      side: BorderSide(color: Brand.of(context).line),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: ListTile(
-                      title: Text(t('Evidence held elsewhere', '별도로 보관 중인 증거')),
-                      subtitle: Text(
-                        t(
-                          'Record items you cannot upload yet.',
-                          '종이 영수증이나 증인 진술서처럼 아직 업로드할 수 없는 자료를 기록하세요.',
-                        ),
-                      ),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => EvidenceReferences(
-                            request: widget.request,
-                            caseId: widget.caseId,
-                            documents: docs,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                heldEvidence(),
                 if (drafts.isNotEmpty) ...[
                   section(t('In your evidence space', '증거 공간에 있는 자료')),
                   for (final d in drafts)
@@ -1432,7 +1727,9 @@ class _ProofState extends State<CaseProof> {
                                 caseSensitive: false,
                               ).hasMatch(d['name'] as String))
                             TextButton.icon(
-                              onPressed: busy ? null : () => upload(null, true),
+                              onPressed: locked
+                                  ? null
+                                  : () => upload(null, true),
                               icon: const Icon(Icons.email_outlined),
                               label: Text(
                                 t('Add the original email', '원본 이메일 추가'),
@@ -1441,7 +1738,7 @@ class _ProofState extends State<CaseProof> {
                           ProofDateChoice(
                             draft: d,
                             chosen: dates[d['id']],
-                            onChanged: busy
+                            onChanged: locked
                                 ? null
                                 : (choice) => setState(
                                     () => dates[d['id'] as String] = choice,
@@ -1449,11 +1746,11 @@ class _ProofState extends State<CaseProof> {
                           ),
                         ],
                       ),
-                      onTap: busy ? null : () => draftNote(d),
+                      onTap: locked ? null : () => draftNote(d),
                       trailing: IconButton(
                         tooltip: t('Remove from evidence space', '증거 공간에서 제거'),
                         icon: const Icon(Icons.close),
-                        onPressed: busy
+                        onPressed: locked
                             ? null
                             : () => action(() async {
                                 await widget.request(
@@ -1482,7 +1779,7 @@ class _ProofState extends State<CaseProof> {
                           if (!kr && d['note'] != null)
                             Text(d['note'] as String),
                           TextButton(
-                            onPressed: busy ? null : () => editNote(d),
+                            onPressed: locked ? null : () => editNote(d),
                             child: Text(
                               kr
                                   ? t('Review note', '메모 검토하기')
@@ -1492,7 +1789,7 @@ class _ProofState extends State<CaseProof> {
                             ),
                           ),
                           TextButton(
-                            onPressed: busy ? null : () => removeDocument(d),
+                            onPressed: locked ? null : () => removeDocument(d),
                             child: Text(t('Remove', '삭제')),
                           ),
                         ],
@@ -1509,7 +1806,7 @@ class _ProofState extends State<CaseProof> {
               children: [
                 if (drafts.isNotEmpty)
                   FilledButton(
-                    onPressed: busy ? null : finish,
+                    onPressed: locked ? null : finish,
                     child: Text(t('Upload to my case', '내 사건에 저장')),
                   ),
                 TextButton(
