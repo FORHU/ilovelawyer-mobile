@@ -1,0 +1,67 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ilovelawyer_mobile/features/cases/case_pages.dart';
+
+import 'case_app_fixture.dart';
+
+/// Sends one Android back-gesture event, as the phone does while the
+/// person drags from the screen edge.
+Future<void> backGesture(
+  WidgetTester tester,
+  String method, [
+  Map<String, Object?>? args,
+]) async {
+  final message = const StandardMethodCodec().encodeMethodCall(
+    MethodCall(method, args),
+  );
+  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    'flutter/backgesture',
+    message,
+    (_) {},
+  );
+}
+
+void main() {
+  final chatInput = find.byKey(const Key('conversation-input'));
+
+  testWidgets('Android back preview shows the Overview, then lands there', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      final router = await pumpSignedInApp(tester);
+      router.go('/cases/uk1?tab=overview');
+      await tester.pumpAndSettle();
+      router.go('/cases/uk1/conversation');
+      await tester.pumpAndSettle();
+      expect(chatInput, findsOneWidget);
+      expect(find.byType(CaseDetails), findsNothing);
+
+      await backGesture(tester, 'startBackGesture', {
+        'touchOffset': [5.0, 300.0],
+        'progress': 0.0,
+        'swipeEdge': 0,
+      });
+      await tester.pump();
+      await backGesture(tester, 'updateBackGestureProgress', {
+        'x': 120.0,
+        'y': 300.0,
+        'progress': 0.4,
+        'swipeEdge': 0,
+      });
+      await tester.pump();
+      // While the finger is down, both screens are drawn: the chat on
+      // top and the Overview it goes back to underneath.
+      expect(chatInput, findsOneWidget);
+      expect(find.byType(CaseDetails), findsOneWidget);
+
+      await backGesture(tester, 'commitBackGesture');
+      await tester.pumpAndSettle();
+      expect(chatInput, findsNothing);
+      expect(find.byType(CaseDetails), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+}
