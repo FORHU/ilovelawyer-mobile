@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ilovelawyer_mobile/design_system/theme.dart';
 
 void main() {
-  test('pages slide back on iPhone and preview back on Android', () {
+  test('pages slide back on iPhone and swipe back on Android', () {
     for (final brightness in Brightness.values) {
       final builders = brandTheme(
         brightness: brightness,
@@ -16,7 +16,7 @@ void main() {
       );
       expect(
         builders[TargetPlatform.android],
-        isA<PredictiveBackPageTransitionsBuilder>(),
+        isA<AndroidSwipeBackPageTransitionsBuilder>(),
       );
     }
   });
