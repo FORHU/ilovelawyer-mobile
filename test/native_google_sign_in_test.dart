@@ -99,7 +99,7 @@ void main() {
           ),
         ),
       );
-      await tap(tester, find.text('Keep me signed in'));
+      await tap(tester, find.text('Keep me logged in on this device'));
       await tap(tester, googleButton);
       expect(session.googleCalls.single, {
         'tenant': 'UK',

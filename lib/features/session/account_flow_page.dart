@@ -5,10 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../../design_system/auth_frame.dart';
+import '../../design_system/code_boxes.dart';
+import '../../design_system/password_field.dart';
+import '../../design_system/private_pill.dart';
 import 'google_auth.dart';
 import 'session_controller.dart';
 
-enum _Step { signup, verify, forgot, reset, update, done }
+enum _Step { signup, verify, forgot, sent, reset, update, done }
 
 /// The API sends a new email code only once the last has expired (3 minutes), so Resend waits too.
 const resendCooldown = Duration(minutes: 3);
@@ -18,11 +21,10 @@ String formatCountdown(int seconds) =>
     '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
 
 /// Sign-up and the other account steps, the way the client site does them. Sign-up is the
-/// new-client flow's step 1 of 2: from the Welcome (`flow=start`) it opens on the one-tap choices
-/// (Google, or "Continue with email"); anywhere else on the form, with Google under it. The form
-/// asks for a name, email and password twice, an agreement to the Terms (read to the end first)
-/// and the 18+ confirmation, on every market. The emailed code then verifies the address and signs
-/// in; the app goes on to step 2 (OnboardingPrivacyPage).
+/// new-client flow's step 1 of 2. The form asks for a name, email and password, an agreement to
+/// the Terms (read to the end first) and the 18+ confirmation, on every market, with Google under
+/// "or". The emailed code then verifies the address and signs in; the app goes on to step 2
+/// (OnboardingPrivacyPage).
 class AccountFlowPage extends StatefulWidget {
   const AccountFlowPage({
     super.key,
@@ -56,15 +58,11 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
   final name = TextEditingController(),
       email = TextEditingController(),
       password = TextEditingController(),
-      confirm = TextEditingController(),
       current = TextEditingController(),
       code = TextEditingController(),
       resetLink = TextEditingController();
   late _Step step;
   bool busy = false, terms = false, termsRead = false, adult = false;
-
-  /// The one-tap sign-up's "Continue with email" opened the form.
-  bool emailOpen = false;
 
   /// The code step came from this sign-up ("Use a different email"), not from Sign In.
   bool fromSignup = false;
@@ -78,11 +76,6 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
   bool get kr => widget.tenant == 'KR';
   String t(String en, String ko) => kr ? ko : en;
   String get address => email.text.trim().toLowerCase();
-
-  /// Reached from the new-client Welcome: the one-tap choices come first.
-  bool get onboarding =>
-      step == _Step.signup && widget.path.queryParameters['flow'] == 'start';
-  bool get choosing => onboarding && !emailOpen;
 
   /// Sign In's "Keep me signed in", carried to the code step it opened; a new account is kept.
   bool get remember => widget.path.queryParameters['remember'] != 'false';
@@ -99,6 +92,14 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
       '/update-required-password' => _Step.update,
       _ => _Step.signup,
     };
+    // "Continue with Google" on the Welcome opens the account chooser at once.
+    if (step == _Step.signup &&
+        widget.path.queryParameters['google'] == '1' &&
+        !kIsWeb) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) google();
+      });
+    }
     // Sign In found the email unverified: send a new code straight away, as the web does.
     if (step == _Step.verify && validateEmail(address) == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -120,15 +121,7 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
   void dispose() {
     ticker?.cancel();
     privacyTap.dispose();
-    for (final c in [
-      name,
-      email,
-      password,
-      confirm,
-      current,
-      code,
-      resetLink,
-    ]) {
+    for (final c in [name, email, password, current, code, resetLink]) {
       c.dispose();
     }
     super.dispose();
@@ -150,9 +143,6 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
           'Use at least 10 characters including upper and lower case, a number and a symbol.',
           '영문 대소문자, 숫자, 특수문자를 포함하여 10자 이상 입력해 주세요.',
         );
-  String? validateConfirm(String? value) => value == password.text
-      ? null
-      : t('Passwords do not match.', '비밀번호가 일치하지 않습니다.');
   String get token {
     final v = resetLink.text.trim();
     final uri = Uri.tryParse(v);
@@ -288,9 +278,9 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
         tenant: widget.tenant,
         remember: true,
         ko: kr,
-        acceptedTerms: !choosing && terms,
+        acceptedTerms: terms,
         reviewTerms: agreeToTerms,
-        confirmedAdult: !choosing && adult,
+        confirmedAdult: adult,
         idToken: widget.googleIdToken,
         onPasswordUpdate: (address) {
           email.text = address;
@@ -370,13 +360,21 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
     setState(() {
       wait = 0;
       fromSignup = false;
-      emailOpen = true;
     });
     advance(_Step.signup);
   }
 
   Future<void> submit() async {
-    if (!(form.currentState?.validate() ?? false)) return;
+    final formOk = form.currentState?.validate() ?? false;
+    // The code boxes are not a form field, so they are checked here.
+    if (step == _Step.verify &&
+        !RegExp(r'^\d{6}$').hasMatch(code.text.trim())) {
+      setState(
+        () => error = t('Enter the six-digit code.', '6자리 코드를 입력해 주세요.'),
+      );
+      return;
+    }
+    if (!formOk) return;
     if (step == _Step.signup) {
       final missing = !terms
           ? t('You must agree to the Terms of Service.', '이용약관에 동의해야 합니다.')
@@ -415,7 +413,6 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
           );
           if (!mounted) return;
           password.clear();
-          confirm.clear();
           fromSignup = true;
           advance(_Step.verify);
           await resend(
@@ -436,13 +433,9 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
           break;
         case _Step.forgot:
           await api('POST', 'forgot-password', body: {'email': address});
-          advance(
-            _Step.reset,
-            notice: t(
-              'If the account exists, a reset email is on its way. Copy the reset link from that email and paste it below.',
-              '가입한 이메일이라면 비밀번호 재설정 메일을 보내드립니다. 메일의 재설정 링크를 복사해 아래에 붙여넣어 주세요.',
-            ),
-          );
+          advance(_Step.sent);
+          break;
+        case _Step.sent:
           break;
         case _Step.reset:
           final value = token;
@@ -509,13 +502,10 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
   }
 
   String get title => switch (step) {
-    _Step.signup when onboarding => t(
-      'Save your case to your own account',
-      '내 계정에 사건을 저장하세요',
-    ),
-    _Step.signup => t('Create an account', '회원가입'),
-    _Step.verify => t('Verify your email', '이메일 인증'),
-    _Step.forgot => t('Recover your account', '계정 찾기'),
+    _Step.signup => t('Create your account', '회원가입'),
+    _Step.verify => t('Check your email', '이메일을 확인하세요'),
+    _Step.forgot => t('Forgot your password?', '비밀번호를 잊으셨나요?'),
+    _Step.sent => t('Check your email', '이메일을 확인하세요'),
     _Step.reset => t('Reset your password', '비밀번호 재설정'),
     _Step.update => t('Update your password', '비밀번호 변경'),
     _Step.done => t('Sign in', '로그인'),
@@ -524,15 +514,13 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
   String? get eyebrow => switch (step) {
     _Step.signup => t('Free to start', '무료로 시작하기'),
     _Step.verify => t('Almost done', '거의 다 됐어요'),
-    _Step.forgot || _Step.reset => t('Account recovery', '계정 찾기'),
+    _Step.forgot ||
+    _Step.sent ||
+    _Step.reset => t('Reset password', '비밀번호 재설정'),
     _Step.update => t('Security', '보안'),
     _Step.done => null,
   };
   String? get subtitle => switch (step) {
-    _Step.signup when onboarding => t(
-      'One tap. You can come back and add more any time.',
-      '한 번만 누르면 됩니다. 언제든 돌아와 내용을 더할 수 있어요.',
-    ),
     _Step.signup => t(
       'Keep your story, dates and documents in one private case folder.',
       '사건 이야기, 날짜, 서류를 비공개 사건 폴더에 모아 두세요.',
@@ -546,8 +534,8 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
       '이메일로 보낸 6자리 코드를 입력해 주세요.',
     ),
     _Step.forgot => t(
-      'We’ll email you a code to reset your password.',
-      '비밀번호를 재설정할 수 있는 코드를 이메일로 보내드립니다.',
+      'Enter the email you signed up with. We’ll send a link to set a new one.',
+      '가입한 이메일을 입력하세요. 새 비밀번호를 설정할 수 있는 링크를 보내드립니다.',
     ),
     _ => null,
   };
@@ -605,42 +593,57 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
         : Text(hint, style: const TextStyle(fontSize: 12.5)),
   );
 
-  /// The one-tap sign-up: Google first, then email, as the web's new-client flow does.
-  List<Widget> choices(Brand b) => [
-    if (!kIsWeb)
-      GoogleAuthSection(
-        ko: kr,
-        divider: false,
-        onPressed: busy ? null : google,
-        onTerms: busy ? null : reviewTerms,
+  /// "Check your email": the reset link is on its way. The link itself is still pasted in the
+  /// next step until the app opens reset links directly.
+  Widget sentView(Brand b) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Center(
+        child: Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: b.success.withValues(alpha: .14),
+          ),
+          child: Icon(Icons.check, color: b.success),
+        ),
       ),
-    const SizedBox(height: 6),
-    OutlinedButton.icon(
-      key: const ValueKey('continue-with-email'),
-      onPressed: busy ? null : () => setState(() => emailOpen = true),
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(56),
-        foregroundColor: b.text,
-        side: BorderSide(color: b.line),
+      const SizedBox(height: 16),
+      Text(
+        t(
+          'If $address has an account, a reset link is on its way. It works for 1 hour.',
+          '$address 계정이 있다면 재설정 링크를 보냈습니다. 링크는 1시간 동안 유효합니다.',
+        ),
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 15, height: 1.5, color: b.muted),
       ),
-      icon: const Icon(Icons.mail_outline, size: 18),
-      label: Text(t('Continue with email', '이메일로 계속하기')),
-    ),
-    errorText(b),
-    const SizedBox(height: 12),
-    Text(
-      t(
-        'We never post or message anyone for you.',
-        '이용자 대신 게시하거나 누구에게도 메시지를 보내지 않습니다.',
+      const SizedBox(height: 20),
+      FilledButton(
+        key: const ValueKey('paste-reset-link'),
+        onPressed: busy ? null : () => advance(_Step.reset),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+        child: Text(t('I have the link', '링크를 받았어요')),
       ),
-      textAlign: TextAlign.center,
-      style: TextStyle(fontSize: 13, color: b.muted),
-    ),
-    TextButton(
-      onPressed: busy ? null : widget.onSignIn,
-      child: Text(t('I already have an account', '이미 계정이 있어요')),
-    ),
-  ];
+      TextButton(
+        key: const ValueKey('send-reset-again'),
+        onPressed: busy
+            ? null
+            : () => run(() async {
+                await api('POST', 'forgot-password', body: {'email': address});
+                if (mounted) {
+                  setState(
+                    () => message = t(
+                      'We sent it again to $address.',
+                      '$address(으)로 다시 보냈습니다.',
+                    ),
+                  );
+                }
+              }),
+        child: Text(t('Didn’t get it? Send again', '못 받으셨나요? 다시 보내기')),
+      ),
+    ],
+  );
 
   Widget errorText(Brand b) => error == null
       ? const SizedBox.shrink()
@@ -701,7 +704,15 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
         eyebrow: eyebrow,
         title: title,
         subtitle: subtitle,
-        footer: step == _Step.signup && !choosing
+        footer: (step == _Step.forgot || step == _Step.sent)
+            ? Center(
+                child: TextButton(
+                  key: const ValueKey('back-to-login'),
+                  onPressed: busy ? null : widget.onSignIn,
+                  child: Text(t('Back to log in', '로그인으로 돌아가기')),
+                ),
+              )
+            : step == _Step.signup
             ? Wrap(
                 alignment: WrapAlignment.center,
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -743,23 +754,7 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
                 ),
               ),
             ),
-          if (choosing)
-            ...choices(b)
-          else ...[
-            if (onboarding)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton(
-                  key: const ValueKey('other-ways'),
-                  onPressed: busy
-                      ? null
-                      : () => setState(() {
-                          emailOpen = false;
-                          error = null;
-                        }),
-                  child: Text(t('Other ways to sign up', '다른 방법으로 가입하기')),
-                ),
-              ),
+          ...[
             if (step == _Step.signup)
               field(
                 name,
@@ -771,12 +766,10 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
                     ? t('Enter your name.', '이름을 입력해 주세요.')
                     : null,
               ),
-            if ([
-              _Step.signup,
-              _Step.verify,
-              _Step.forgot,
-              _Step.update,
-            ].contains(step))
+            if (step == _Step.signup ||
+                step == _Step.forgot ||
+                step == _Step.update ||
+                (step == _Step.verify && validateEmail(address) != null))
               field(
                 email,
                 t('Email address', '이메일 주소'),
@@ -786,15 +779,15 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
                 keyboard: TextInputType.emailAddress,
               ),
             if (step == _Step.verify)
-              field(
-                code,
-                t('Six-digit code', '6자리 인증 코드'),
-                keyboard: TextInputType.number,
-                limit: 6,
-                autofill: const [AutofillHints.oneTimeCode],
-                validate: (v) => RegExp(r'^\d{6}$').hasMatch(v?.trim() ?? '')
-                    ? null
-                    : t('Enter the six-digit code.', '6자리 코드를 입력해 주세요.'),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: CodeBoxes(
+                  controller: code,
+                  enabled: !busy,
+                  hasError: error != null,
+                  autofocus: true,
+                  onChanged: (_) => setState(() => error = null),
+                ),
               ),
             if (step == _Step.reset)
               field(
@@ -805,46 +798,31 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
                     : null,
               ),
             if (step == _Step.update)
-              field(
-                current,
-                t('Current password', '현재 비밀번호'),
-                secret: true,
-                validate: (v) => (v ?? '').isEmpty
+              PasswordField(
+                controller: current,
+                label: t('Current password', '현재 비밀번호'),
+                ko: kr,
+                enabled: !busy,
+                validator: (v) => (v ?? '').isEmpty
                     ? t('Enter your current password.', '현재 비밀번호를 입력해 주세요.')
                     : null,
               ),
-            if (newPassword) ...[
-              field(
-                password,
-                step == _Step.signup
-                    ? t('Password', '비밀번호')
+            const SizedBox(height: 14),
+            if (newPassword)
+              PasswordField(
+                controller: password,
+                label: step == _Step.signup
+                    ? t('Create a password', '비밀번호 만들기')
                     : t('New password', '새 비밀번호'),
-                secret: true,
-                hint: t('Create a password', '비밀번호 만들기'),
-                autofill: const [AutofillHints.newPassword],
-                validate: validatePassword,
-                strength: true,
+                hint: t('At least 10 characters', '10자 이상'),
+                ko: kr,
+                enabled: !busy,
+                rules: PasswordRule.standard(ko: kr),
+                autofillHints: const [AutofillHints.newPassword],
+                validator: validatePassword,
               ),
-              PasswordStrength(value: password.text, rule: passwordRule),
-            ],
+            if (newPassword) const SizedBox(height: 14),
             if (step == _Step.signup) ...[
-              field(
-                confirm,
-                t('Confirm password', '비밀번호 확인'),
-                secret: true,
-                hint: t('Re-enter your password', '비밀번호를 다시 입력하세요'),
-                autofill: const [AutofillHints.newPassword],
-                validate: validateConfirm,
-                live: true,
-              ),
-              if (confirm.text.isNotEmpty && confirm.text != password.text)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-                  child: Text(
-                    t('Passwords do not match.', '비밀번호가 일치하지 않습니다.'),
-                    style: TextStyle(fontSize: 12, color: b.danger),
-                  ),
-                ),
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton.icon(
@@ -905,30 +883,30 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
                   ),
                 ),
             ],
+            if (step == _Step.sent) sentView(b),
             errorText(b),
             const SizedBox(height: 14),
-            FilledButton(
-              onPressed: busy
-                  ? null
-                  : step == _Step.done
-                  ? widget.onSignIn
-                  : submit,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(56),
-                backgroundColor: step == _Step.signup ? b.inverse : null,
-                foregroundColor: step == _Step.signup ? b.onInverse : null,
+            if (step != _Step.sent)
+              FilledButton(
+                onPressed: busy
+                    ? null
+                    : step == _Step.done
+                    ? widget.onSignIn
+                    : submit,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(56),
+                ),
+                child: Text(
+                  busy
+                      ? t('Please wait…', '처리 중…')
+                      : switch (step) {
+                          _Step.verify => t('Verify', '인증하기'),
+                          _Step.forgot => t('Send reset link', '재설정 링크 보내기'),
+                          _Step.signup => t('Create account', '회원가입'),
+                          _ => title,
+                        },
+                ),
               ),
-              child: Text(
-                busy
-                    ? t('Please wait…', '처리 중…')
-                    : switch (step) {
-                        _Step.verify => t('Verify and continue', '인증하고 계속하기'),
-                        _Step.forgot => t('Send reset email', '재설정 메일 보내기'),
-                        _Step.signup => t('Create account', '회원가입'),
-                        _ => title,
-                      },
-              ),
-            ),
             if (step == _Step.verify) ...[
               TextButton(
                 key: const ValueKey('resend-code'),
@@ -949,10 +927,10 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
                 child: Text(
                   wait > 0
                       ? t(
-                          'Resend in ${formatCountdown(wait)}',
-                          '${formatCountdown(wait)} 후 다시 보내기',
+                          'Send a new code in ${formatCountdown(wait)}',
+                          '${formatCountdown(wait)} 후 새 코드 보내기',
                         )
-                      : t('Resend code', '인증 코드 다시 보내기'),
+                      : t('Send a new code', '새 코드 보내기'),
                 ),
               ),
               TextButton(
@@ -969,12 +947,16 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
                 ),
               ),
             ],
-            if (step == _Step.signup && !onboarding && !kIsWeb)
+            if (step == _Step.signup && !kIsWeb)
               GoogleAuthSection(
                 ko: kr,
                 onPressed: busy ? null : google,
                 onTerms: busy ? null : reviewTerms,
               ),
+            if (step == _Step.signup) ...[
+              const SizedBox(height: 8),
+              PrivatePill(ko: kr, onLearnMore: widget.onPrivacy),
+            ],
             if (step == _Step.signup)
               TextButton(
                 onPressed: busy

@@ -66,22 +66,22 @@ Future<void> pumpPage(
 
 Future<void> tap(WidgetTester tester, Finder f) async {
   await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
   await tester.tap(f);
   await tester.pumpAndSettle();
 }
 
-/// Name, email, password and its confirmation on the sign-up form.
+/// Name, email and password on the sign-up form.
 Future<void> fillSignup(
   WidgetTester tester, {
-  String confirm = 'FixturePassword1!',
+  String password = 'FixturePassword1!',
 }) async {
   await tester.enterText(find.byType(TextFormField).at(0), 'Sample User');
   await tester.enterText(
     find.byType(TextFormField).at(1),
     'Person@Example.com',
   );
-  await tester.enterText(find.byType(TextFormField).at(2), 'FixturePassword1!');
-  await tester.enterText(find.byType(TextFormField).at(3), confirm);
+  await tester.enterText(find.byType(TextFormField).at(2), password);
   await tester.pump();
 }
 
@@ -135,7 +135,10 @@ void main() {
       expect(body['email'], 'person@example.com');
       expect(find.text('다른 이메일 사용'), findsOneWidget);
 
-      await tester.enterText(find.byType(TextFormField).at(1), '123456');
+      await tester.enterText(
+        find.byKey(const ValueKey('code-input')),
+        '123456',
+      );
       await tap(tester, submit);
       expect(api.verified.single, {
         'tenant': 'KR',
@@ -172,13 +175,15 @@ void main() {
       expect(ticked(tester, termsCheck), true);
       await tap(tester, adultCheck);
 
-      await fillSignup(tester, confirm: 'SomethingElse1!');
-      expect(find.text('Passwords do not match.'), findsWidgets);
+      // A password that breaks the rule is refused on the form, with nothing sent.
+      await fillSignup(tester, password: 'short');
       await tap(tester, submit);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Use at least 10 characters'), findsOneWidget);
       expect(api.calls, isEmpty);
 
       await tester.enterText(
-        find.byType(TextFormField).at(3),
+        find.byType(TextFormField).at(2),
         'FixturePassword1!',
       );
       await tap(tester, submit);
@@ -188,7 +193,7 @@ void main() {
   );
 
   testWidgets(
-    'from the Welcome, sign-up opens on the one-tap choices, then the email form',
+    'from the Welcome, sign-up opens on the form with Google under it',
     (tester) async {
       final api = Accounts();
       var signIn = false;
@@ -199,17 +204,11 @@ void main() {
         path: '/signup?flow=start&next=/cases/new',
         onSignIn: () => signIn = true,
       );
-      expect(find.text('Save your case to your own account'), findsOneWidget);
+      expect(find.text('Create your account'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNWidgets(3));
       expect(find.byKey(const ValueKey('google-sign-in')), findsOneWidget);
-      expect(find.byType(TextFormField), findsNothing);
-
-      await tap(tester, find.byKey(const ValueKey('continue-with-email')));
-      expect(find.byType(TextFormField), findsNWidgets(4));
-      expect(find.byKey(const ValueKey('google-sign-in')), findsNothing);
-
-      await tap(tester, find.byKey(const ValueKey('other-ways')));
-      expect(find.byType(TextFormField), findsNothing);
-      await tap(tester, find.text('I already have an account'));
+      expect(find.text('Private until you share · '), findsOneWidget);
+      await tap(tester, find.text('Sign in'));
       expect(signIn, true);
     },
   );
@@ -223,12 +222,12 @@ void main() {
       await tap(tester, termsCheck);
       await tap(tester, adultCheck);
       await tap(tester, submit);
-      expect(find.text('Resend in 3:00'), findsOneWidget);
+      expect(find.text('Send a new code in 3:00'), findsOneWidget);
 
       await tap(tester, find.byKey(const ValueKey('leave-verify')));
       expect(api.calls.last.$3, '/auth/native/cancel-signup');
       expect(api.calls.last.$4, {'email': 'person@example.com'});
-      expect(find.text('Create an account'), findsOneWidget);
+      expect(find.text('Create your account'), findsOneWidget);
       expect(find.text('Sample User'), findsOneWidget);
     },
   );
@@ -274,7 +273,10 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.enterText(find.byType(TextFormField).at(1), '654321');
+      await tester.enterText(
+        find.byKey(const ValueKey('code-input')),
+        '654321',
+      );
       await tap(tester, submit);
       expect(api.verified.single['remember'], false);
 
@@ -302,16 +304,53 @@ void main() {
       path: '/verify-email?email=person@example.com',
     );
     await tester.pump();
-    expect(find.text('Resend in 3:00'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField).at(1), '111111');
+    expect(find.text('Send a new code in 3:00'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('code-input')), '111111');
     await tap(tester, submit);
     expect(
       find.text('Too many incorrect attempts. Request a new code.'),
       findsOneWidget,
     );
     expect(find.text('111111'), findsNothing);
-    expect(find.text('Resend code'), findsOneWidget);
+    expect(find.text('Send a new code'), findsOneWidget);
   });
+
+  testWidgets(
+    'Forgot password asks for one email, then says to check it and can send again',
+    (tester) async {
+      final api = Accounts();
+      var back = false;
+      await pumpPage(
+        tester,
+        api,
+        tenant: 'UK',
+        path: '/forgot-password',
+        onSignIn: () => back = true,
+      );
+      expect(find.text('Forgot your password?'), findsOneWidget);
+      expect(find.byType(TextFormField), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField), 'Maria@Example.com');
+      await tap(tester, find.widgetWithText(FilledButton, 'Send reset link'));
+      expect(find.text('Check your email'), findsOneWidget);
+      expect(
+        find.textContaining('maria@example.com has an account'),
+        findsOneWidget,
+      );
+
+      await tap(tester, find.byKey(const ValueKey('send-reset-again')));
+      expect(
+        api.calls.where((c) => c.$3 == '/auth/native/forgot-password'),
+        hasLength(2),
+      );
+      expect(
+        find.text('We sent it again to maria@example.com.'),
+        findsOneWidget,
+      );
+
+      await tap(tester, find.byKey(const ValueKey('back-to-login')));
+      expect(back, true);
+    },
+  );
 
   testWidgets(
     'UK client can paste a reset email URL and change password without leaving Flutter',
@@ -324,6 +363,8 @@ void main() {
       );
       await tester.tap(submit);
       await tester.pumpAndSettle();
+      expect(find.text('Check your email'), findsOneWidget);
+      await tap(tester, find.byKey(const ValueKey('paste-reset-link')));
       await tester.enterText(
         find.byType(TextFormField).at(0),
         'https://uk-client.ilovelawyer.com/reset-password?token=test-reset',
@@ -363,14 +404,14 @@ void main() {
         tester.widget<TextButton>(find.byKey(const ValueKey('resend-code')));
     await tester.pump();
     expect(api.calls.map((x) => x.$3), ['/auth/native/send-otp']);
-    expect(find.text('Resend in 3:00'), findsOneWidget);
+    expect(find.text('Send a new code in 3:00'), findsOneWidget);
     expect(resend().onPressed, isNull);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Resend in 2:59'), findsOneWidget);
+    expect(find.text('Send a new code in 2:59'), findsOneWidget);
     await tester.pump(const Duration(seconds: 178));
-    expect(find.text('Resend in 0:01'), findsOneWidget);
+    expect(find.text('Send a new code in 0:01'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Resend code'), findsOneWidget);
+    expect(find.text('Send a new code'), findsOneWidget);
     expect(resend().onPressed, isNotNull);
   });
 
@@ -384,7 +425,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(seconds: 61));
-    expect(find.text('1:59 후 다시 보내기'), findsOneWidget);
+    expect(find.text('1:59 후 새 코드 보내기'), findsOneWidget);
   });
 
   test('formatCountdown', () {

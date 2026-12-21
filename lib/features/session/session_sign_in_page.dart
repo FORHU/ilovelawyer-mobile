@@ -3,6 +3,7 @@ import '../../l10n/app_localizations.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../design_system/auth_frame.dart';
+import '../../design_system/password_field.dart';
 import 'package:go_router/go_router.dart';
 import 'google_auth.dart';
 import 'session_controller.dart';
@@ -41,8 +42,11 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
   late String? tenant = markets.containsKey(widget.initialTenant)
       ? widget.initialTenant
       : null;
-  bool remember = false, busy = false, visible = false;
+  bool remember = false, busy = false;
   String? error;
+
+  /// The refusal was a wrong email or password: shown with a way to reset it.
+  bool mismatch = false;
   @override
   void dispose() {
     email.dispose();
@@ -55,6 +59,7 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
     setState(() {
       busy = true;
       error = null;
+      mismatch = false;
     });
     try {
       await widget.session.signIn(
@@ -72,7 +77,10 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
         // finishes this sign-in, keeping the session only if "Keep me signed in" was ticked.
         await openAccount('/verify-email', extra: {'remember': '$remember'});
       } else {
-        setState(() => error = e.message);
+        setState(() {
+          error = e.message;
+          mismatch = e.statusCode == 401;
+        });
       }
     } catch (_) {
       if (mounted) {
@@ -237,10 +245,10 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
                 )
               : null,
           trailing: Semantics(label: strings.market, child: market),
-          eyebrow: tr('Your case folder', '내 사건 폴더'),
-          title: tr('Sign in', '로그인'),
+          eyebrow: tr('Log in', '로그인'),
+          title: tr('Welcome back', '다시 오셨군요'),
           subtitle: tr(
-            'Pick up where you left your case.',
+            'Pick up your case where you left it.',
             '로그인하고 사건을 이어서 진행하세요.',
           ),
           footer: Wrap(
@@ -248,7 +256,7 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                tr('New to ilovelawyer?', 'ilovelawyer가 처음이신가요?'),
+                tr('New here?', '처음이신가요?'),
                 style: TextStyle(fontSize: 14, color: b.muted),
               ),
               TextButton(
@@ -256,9 +264,8 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
                 child: Text(
                   tr('Create an account', '회원가입'),
                   style: TextStyle(
-                    color: b.text,
-                    decoration: TextDecoration.underline,
-                    decorationColor: b.accent,
+                    color: b.accent,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -280,7 +287,7 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
                     textInputAction: TextInputAction.next,
                     autocorrect: false,
                     decoration: InputDecoration(
-                      labelText: tr('Email address', '이메일 주소'),
+                      labelText: tr('Email', '이메일'),
                       hintText: 'you@example.com',
                     ),
                     validator: (s) => s == null || !s.trim().contains('@')
@@ -288,32 +295,32 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
                         : null,
                   ),
                   const SizedBox(height: 12),
-                  TextFormField(
+                  PasswordField(
                     controller: password,
+                    label: tr('Password', '비밀번호'),
+                    hint: tr('Your password', '비밀번호를 입력하세요'),
+                    ko: ko,
                     enabled: !busy,
-                    autofillHints: const [AutofillHints.password],
-                    obscureText: !visible,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    onFieldSubmitted: (_) => submit(),
-                    decoration: InputDecoration(
-                      labelText: tr('Password', '비밀번호'),
-                      hintText: tr('Your password', '비밀번호를 입력하세요'),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          visible
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          size: 19,
+                    hasError: mismatch,
+                    trailingLabel: TextButton(
+                      key: const ValueKey('forgot-password'),
+                      onPressed: busy
+                          ? null
+                          : () => openAccount('/forgot-password'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: b.accent,
+                        minimumSize: const Size(44, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      child: Text(
+                        tr('Forgot password?', '비밀번호를 잊으셨나요?'),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
                         ),
-                        tooltip: visible
-                            ? strings.hidePassword
-                            : strings.showPassword,
-                        onPressed: busy
-                            ? null
-                            : () => setState(() => visible = !visible),
                       ),
                     ),
+                    onSubmitted: (_) => submit(),
                     validator: (s) =>
                         s == null || s.isEmpty ? strings.enterPassword : null,
                   ),
@@ -321,58 +328,79 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
               ),
             ),
             const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    dense: true,
-                    title: Text(
-                      tr('Keep me signed in', '로그인 상태 유지'),
-                      style: TextStyle(fontSize: 13.5, color: b.text),
-                    ),
-                    value: remember,
-                    onChanged: busy
-                        ? null
-                        : (v) => setState(() => remember = v ?? false),
-                  ),
-                ),
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () => openAccount('/forgot-password'),
-                  child: Text(
-                    tr('Forgot password?', '비밀번호를 잊으셨나요?'),
-                    style: const TextStyle(fontSize: 13.5),
-                  ),
-                ),
-              ],
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              dense: true,
+              title: Text(
+                tr('Keep me logged in on this device', '이 기기에서 로그인 상태 유지'),
+                style: TextStyle(fontSize: 13.5, color: b.text),
+              ),
+              value: remember,
+              onChanged: busy
+                  ? null
+                  : (v) => setState(() => remember = v ?? false),
             ),
             if (error != null)
               Semantics(
                 liveRegion: true,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text(error!, style: TextStyle(color: b.danger)),
+                child: Container(
+                  key: const ValueKey('signin-error'),
+                  margin: const EdgeInsets.symmetric(vertical: 10),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: b.danger.withValues(alpha: .1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: b.danger.withValues(alpha: .35)),
+                  ),
+                  child: mismatch
+                      ? Text.rich(
+                          TextSpan(
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.45,
+                              color: b.danger,
+                            ),
+                            children: [
+                              TextSpan(
+                                text: tr(
+                                  'That email and password don’t match. Try again or ',
+                                  '이메일 또는 비밀번호가 맞지 않습니다. 다시 시도하거나 ',
+                                ),
+                              ),
+                              WidgetSpan(
+                                alignment: PlaceholderAlignment.baseline,
+                                baseline: TextBaseline.alphabetic,
+                                child: GestureDetector(
+                                  key: const ValueKey('reset-from-error'),
+                                  onTap: busy
+                                      ? null
+                                      : () => openAccount('/forgot-password'),
+                                  child: Text(
+                                    tr('reset your password', '비밀번호를 재설정'),
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: b.danger,
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const TextSpan(text: '.'),
+                            ],
+                          ),
+                        )
+                      : Text(error!, style: TextStyle(color: b.danger)),
                 ),
               ),
             const SizedBox(height: 12),
             FilledButton(
               onPressed: busy ? null : submit,
               style: FilledButton.styleFrom(
-                backgroundColor: b.inverse,
-                foregroundColor: b.onInverse,
                 minimumSize: const Size.fromHeight(56),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(busy ? strings.signingIn : strings.signIn),
-                  const SizedBox(width: 10),
-                  const Icon(Icons.arrow_forward, size: 18),
-                ],
-              ),
+              child: Text(busy ? strings.signingIn : tr('Log in', '로그인')),
             ),
             if (!kIsWeb)
               GoogleAuthSection(
