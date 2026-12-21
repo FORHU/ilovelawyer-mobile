@@ -3,6 +3,8 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 
 import '../../design_system/auth_frame.dart';
+import '../../design_system/google_button.dart';
+import '../../design_system/private_pill.dart';
 import '../../design_system/theme.dart';
 import '../landing/client_handoff.dart';
 import 'onboarding_previews.dart';
@@ -18,6 +20,9 @@ class MobileOnboarding extends StatefulWidget {
     super.key,
     required this.onCreateAccount,
     required this.onSignIn,
+    this.onGoogle,
+    this.onTerms,
+    this.onPrivacy,
     this.onMarket,
     this.initialMarket,
     this.detect = detectMarket,
@@ -31,6 +36,12 @@ class MobileOnboarding extends StatefulWidget {
   /// The region the client settled on, as they go on (Continue, sign in, create an account).
   final ValueChanged<Market>? onMarket;
   final ValueChanged<Market> onCreateAccount, onSignIn;
+
+  /// "Continue with Google" on the last page; without it the button opens sign-up.
+  final ValueChanged<Market>? onGoogle;
+
+  /// The Terms and the privacy notice named in the line under the buttons.
+  final ValueChanged<Market>? onTerms, onPrivacy;
   @override
   State<MobileOnboarding> createState() => _MobileOnboardingState();
 }
@@ -110,6 +121,11 @@ class _MobileOnboardingState extends State<MobileOnboarding> {
     widget.onCreateAccount(market);
   }
 
+  void google() {
+    settle();
+    (widget.onGoogle ?? widget.onCreateAccount)(market);
+  }
+
   @override
   Widget build(BuildContext context) => Localizations.override(
     context: context,
@@ -181,6 +197,13 @@ class _MobileOnboardingState extends State<MobileOnboarding> {
                 words: w,
                 onCreateAccount: createAccount,
                 onSignIn: signIn,
+                onGoogle: google,
+                onTerms: widget.onTerms == null
+                    ? null
+                    : () => widget.onTerms!(market),
+                onPrivacy: widget.onPrivacy == null
+                    ? null
+                    : () => widget.onPrivacy!(market),
               ),
             ],
           ),
@@ -224,40 +247,12 @@ class _Frame extends StatelessWidget {
 }
 
 ButtonStyle _primary(Brand b, {bool wide = true}) => FilledButton.styleFrom(
-  backgroundColor: b.inverse,
-  foregroundColor: b.onInverse,
+  backgroundColor: b.accent,
+  foregroundColor: b.onAccent,
   minimumSize: wide ? const Size.fromHeight(54) : const Size(112, 52),
   padding: const EdgeInsets.symmetric(horizontal: 28),
   textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
 );
-
-Widget _haveAccount(
-  BuildContext context,
-  OnboardingWords w,
-  VoidCallback onPressed,
-  Key key,
-) {
-  final b = Brand.of(context);
-  return Padding(
-    padding: const EdgeInsets.only(top: 6),
-    child: TextButton(
-      key: key,
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        foregroundColor: b.muted,
-        minimumSize: const Size.fromHeight(44),
-      ),
-      child: Text(
-        w.t('I already have an account', '이미 계정이 있어요'),
-        style: TextStyle(
-          fontSize: 14,
-          decoration: TextDecoration.underline,
-          decorationColor: b.muted,
-        ),
-      ),
-    ),
-  );
-}
 
 Color _tint(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
@@ -713,7 +708,7 @@ class _Dots extends StatelessWidget {
                 width: i == step ? 22 : 6,
                 height: 6,
                 decoration: BoxDecoration(
-                  color: i == step ? b.text : b.text.withValues(alpha: .22),
+                  color: i == step ? b.accent : b.text.withValues(alpha: .18),
                   borderRadius: BorderRadius.circular(3),
                 ),
               ),
@@ -799,40 +794,33 @@ class _ReadyPage extends StatelessWidget {
     required this.words,
     required this.onCreateAccount,
     required this.onSignIn,
+    required this.onGoogle,
+    this.onTerms,
+    this.onPrivacy,
   });
   final OnboardingWords words;
-  final VoidCallback onCreateAccount, onSignIn;
+  final VoidCallback onCreateAccount, onSignIn, onGoogle;
+  final VoidCallback? onTerms, onPrivacy;
+
   @override
   Widget build(BuildContext context) {
     final b = Brand.of(context);
     final w = words;
-    final points = [
-      (
-        Icons.lock_outline,
-        w.t('Private until you share', '공유하기 전까지 비공개'),
-        w.t(
-          'A lawyer sees your case only once you choose to share it.',
-          '변호사는 내가 공유하기로 한 뒤에만 사건을 볼 수 있어요.',
+    final small = TextStyle(fontSize: 12, height: 1.5, color: b.muted);
+    Widget link(String text, VoidCallback? tap) => InkWell(
+      onTap: tap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Text(
+          text,
+          style: small.copyWith(
+            color: b.text,
+            decoration: TextDecoration.underline,
+            decorationColor: b.muted,
+          ),
         ),
       ),
-      (
-        Icons.download_outlined,
-        w.t('Download it any time', '언제든 내려받기'),
-        w.t(
-          'Take your file to any lawyer you choose, if you ever need one.',
-          '필요할 때 원하는 변호사에게 내 자료를 가져갈 수 있어요.',
-        ),
-      ),
-      (
-        Icons.info_outline,
-        w.t('Explained, not advised', '설명일 뿐, 자문은 아니에요'),
-        w.t(
-          "We organise and explain in plain words, with sources. It isn't legal advice.",
-          '쉬운 말로 정리하고 출처와 함께 설명해 드려요. AI 안내이며 법률 자문이 아닙니다.',
-          "We organize and explain in plain words, with sources. It isn't legal advice.",
-        ),
-      ),
-    ];
+    );
     return _Frame(
       body: [
         const SizedBox(height: 28),
@@ -851,75 +839,81 @@ class _ReadyPage extends StatelessWidget {
           ),
           style: TextStyle(fontSize: 15, height: 1.5, color: b.muted),
         ),
-        const SizedBox(height: 32),
-        for (final (i, (icon, title, detail)) in points.indexed) ...[
-          if (i > 0) const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: b.panel,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: b.line),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: _tint(context),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, size: 18, color: b.accent),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: b.text,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        detail,
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.45,
-                          color: b.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+        const SizedBox(height: 28),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: b.panel,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: b.line),
           ),
-        ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              GoogleButton(onPressed: onGoogle, ko: w.korean),
+              const SizedBox(height: 10),
+              FilledButton(
+                key: const Key('onboarding-create-account'),
+                onPressed: onCreateAccount,
+                style: _primary(b),
+                child: Text(w.t('Create account', '계정 만들기')),
+              ),
+              const SizedBox(height: 6),
+              Center(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      w.t('Already have an account?', '이미 계정이 있나요?'),
+                      style: TextStyle(fontSize: 13.5, color: b.muted),
+                    ),
+                    TextButton(
+                      key: const Key('onboarding-ready-sign-in'),
+                      onPressed: onSignIn,
+                      style: TextButton.styleFrom(
+                        foregroundColor: b.accent,
+                        minimumSize: const Size(44, 44),
+                      ),
+                      child: Text(
+                        w.t('Log in', '로그인'),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    w.t('By continuing you agree to the ', '계속하면 '),
+                    style: small,
+                  ),
+                  link(w.t('Terms', '이용약관'), onTerms),
+                  Text(w.t(' and ', ' 및 '), style: small),
+                  link(w.t('Privacy notice', '개인정보 안내'), onPrivacy),
+                  Text(w.t('.', '에 동의하게 됩니다.'), style: small),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        PrivatePill(ko: w.korean, onLearnMore: onPrivacy),
+        const SizedBox(height: 16),
+        // Kept from the earlier last page: what the app is and is not.
+        Text(
+          w.t(
+            "We organise and explain in plain words, with sources. It isn't legal advice.",
+            '쉬운 말로 정리하고 출처와 함께 설명해 드려요. AI 안내이며 법률 자문이 아닙니다.',
+            "We organize and explain in plain words, with sources. It isn't legal advice.",
+          ),
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, height: 1.5, color: b.muted),
+        ),
       ],
-      bottom: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FilledButton(
-            key: const Key('onboarding-create-account'),
-            onPressed: onCreateAccount,
-            style: _primary(b),
-            child: Text(w.t('Create my account', '계정 만들기')),
-          ),
-          _haveAccount(
-            context,
-            w,
-            onSignIn,
-            const Key('onboarding-ready-sign-in'),
-          ),
-        ],
-      ),
+      bottom: const SizedBox.shrink(),
     );
   }
 }

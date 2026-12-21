@@ -397,6 +397,18 @@ class _ClientAppState extends State<ClientApp> {
                       market.code,
                       Uri(path: '/signup', queryParameters: {'flow': 'start'}),
                     ),
+                    // Google goes straight to the account chooser on the sign-up screen.
+                    onGoogle: (market) => openAccount(
+                      market.code,
+                      Uri(
+                        path: '/signup',
+                        queryParameters: {'flow': 'start', 'google': '1'},
+                      ),
+                    ),
+                    onTerms: (market) =>
+                        openAccount(market.code, Uri(path: '/terms')),
+                    onPrivacy: (market) =>
+                        openAccount(market.code, Uri(path: '/privacy')),
                   ),
                 )
               : Landing(

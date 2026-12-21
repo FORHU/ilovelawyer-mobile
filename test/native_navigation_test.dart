@@ -30,9 +30,8 @@ void main() {
         t.widget<AccountFlowPage>(find.byType(AccountFlowPage)).tenant,
         'KR',
       );
-      // From the Welcome, sign-up opens on the one-tap choices.
-      expect(find.byType(TextFormField), findsNothing);
-      await tap(find.text('이메일로 계속하기'));
+      // From the Welcome, sign-up opens on the form.
+      expect(find.byType(TextFormField), findsNWidgets(3));
       await t.enterText(find.byType(TextFormField).first, 'Test surname');
       await tap(find.text('이용약관 보기'));
       final policy = t.widget<NativePolicyPage>(find.byType(NativePolicyPage));

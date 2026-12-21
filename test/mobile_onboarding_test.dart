@@ -66,6 +66,11 @@ void main() {
   );
 
   Future<void> tap(WidgetTester t, String key) async {
+    // The last page scrolls; bring its buttons into view first.
+    if (key == 'onboarding-create-account') {
+      await t.ensureVisible(find.byKey(Key(key)));
+      await t.pumpAndSettle();
+    }
     await t.tap(find.byKey(Key(key)));
     await t.pumpAndSettle();
   }
@@ -263,7 +268,7 @@ void main() {
       expect(find.text('사건 지도'), findsOneWidget);
       expect(find.text('오늘의 브리핑 재생'), findsOneWidget);
       await tap(t, 'onboarding-next-2');
-      expect(find.text('공유하기 전까지 비공개'), findsOneWidget);
+      expect(find.textContaining('공유하기 전까지 비공개'), findsOneWidget);
       await tap(t, 'onboarding-create-account');
       expect(log, ['market:KR', 'create:KR']);
       expect(t.takeException(), isNull);

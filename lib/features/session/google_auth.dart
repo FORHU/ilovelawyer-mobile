@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../design_system/google_button.dart';
 import '../../design_system/theme.dart';
 import 'session_controller.dart';
 
@@ -435,7 +436,7 @@ class GoogleAuthSection extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Text(
-                  tr('Or', '또는'),
+                  tr('or', '또는'),
                   style: TextStyle(fontSize: 13, color: b.muted),
                 ),
               ),
@@ -444,32 +445,7 @@ class GoogleAuthSection extends StatelessWidget {
           ),
           const SizedBox(height: 18),
         ],
-        OutlinedButton(
-          key: const ValueKey('google-sign-in'),
-          onPressed: onPressed,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(56),
-            foregroundColor: b.text,
-            side: BorderSide(color: b.line),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              ExcludeSemantics(
-                child: Text(
-                  'G',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: b.text,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(tr('Continue with Google', 'Google로 계속하기')),
-            ],
-          ),
-        ),
+        GoogleButton(onPressed: onPressed, ko: ko),
         TextButton(
           onPressed: onTerms,
           child: Text(

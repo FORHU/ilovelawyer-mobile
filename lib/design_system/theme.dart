@@ -6,13 +6,13 @@ import 'package:flutter/material.dart';
 // Light ("paper") palette. Kept as constants for the few places that are
 // always light, such as printed-paper illustrations. Screens should read
 // colours from [Brand.of] so they follow the selected appearance.
-const paper = Color(0xfffafaf8);
-const ink = Color(0xff222321);
+const paper = Color(0xffecebe6);
+const ink = Color(0xff252525);
 const folderInk = Color(0xff242824);
-const muted = Color(0xff595b55);
+const muted = Color(0xff6b6b6b);
 const gold = Color(0xff8a6200);
 const sand = Color(0xfff6efdf);
-const rule = Color(0xffd9d9d1);
+const rule = Color(0xffe8e8e8);
 const surface = Colors.white;
 const fileName = 'Payment receipt.jpg';
 
@@ -77,7 +77,7 @@ class Brand extends ThemeExtension<Brand> {
     panel: surface,
     raised: folderInk,
     text: ink,
-    muted: Color(0xff595b55),
+    muted: Color(0xff6b6b6b),
     faint: Color(0xff63605a),
     accent: gold,
     onAccent: Colors.white,
