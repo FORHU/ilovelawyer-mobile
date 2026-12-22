@@ -317,7 +317,7 @@ void main() {
           await tap(evidence);
           final manualProof = label('Add proof', '증거 더하기');
           await waitFor(
-            () => label('Add other proof', '다른 증거 추가').evaluate().isNotEmpty,
+            () => label('Suggested for your case', '내 사건에 도움이 될 자료').evaluate().isNotEmpty,
             'evidence loaded',
           );
           if (manualProof.evaluate().isEmpty) {
