@@ -195,7 +195,11 @@ class _OnboardingPrivacyPageState extends State<OnboardingPrivacyPage> {
   }
 
   List<Widget> askChildren(Brand b) => [
-    for (final line in _inShort)
+    // The design's ticked promises: the short reading, then the law that protects this market.
+    for (final line in [
+      ..._inShort,
+      ?_protectedUnder[widget.session.tenantCode],
+    ])
       Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Row(
@@ -251,15 +255,14 @@ class _OnboardingPrivacyPageState extends State<OnboardingPrivacyPage> {
           ],
         ),
       ),
-    if (_protectedUnder[widget.session.tenantCode] case final law?)
-      Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Text(law, style: TextStyle(fontSize: 13.5, color: b.muted)),
-      ),
-    Container(
-      decoration: BoxDecoration(
+    const SizedBox(height: 6),
+    // A Material, not a coloured box, so the tile's ink still shows on the panel colour.
+    Material(
+      color: b.panel,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: agreed ? b.accent : b.line),
+        side: BorderSide(color: agreed ? b.accent : b.line),
       ),
       child: CheckboxListTile(
         key: const ValueKey('privacy-agree'),
@@ -287,12 +290,17 @@ class _OnboardingPrivacyPageState extends State<OnboardingPrivacyPage> {
     FilledButton(
       key: const ValueKey('privacy-continue'),
       onPressed: agreed && !saving ? agree : null,
-      style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(56),
-        backgroundColor: b.inverse,
-        foregroundColor: b.onInverse,
-      ),
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
       child: Text(saving ? 'Saving…' : 'Continue'),
+    ),
+    Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Text(
+        'Next, you can talk or type what happened.',
+        key: const ValueKey('privacy-next-hint'),
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12.5, height: 1.45, color: b.muted),
+      ),
     ),
     TextButton(
       key: const ValueKey('privacy-not-now'),

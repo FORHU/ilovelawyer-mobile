@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ilovelawyer_mobile/design_system/theme.dart';
 import 'package:ilovelawyer_mobile/features/session/onboarding_privacy_page.dart';
 import 'package:ilovelawyer_mobile/features/session/session_controller.dart';
 
@@ -38,9 +39,11 @@ void main() {
     List<Object?> open = const [],
     List<Object?> closed = const [],
     bool listFails = false,
+    Brightness brightness = Brightness.light,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: brandTheme(brightness: brightness),
         home: OnboardingPrivacyPage(
           key: UniqueKey(),
           session: client,
@@ -163,4 +166,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(went, ['/cases/new']);
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'the Talk & Snap look: ticked promises with the law, gold Continue, next-step line '
+      '(${brightness.name})',
+      (tester) async {
+        await pump(tester, Client('PH'), brightness: brightness);
+        final law =
+            'Protected under the Philippine Data Privacy Act of 2012 (RA 10173).';
+        expect(find.text(law), findsOneWidget);
+        // Five ticks: the four promises and the law line.
+        expect(find.byIcon(Icons.check), findsNWidgets(5));
+        expect(find.byKey(const ValueKey('privacy-next-hint')), findsOneWidget);
+        final context = tester.element(find.text('Before you start'));
+        await tester.ensureVisible(find.byKey(const ValueKey('privacy-agree')));
+        await tester.tap(find.byKey(const ValueKey('privacy-agree')));
+        await tester.pump();
+        final button = find.byKey(const ValueKey('privacy-continue'));
+        final style = Theme.of(context).filledButtonTheme.style!;
+        final enabled = tester.widget<FilledButton>(button).onPressed != null;
+        expect(enabled, isTrue);
+        // No colour override on the button: it takes the theme's gold.
+        expect(
+          tester.widget<FilledButton>(button).style?.backgroundColor,
+          isNull,
+        );
+        expect(style.backgroundColor?.resolve({}), Brand.of(context).accent);
+      },
+    );
+  }
 }
