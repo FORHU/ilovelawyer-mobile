@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'story_attachments.dart';
 import '../../design_system/theme.dart';
+import '../../design_system/load_states.dart';
 import 'client_shell.dart';
 import '../lawyers/chosen_lawyer.dart';
 import '../lawyers/consultation_request.dart';
@@ -100,25 +101,18 @@ class _CaseLoadState<T> extends State<CaseLoad<T>> {
         return widget.render(last!.$1);
       }
       if (s.connectionState != ConnectionState.done) {
-        return const Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: CircularProgressIndicator(),
-          ),
-        );
+        return LoadingNote(message: label(context, 'Loading…', '불러오는 중…'));
       }
       if (s.hasError) {
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(AppLocalizations.of(context)!.loadFailed),
-              TextButton(
-                onPressed: reload,
-                child: Text(AppLocalizations.of(context)!.retry),
-              ),
-            ],
+        return LoadError(
+          title: AppLocalizations.of(context)!.loadFailed,
+          hint: label(
+            context,
+            'Check your connection, then try again. Nothing you added is lost.',
+            '인터넷 연결을 확인한 뒤 다시 시도해 주세요. 추가한 내용은 그대로 있습니다.',
           ),
+          retryLabel: AppLocalizations.of(context)!.retry,
+          onRetry: reload,
         );
       }
       return widget.render(s.requireData);
