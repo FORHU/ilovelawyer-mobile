@@ -169,6 +169,11 @@ void main() {
     testWidgets('late proof date is optional on save (selected: $select)', (
       tester,
     ) async {
+      // A phone-tall screen: the source rows push the staged file down the sheet.
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       var reads = 0;
       Object? confirmed;
       final repo = DocumentsRepository(
@@ -211,9 +216,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<CheckboxListTile>(choice).value, isFalse);
       if (select) {
+        // The source rows push the staged file down the sheet.
+        await tester.ensureVisible(choice);
         await tester.tap(choice);
         await tester.pump();
       }
+      await tester.ensureVisible(find.text('Save to case'));
       await tester.tap(find.text('Save to case'));
       await tester.pumpAndSettle();
       expect(

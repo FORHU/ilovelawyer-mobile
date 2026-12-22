@@ -1250,6 +1250,120 @@ class _ProofState extends State<CaseProof> {
     });
   }
 
+  /// The design's dashed gold "Add proof" card, at the top of the evidence space.
+  Widget addProofCard() {
+    final b = Brand.of(context);
+    return OutlinedButton(
+      key: const Key('add-proof'),
+      onPressed: locked ? null : upload,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: b.accent.withValues(alpha: .1),
+        side: BorderSide(color: b.accent, width: 1.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        padding: const EdgeInsets.all(14),
+        alignment: AlignmentDirectional.centerStart,
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 20,
+            backgroundColor: b.accent,
+            child: Icon(Icons.add, color: b.onAccent, size: 24),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  t('Add proof', '증거 더하기'),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: b.text,
+                  ),
+                ),
+                Text(
+                  t('Photo, file, voice memo or email', '사진, 파일, 음성 메모 또는 이메일'),
+                  style: TextStyle(fontSize: 12.5, color: b.muted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  bool explained(Json d) => (d['note'] as String?)?.trim().isNotEmpty == true;
+
+  /// Whether a staged item has the client's note yet: "Explained" in green, else "Needs a note".
+  Widget noteStatus(Json d) {
+    final b = Brand.of(context);
+    final ok = explained(d);
+    final color = ok ? b.success : b.accent;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 2),
+      child: Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            ok ? t('Explained', '설명 완료') : t('Needs a note', '메모 필요'),
+            key: ValueKey('note-status-${d['id']}'),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// How many staged items carry a note, over a thin green bar.
+  Widget explainedProgress() {
+    final b = Brand.of(context);
+    final done = drafts.where(explained).length;
+    final all = done == drafts.length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            all
+                ? t('All explained ✓', '모두 설명 완료 ✓')
+                : t(
+                    '$done of ${drafts.length} explained',
+                    '${drafts.length}개 중 $done개 설명 완료',
+                  ),
+            key: const Key('explained-progress'),
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: all ? FontWeight.w600 : FontWeight.w400,
+              color: all ? b.success : b.muted,
+            ),
+          ),
+          const SizedBox(height: 6),
+          LinearProgressIndicator(
+            value: drafts.isEmpty ? 0 : done / drafts.length,
+            minHeight: 4,
+            color: b.success,
+            backgroundColor: b.line,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget section(String name) => Padding(
     padding: const EdgeInsets.only(top: 22, bottom: 10),
     child: Text(
@@ -1677,60 +1791,20 @@ class _ProofState extends State<CaseProof> {
                             await refresh();
                           }),
                   ),
-                section(t('Suggested for your case', '내 사건에 도움이 될 자료')),
-                const Divider(),
-                if (loadingSuggestions)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: WorkingStatus(
-                      t(
-                        'Finding what would help your case…',
-                        '사건에 도움이 될 자료를 찾고 있어요…',
-                      ),
-                    ),
-                  )
-                else if (suggestionsFailed) ...[
-                  Text(
-                    t(
-                      'We couldn’t suggest anything just now. You can still add what you have.',
-                      '지금은 추천하지 못했어요. 갖고 계신 자료는 그대로 추가할 수 있어요.',
-                    ),
-                  ),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: locked ? null : loadSuggestions,
-                      icon: const Icon(Icons.refresh),
-                      label: Text(t('Try again', '다시 시도')),
-                    ),
-                  ),
-                ] else if (suggestions.isEmpty)
-                  Text(
-                    t(
-                      'No suggestions for this case yet.',
-                      '아직 이 사건에 추천된 자료가 없습니다.',
-                    ),
-                  ),
-                for (final (i, s) in suggestions.indexed) ...[
-                  if (i > 0) const Divider(height: 1),
-                  suggestionCard(s),
-                ],
-                section(t('Add other proof', '다른 증거 추가')),
-                OutlinedButton.icon(
-                  onPressed: locked ? null : upload,
-                  icon: const Icon(Icons.add),
-                  label: Text(t('Add proof', '증거 더하기')),
-                ),
-                heldEvidence(),
+                const SizedBox(height: 16),
+                addProofCard(),
                 if (drafts.isNotEmpty) ...[
                   section(t('In your evidence space', '증거 공간에 있는 자료')),
+                  explainedProgress(),
                   for (final d in drafts)
                     ListTile(
+                      key: ValueKey('draft-${d['id']}'),
                       leading: const Icon(Icons.pending_outlined),
                       title: Text(d['name'] as String),
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          noteStatus(d),
                           Text(
                             (d['note'] as String?)?.isNotEmpty == true
                                 ? d['note']
@@ -1777,6 +1851,45 @@ class _ProofState extends State<CaseProof> {
                       ),
                     ),
                 ],
+                section(t('Suggested for your case', '내 사건에 도움이 될 자료')),
+                const Divider(),
+                if (loadingSuggestions)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: WorkingStatus(
+                      t(
+                        'Finding what would help your case…',
+                        '사건에 도움이 될 자료를 찾고 있어요…',
+                      ),
+                    ),
+                  )
+                else if (suggestionsFailed) ...[
+                  Text(
+                    t(
+                      'We couldn’t suggest anything just now. You can still add what you have.',
+                      '지금은 추천하지 못했어요. 갖고 계신 자료는 그대로 추가할 수 있어요.',
+                    ),
+                  ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: locked ? null : loadSuggestions,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(t('Try again', '다시 시도')),
+                    ),
+                  ),
+                ] else if (suggestions.isEmpty)
+                  Text(
+                    t(
+                      'No suggestions for this case yet.',
+                      '아직 이 사건에 추천된 자료가 없습니다.',
+                    ),
+                  ),
+                for (final (i, s) in suggestions.indexed) ...[
+                  if (i > 0) const Divider(height: 1),
+                  suggestionCard(s),
+                ],
+                heldEvidence(),
                 section(t('In your case', '내 사건에 있는 자료')),
                 for (final d in docs)
                   Card(

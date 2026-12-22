@@ -9,6 +9,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
 import '../../core/network/api_client.dart';
+import '../../design_system/theme.dart';
 import 'documents_repository.dart';
 import 'proof_email_picker.dart';
 
@@ -410,42 +411,65 @@ class _AddProofState extends State<AddProofSheet> {
                 '촬영이 중단되었습니다. 카메라를 눌러 이 사건에 추가할 사진을 다시 촬영하세요.',
               ),
             ),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final option in [
-                (
-                  ImageSource.camera,
-                  Icons.camera_alt_outlined,
-                  t('Camera', '카메라'),
-                ),
-                (
-                  ImageSource.gallery,
-                  Icons.photo_library_outlined,
-                  t('Gallery', '사진 보관함'),
-                ),
-                (null, Icons.folder_open, t('Files', '파일')),
-              ])
-                OutlinedButton.icon(
-                  onPressed: busy ? null : () => run(() => pick(option.$1)),
-                  icon: Icon(option.$2),
-                  label: Text(option.$3),
-                ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.mic_none),
-                label: Text(t('Voice memo', '음성 메모')),
-                onPressed: busy ? null : () => run(recordMemo),
+          // The design's source list: one row each, with what it takes.
+          for (final (key, icon, title, hint, onTap) in [
+            (
+              'camera',
+              Icons.camera_alt_outlined,
+              t('Camera', '카메라'),
+              t('Take a photo of a paper or a screen', '서류나 화면을 촬영하기'),
+              () => pick(ImageSource.camera),
+            ),
+            (
+              'gallery',
+              Icons.photo_library_outlined,
+              t('Gallery', '사진 보관함'),
+              t('Photos and videos already on your phone', '휴대폰에 있는 사진과 동영상'),
+              () => pick(ImageSource.gallery),
+            ),
+            (
+              'files',
+              Icons.folder_open,
+              t('Files', '파일'),
+              t('PDFs, Word documents, spreadsheets', 'PDF, 워드 문서, 스프레드시트'),
+              () => pick(null),
+            ),
+            (
+              'memo',
+              Icons.mic_none,
+              t('Voice memo', '음성 메모'),
+              t(
+                'Say what you remember, in your own words',
+                '기억나는 내용을 직접 말해 주세요',
               ),
-              OutlinedButton.icon(
-                onPressed: busy
-                    ? null
-                    : () => run(() async {
-                        await addEmail();
-                      }),
-                icon: const Icon(Icons.email_outlined),
-                label: Text(t('Email', '이메일')),
+              recordMemo,
+            ),
+            (
+              'email',
+              Icons.email_outlined,
+              t('Email', '이메일'),
+              t('A message about your case', '사건과 관련된 메일'),
+              () async {
+                await addEmail();
+              },
+            ),
+          ])
+            _SourceRow(
+              key: Key('proof-source-$key'),
+              icon: icon,
+              title: title,
+              hint: hint,
+              onTap: busy ? null : () => run(onTap),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
+            child: Text(
+              t(
+                'Everything stays in your evidence space until you upload it.',
+                '올리기 전까지는 모두 증거 공간에만 있어요.',
               ),
-            ],
+              style: TextStyle(fontSize: 12.5, color: Brand.of(context).muted),
+            ),
           ),
           if (busy) const LinearProgressIndicator(),
           if (error != null)
@@ -599,6 +623,68 @@ class _AddProofState extends State<AddProofSheet> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One way to add proof, as the design's sheet rows: a gold icon tile, the name and what it takes.
+class _SourceRow extends StatelessWidget {
+  const _SourceRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.hint,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title, hint;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 62),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: b.accent.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, size: 20, color: b.accent),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: b.text,
+                      ),
+                    ),
+                    Text(
+                      hint,
+                      style: TextStyle(fontSize: 12.5, color: b.muted),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: b.faint),
+            ],
+          ),
+        ),
       ),
     );
   }
