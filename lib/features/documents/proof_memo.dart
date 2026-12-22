@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import '../../design_system/theme.dart';
 import '../cases/voice_recorder.dart';
 
 class ProofMemo extends StatefulWidget {
@@ -99,21 +100,97 @@ class _ProofMemoState extends State<ProofMemo> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  String clock(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+
+  Widget memoMic(BuildContext context) {
+    final b = Brand.of(context);
+    final color = recording ? b.danger : b.accent;
+    return Semantics(
+      button: true,
+      label: recording
+          ? t('Stop recording', '녹음 중지')
+          : t('Start recording', '녹음 시작'),
+      excludeSemantics: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(color: color.withValues(alpha: .07), spreadRadius: 18),
+            BoxShadow(color: color.withValues(alpha: .14), spreadRadius: 9),
+          ],
+        ),
+        child: Material(
+          key: const Key('memo-mic'),
+          color: color,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: busy || bytes != null
+                ? null
+                : recording
+                ? stop
+                : start,
+            child: SizedBox.square(
+              dimension: 88,
+              child: Icon(
+                recording ? Icons.stop : Icons.mic,
+                size: 32,
+                color: b.onAccent,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: AlertDialog(
-      title: Text(t('Voice memo', '음성 메모')),
-      content: Text(
-        error ??
-            (recording
-                ? t('Recording · $seconds s', '녹음 중 · $seconds초')
-                : bytes != null
-                ? t('Recording ready · $seconds s', '녹음 완료 · $seconds초')
-                : t(
-                    'Record up to three minutes for your case.',
-                    '최대 3분 동안 녹음할 수 있습니다.',
-                  )),
+      title: Text(t('Record a voice memo', '음성 메모 녹음')),
+      // The design's memo screen: what to say, a big gold mic (red while it listens) and the time.
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            t(
+              'Anything you remember: a conversation, a phone call, what someone said.',
+              '기억나는 것을 무엇이든 말씀해 주세요. 나눈 대화, 통화, 누군가 한 말.',
+            ),
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.5,
+              color: Brand.of(context).muted,
+            ),
+          ),
+          const SizedBox(height: 24),
+          memoMic(context),
+          const SizedBox(height: 22),
+          Text(
+            error ??
+                (recording
+                    ? '● ${t('Listening', '듣는 중')} · ${clock(seconds)}'
+                    : bytes != null
+                    ? t(
+                        'Recording ready · ${clock(seconds)}',
+                        '녹음 완료 · ${clock(seconds)}',
+                      )
+                    : t(
+                        'Record up to three minutes for your case.',
+                        '최대 3분 동안 녹음할 수 있습니다.',
+                      )),
+            key: const Key('memo-status'),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: recording ? FontWeight.w600 : FontWeight.w400,
+              color: error != null || recording
+                  ? Brand.of(context).danger
+                  : Brand.of(context).muted,
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
