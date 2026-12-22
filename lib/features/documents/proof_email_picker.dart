@@ -682,6 +682,61 @@ class _EmailState extends State<GmailEmailPage> {
     ];
   }
 
+  /// The design's "Find emails about your case" step: what connecting Gmail does and doesn't
+  /// do, then the button that connects it.
+  List<Widget> connectView() {
+    final b = Brand.of(context);
+    Widget promise(String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(Icons.check, size: 18, color: b.success),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 14.5, height: 1.45, color: b.text),
+            ),
+          ),
+        ],
+      ),
+    );
+    return [
+      Text(
+        t('Find emails about your case', '사건과 관련된 이메일 찾기'),
+        key: const ValueKey('gmail-connect-title'),
+        style: display(22).copyWith(color: b.text),
+      ),
+      const SizedBox(height: 14),
+      promise(
+        t(
+          'Read-only. We never send, delete or change your email.',
+          '읽기 전용이에요. 이메일을 보내거나 지우거나 바꾸지 않아요.',
+        ),
+      ),
+      promise(t('We search only when you ask.', '요청하실 때만 검색해요.')),
+      promise(
+        t('Only the emails you pick go into your case.', '고르신 이메일만 사건에 들어가요.'),
+      ),
+      const SizedBox(height: 8),
+      FilledButton(
+        key: const ValueKey('gmail-connect'),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+        onPressed: busy
+            ? null
+            : () async {
+                await context.push('/settings?section=connected-accounts');
+                if (mounted) await search();
+              },
+        child: Text(t('Connect Gmail', 'Gmail 연결')),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final selected = message;
@@ -714,18 +769,7 @@ class _EmailState extends State<GmailEmailPage> {
                     style: TextStyle(color: Brand.of(context).danger),
                   ),
                 ),
-              if (needsConnection)
-                OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          await context.push(
-                            '/settings?section=connected-accounts',
-                          );
-                          if (mounted) await search();
-                        },
-                  child: Text(t('Connect Gmail', 'Gmail 연결')),
-                ),
+              if (needsConnection) ...connectView(),
               if (done != null)
                 ...addedView(done)
               else if (view == _View.message && selected != null)

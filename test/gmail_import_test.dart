@@ -344,6 +344,18 @@ void main() {
     await openImport(tester, gmail);
     expect(find.text('Connect Gmail'), findsOneWidget);
     expect(find.text('Connect Gmail first.'), findsOneWidget);
+    // The design's connect step: what Gmail access does and doesn't do.
+    expect(find.text('Find emails about your case'), findsOneWidget);
+    expect(
+      find.text('Read-only. We never send, delete or change your email.'),
+      findsOneWidget,
+    );
+    expect(find.text('We search only when you ask.'), findsOneWidget);
+    expect(
+      find.text('Only the emails you pick go into your case.'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(FilledButton, 'Connect Gmail'), findsOneWidget);
     expect(find.byKey(const ValueKey('gmail-suggest-card')), findsNothing);
     expect(gmail.suggestCalls, 0);
   });
