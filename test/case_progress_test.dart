@@ -30,7 +30,7 @@ void main() {
       expect(find.text('Case read 1'), findsOneWidget);
       repository.refresh();
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(TextButton));
+      await tester.tap(find.byKey(const Key('load-retry')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Case read 3'), findsOneWidget);

@@ -1,6 +1,7 @@
 import 'original_preview.dart';
 import 'package:go_router/go_router.dart';
 import '../../design_system/theme.dart';
+import '../../design_system/load_states.dart';
 import '../cases/client_shell.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 import 'dart:async';
@@ -1061,12 +1062,15 @@ class _LibraryState extends State<_LibraryScreen> {
                         ),
                       ),
                       if (loadFailed)
-                        ListTile(
-                          title: Text(strings.docLoad),
-                          trailing: TextButton(
-                            onPressed: reload,
-                            child: Text(strings.retry),
+                        LoadError(
+                          title: strings.docLoad,
+                          hint: label(
+                            context,
+                            'Check your connection, then try again. Your files are safe.',
+                            '인터넷 연결을 확인한 뒤 다시 시도해 주세요. 파일은 안전하게 보관되어 있습니다.',
                           ),
+                          retryLabel: strings.retry,
+                          onRetry: reload,
                         ),
                       if (data == null && !loadFailed)
                         const LinearProgressIndicator(),
