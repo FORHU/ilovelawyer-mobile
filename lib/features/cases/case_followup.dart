@@ -475,13 +475,20 @@ class _QuestionsState extends State<CaseQuestions> {
           Row(
             children: [
               Expanded(
+                // The design's quiet top row: what this is, and how far along, over a thin bar.
                 child: Semantics(
                   header: true,
                   child: Text(
                     conversational
                         ? t('Your story', '나의 이야기')
                         : t('Questions', '질문'),
-                    style: display(26).copyWith(color: b.text),
+                    key: const Key('questions-title'),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: .6,
+                      color: b.muted,
+                    ),
                   ),
                 ),
               ),
@@ -489,8 +496,9 @@ class _QuestionsState extends State<CaseQuestions> {
                 Text(
                   t('$done of $total details', '$total개 중 $done개 완료'),
                   style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: .6,
                     color: b.muted,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -607,7 +615,10 @@ class _QuestionsState extends State<CaseQuestions> {
                   for (final chip in chips)
                     ActionChip(
                       label: Text(chip),
-                      shape: StadiumBorder(side: BorderSide(color: b.line)),
+                      backgroundColor: b.panel,
+                      shape: StadiumBorder(
+                        side: BorderSide(color: b.text.withValues(alpha: .18)),
+                      ),
                       onPressed: () => send(chip, 'tap'),
                     ),
                 ],
@@ -702,7 +713,11 @@ class _QuestionsState extends State<CaseQuestions> {
                   conversational
                       ? t('Add your proof', '증거 추가하기')
                       : t('I don’t know, skip', '모르겠어요, 건너뛰기'),
-                  style: const TextStyle(decoration: TextDecoration.underline),
+                  style: TextStyle(
+                    decoration: TextDecoration.underline,
+                    decorationColor: b.accent,
+                    color: b.accent,
+                  ),
                 ),
               ),
             ],
