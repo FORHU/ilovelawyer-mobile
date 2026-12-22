@@ -539,6 +539,13 @@ class _StatusToggle extends StatelessWidget {
   }
 }
 
+/// First word of a name, for the cases greeting; blank, none.
+String? welcomeName(String? name) {
+  final parts = (name ?? '').trim().split(RegExp(r'\s+'))
+    ..removeWhere((w) => w.isEmpty);
+  return parts.isEmpty ? null : parts.first;
+}
+
 class MyCases extends StatefulWidget {
   const MyCases({
     super.key,
@@ -548,9 +555,13 @@ class MyCases extends StatefulWidget {
     required this.tenant,
     required this.openClient,
     this.drafts,
+    this.loadName,
   });
   final DocumentsRepository? documents;
   final String tenant;
+
+  /// The signed-in client's name, for "Welcome back, Joel"; none, no line.
+  final Future<String?> Function()? loadName;
   final Future<bool> Function(Uri) openClient;
   final CaseRepository repo;
   final Future<void> Function() signOut;
@@ -565,11 +576,13 @@ class _MyCasesState extends State<MyCases> {
   int revision = 0;
   bool archived = false, newest = true;
   String query = '';
+  Future<String?>? name;
   void refresh() => setState(() => revision++);
   @override
   void initState() {
     super.initState();
     widget.repo.addListener(refresh);
+    name = widget.loadName?.call().catchError((_) => null);
   }
 
   @override
@@ -607,6 +620,25 @@ class _MyCasesState extends State<MyCases> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
           children: [
+            FutureBuilder<String?>(
+              future: name,
+              builder: (context, snap) {
+                final first = welcomeName(snap.data);
+                if (first == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    label(context, 'Welcome back, $first', '$first님, 다시 오셨네요'),
+                    key: const Key('cases-welcome'),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: b.accent,
+                    ),
+                  ),
+                );
+              },
+            ),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -637,7 +669,12 @@ class _MyCasesState extends State<MyCases> {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                label(context, 'Each case is free.', '사건은 무료입니다.'),
+                label(
+                  context,
+                  'Pick up where you left off, or start something new. Each case is free.',
+                  '하던 일을 이어서 하거나 새로 시작하세요. 사건은 무료입니다.',
+                ),
+                key: const Key('cases-subtitle'),
                 style: TextStyle(fontSize: 13, color: b.muted),
               ),
             ),

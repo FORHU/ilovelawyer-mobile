@@ -611,6 +611,11 @@ class _ClientAppState extends State<ClientApp> {
             openClient: openDestination,
             signOut: leaveAccount,
             drafts: caseDrafts,
+            loadName: () async {
+              final me = await session.request('GET', '/users/me');
+              final name = me is Map ? me['name'] : null;
+              return name is String ? name : null;
+            },
           ),
           routes: [
             GoRoute(
