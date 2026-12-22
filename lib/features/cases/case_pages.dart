@@ -1,3 +1,4 @@
+import '../../design_system/readable_width.dart';
 import '../tour/client_tour.dart';
 import '../documents/add_proof_sheet.dart';
 import 'dart:math' as math;
@@ -609,239 +610,254 @@ class _MyCasesState extends State<MyCases> {
         settings: false,
         openClient: widget.openClient,
       ),
-      body: SafeArea(
-        bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
-          children: [
-            FutureBuilder<String?>(
-              future: name,
-              builder: (context, snap) {
-                final first = welcomeName(snap.data);
-                if (first == null) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    label(context, 'Welcome back, $first', '$first님, 다시 오셨네요'),
-                    key: const Key('cases-welcome'),
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: b.accent,
-                    ),
-                  ),
-                );
-              },
-            ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      label(context, 'Your cases', '내 사건'),
-                      style: display(40).copyWith(color: b.text),
-                    ),
-                  ),
-                ),
-                FilledButton.icon(
-                  onPressed: () => context.push('/cases/new'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(48, 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    textStyle: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: Text(strings.newCase),
-                ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                label(
-                  context,
-                  'Pick up where you left off, or start something new. Each case is free.',
-                  '하던 일을 이어서 하거나 새로 시작하세요. 사건은 무료입니다.',
-                ),
-                key: const Key('cases-subtitle'),
-                style: TextStyle(fontSize: 13, color: b.muted),
-              ),
-            ),
-            if (widget.drafts case final drafts?)
-              CaseDraftsSection(
-                drafts: drafts,
-                onContinue: (d) => context.push(
-                  Uri(
-                    path: '/cases/new',
-                    queryParameters: {'mode': d.mode, 'draft': d.id},
-                  ).toString(),
-                ),
-              ),
-            const SizedBox(height: 18),
-            TextField(
-              decoration: InputDecoration(
-                hintText: label(context, 'Search your cases', '사건 검색'),
-                prefixIcon: Icon(Icons.search, color: b.muted),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide(color: b.line),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide(color: b.line),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide(color: b.accent, width: 1.6),
-                ),
-              ),
-              onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
-            ),
-            const SizedBox(height: 12),
-            _StatusToggle(
-              archived: archived,
-              onChanged: (v) => setState(() => archived = v),
-            ),
-            const SizedBox(height: 4),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                onPressed: () => setState(() => newest = !newest),
-                icon: const Icon(Icons.swap_vert, size: 16),
-                label: Text(
-                  newest
-                      ? label(context, 'Updated · Newest', '수정일 · 최신순')
-                      : label(context, 'Updated · Oldest', '수정일 · 오래된순'),
-                ),
-              ),
-            ),
-            CaseLoad<List<ClientCase>>(
-              key: ValueKey((revision, archived)),
-              load: () => widget.repo.list(archived: archived),
-              render: (cases) {
-                final matches = cases
-                    .where(
-                      (c) => [
-                        c.title,
-                        c.notes,
-                        ...c.areas,
-                      ].any((value) => value.toLowerCase().contains(query)),
-                    )
-                    .toList();
-                matches.sort((a, b) {
-                  final order = (b.updatedAt?.millisecondsSinceEpoch ?? 0)
-                      .compareTo(a.updatedAt?.millisecondsSinceEpoch ?? 0);
-                  return newest ? order : -order;
-                });
-                if (matches.isEmpty) {
-                  if (query.isEmpty && !archived) {
-                    return _EmptyCases(strings.emptyCases);
-                  }
+      body: ReadableWidth(
+        child: SafeArea(
+          bottom: false,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
+            children: [
+              FutureBuilder<String?>(
+                future: name,
+                builder: (context, snap) {
+                  final first = welcomeName(snap.data);
+                  if (first == null) return const SizedBox.shrink();
                   return Padding(
-                    padding: const EdgeInsets.fromLTRB(32, 40, 32, 0),
-                    child: Column(
-                      children: [
-                        Icon(Icons.folder_outlined, size: 44, color: b.accent),
-                        const SizedBox(height: 10),
-                        Text(
-                          query.isNotEmpty
-                              ? label(context, 'No matching cases', '검색 결과 없음')
-                              : label(
-                                  context,
-                                  'No archived cases',
-                                  '보관된 사건이 없습니다',
-                                ),
-                          textAlign: TextAlign.center,
-                          style: display(19).copyWith(color: b.text),
-                        ),
-                        if (query.isEmpty) ...[
-                          const SizedBox(height: 10),
-                          Text(
-                            label(
-                              context,
-                              'Cases you archive move here. Restore one to open it again.',
-                              '보관한 사건은 여기로 옮겨집니다. 다시 열려면 복원하세요.',
-                            ),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              height: 1.5,
-                              color: b.muted,
-                            ),
-                          ),
-                        ],
-                      ],
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      label(
+                        context,
+                        'Welcome back, $first',
+                        '$first님, 다시 오셨네요',
+                      ),
+                      key: const Key('cases-welcome'),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: b.accent,
+                      ),
                     ),
                   );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SizedBox(height: 10),
-                    for (final c in matches)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: _CaseFolder(
-                          c,
-                          archived: archived,
-                          menu: CaseActionsMenu(
-                            repo: widget.repo,
-                            tenant: widget.tenant,
-                            caseId: c.id,
-                            title: c.title,
-                            archived: archived,
-                            onOpenLawyerTab: () => context.go(
-                              '/cases/${Uri.encodeComponent(c.id)}?tab=lawyer',
+                },
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        label(context, 'Your cases', '내 사건'),
+                        style: display(40).copyWith(color: b.text),
+                      ),
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => context.push('/cases/new'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      textStyle: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text(strings.newCase),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  label(
+                    context,
+                    'Pick up where you left off, or start something new. Each case is free.',
+                    '하던 일을 이어서 하거나 새로 시작하세요. 사건은 무료입니다.',
+                  ),
+                  key: const Key('cases-subtitle'),
+                  style: TextStyle(fontSize: 13, color: b.muted),
+                ),
+              ),
+              if (widget.drafts case final drafts?)
+                CaseDraftsSection(
+                  drafts: drafts,
+                  onContinue: (d) => context.push(
+                    Uri(
+                      path: '/cases/new',
+                      queryParameters: {'mode': d.mode, 'draft': d.id},
+                    ).toString(),
+                  ),
+                ),
+              const SizedBox(height: 18),
+              TextField(
+                decoration: InputDecoration(
+                  hintText: label(context, 'Search your cases', '사건 검색'),
+                  prefixIcon: Icon(Icons.search, color: b.muted),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(24),
+                    borderSide: BorderSide(color: b.line),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(24),
+                    borderSide: BorderSide(color: b.line),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(24),
+                    borderSide: BorderSide(color: b.accent, width: 1.6),
+                  ),
+                ),
+                onChanged: (v) =>
+                    setState(() => query = v.trim().toLowerCase()),
+              ),
+              const SizedBox(height: 12),
+              _StatusToggle(
+                archived: archived,
+                onChanged: (v) => setState(() => archived = v),
+              ),
+              const SizedBox(height: 4),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => newest = !newest),
+                  icon: const Icon(Icons.swap_vert, size: 16),
+                  label: Text(
+                    newest
+                        ? label(context, 'Updated · Newest', '수정일 · 최신순')
+                        : label(context, 'Updated · Oldest', '수정일 · 오래된순'),
+                  ),
+                ),
+              ),
+              CaseLoad<List<ClientCase>>(
+                key: ValueKey((revision, archived)),
+                load: () => widget.repo.list(archived: archived),
+                render: (cases) {
+                  final matches = cases
+                      .where(
+                        (c) => [
+                          c.title,
+                          c.notes,
+                          ...c.areas,
+                        ].any((value) => value.toLowerCase().contains(query)),
+                      )
+                      .toList();
+                  matches.sort((a, b) {
+                    final order = (b.updatedAt?.millisecondsSinceEpoch ?? 0)
+                        .compareTo(a.updatedAt?.millisecondsSinceEpoch ?? 0);
+                    return newest ? order : -order;
+                  });
+                  if (matches.isEmpty) {
+                    if (query.isEmpty && !archived) {
+                      return _EmptyCases(strings.emptyCases);
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(32, 40, 32, 0),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.folder_outlined,
+                            size: 44,
+                            color: b.accent,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            query.isNotEmpty
+                                ? label(
+                                    context,
+                                    'No matching cases',
+                                    '검색 결과 없음',
+                                  )
+                                : label(
+                                    context,
+                                    'No archived cases',
+                                    '보관된 사건이 없습니다',
+                                  ),
+                            textAlign: TextAlign.center,
+                            style: display(19).copyWith(color: b.text),
+                          ),
+                          if (query.isEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              label(
+                                context,
+                                'Cases you archive move here. Restore one to open it again.',
+                                '보관한 사건은 여기로 옮겨집니다. 다시 열려면 복원하세요.',
+                              ),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                height: 1.5,
+                                color: b.muted,
+                              ),
                             ),
-                            onEdit: archived
-                                ? null
-                                : () => editCaseDetails(
+                          ],
+                        ],
+                      ),
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 10),
+                      for (final c in matches)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: _CaseFolder(
+                            c,
+                            archived: archived,
+                            menu: CaseActionsMenu(
+                              repo: widget.repo,
+                              tenant: widget.tenant,
+                              caseId: c.id,
+                              title: c.title,
+                              archived: archived,
+                              onOpenLawyerTab: () => context.go(
+                                '/cases/${Uri.encodeComponent(c.id)}?tab=lawyer',
+                              ),
+                              onEdit: archived
+                                  ? null
+                                  : () => editCaseDetails(
+                                      context,
+                                      repo: widget.repo,
+                                      tenant: widget.tenant,
+                                      item: c,
+                                    ),
+                            ),
+                            onTap: archived
+                                ? () => showCaseActionsSheet(
                                     context,
                                     repo: widget.repo,
                                     tenant: widget.tenant,
-                                    item: c,
-                                  ),
-                          ),
-                          onTap: archived
-                              ? () => showCaseActionsSheet(
-                                  context,
-                                  repo: widget.repo,
-                                  tenant: widget.tenant,
-                                  caseId: c.id,
-                                  title: c.title,
-                                  archived: true,
-                                )
-                              : null,
-                          addProof: widget.documents == null
-                              ? null
-                              : () async {
-                                  final saved = await showAddProofSheet(
-                                    context,
-                                    documents: widget.documents!,
                                     caseId: c.id,
-                                    tenant: widget.tenant,
-                                    suggestionId: c.progress?.nextEvidenceId,
-                                  );
-                                  if (saved && mounted) widget.repo.refresh();
-                                },
+                                    title: c.title,
+                                    archived: true,
+                                  )
+                                : null,
+                            addProof: widget.documents == null
+                                ? null
+                                : () async {
+                                    final saved = await showAddProofSheet(
+                                      context,
+                                      documents: widget.documents!,
+                                      caseId: c.id,
+                                      tenant: widget.tenant,
+                                      suggestionId: c.progress?.nextEvidenceId,
+                                    );
+                                    if (saved && mounted) widget.repo.refresh();
+                                  },
+                          ),
                         ),
-                      ),
-                  ],
-                );
-              },
-            ),
-            if (!archived)
-              PendingDeletion(
-                key: ValueKey(('pending', revision)),
-                repo: widget.repo,
-                tenant: widget.tenant,
+                    ],
+                  );
+                },
               ),
-          ],
+              if (!archived)
+                PendingDeletion(
+                  key: ValueKey(('pending', revision)),
+                  repo: widget.repo,
+                  tenant: widget.tenant,
+                ),
+            ],
+          ),
         ),
       ),
     );

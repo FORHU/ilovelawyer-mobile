@@ -1,3 +1,4 @@
+import '../../design_system/readable_width.dart';
 import 'dart:async';
 import '../documents/proof_date.dart';
 import 'story_attachments.dart';
@@ -40,102 +41,106 @@ class _FollowupFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final home = _root(id);
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Flexible(
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.arrow_back, size: 16),
-                      onPressed: () => context.go(home),
-                      label: Text(
-                        _copy(context, 'Your case', '내 사건'),
-                        style: const TextStyle(
-                          decoration: TextDecoration.underline,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Flexible(
-                    child: PopupMenuButton<String>(
-                      onSelected: (v) => context.go(v),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: '$home?tab=overview',
-                          child: Text(_copy(context, 'Case overview', '사건 개요')),
-                        ),
-                        PopupMenuItem(
-                          value: '$home?tab=docs',
-                          child: Text(_copy(context, 'Documents', '문서')),
-                        ),
-                      ],
-                      child: Padding(
-                        padding: const EdgeInsets.all(9),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                _copy(context, 'Case details', '사건 정보'),
-                              ),
-                            ),
-                            const Icon(Icons.expand_more, size: 16),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            header ??
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-                  child: FolderCover(title, compact: true),
-                ),
-            if (error != null)
+      body: ReadableWidth(
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
                 child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          error!,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
+                    Flexible(
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.arrow_back, size: 16),
+                        onPressed: () => context.go(home),
+                        label: Text(
+                          _copy(context, 'Your case', '내 사건'),
+                          style: const TextStyle(
+                            decoration: TextDecoration.underline,
                           ),
                         ),
                       ),
                     ),
-                    if (retry != null)
-                      TextButton(
-                        onPressed: retry,
-                        child: Text(_copy(context, 'Retry', '다시 시도')),
+                    Flexible(
+                      child: PopupMenuButton<String>(
+                        onSelected: (v) => context.go(v),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: '$home?tab=overview',
+                            child: Text(
+                              _copy(context, 'Case overview', '사건 개요'),
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: '$home?tab=docs',
+                            child: Text(_copy(context, 'Documents', '문서')),
+                          ),
+                        ],
+                        child: Padding(
+                          padding: const EdgeInsets.all(9),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  _copy(context, 'Case details', '사건 정보'),
+                                ),
+                              ),
+                              const Icon(Icons.expand_more, size: 16),
+                            ],
+                          ),
+                        ),
                       ),
+                    ),
                   ],
                 ),
               ),
-            Expanded(child: content),
-            if (footer != null)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(color: Brand.of(context).line),
+              header ??
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                    child: FolderCover(title, compact: true),
+                  ),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            error!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (retry != null)
+                        TextButton(
+                          onPressed: retry,
+                          child: Text(_copy(context, 'Retry', '다시 시도')),
+                        ),
+                    ],
                   ),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: footer,
+              Expanded(child: content),
+              if (footer != null)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: Brand.of(context).line),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: footer,
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

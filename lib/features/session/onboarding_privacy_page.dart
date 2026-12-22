@@ -1,3 +1,4 @@
+import '../../design_system/readable_width.dart';
 import 'package:flutter/material.dart';
 
 import '../../design_system/auth_frame.dart';
@@ -127,22 +128,24 @@ class _OnboardingPrivacyPageState extends State<OnboardingPrivacyPage> {
     final b = Brand.of(context);
     if (stage == _Stage.ask && kr) {
       return Scaffold(
-        body: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 14, 20, 12),
-                child: StepBar(step: 2, total: 2),
-              ),
-              Expanded(
-                child: AiConsentChoices(
-                  session: widget.session,
-                  source: 'first_login',
-                  onContinue: () => widget.go(firstCasePath),
+        body: ReadableWidth(
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 14, 20, 12),
+                  child: StepBar(step: 2, total: 2),
                 ),
-              ),
-            ],
+                Expanded(
+                  child: AiConsentChoices(
+                    session: widget.session,
+                    source: 'first_login',
+                    onContinue: () => widget.go(firstCasePath),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );

@@ -1,3 +1,4 @@
+import '../../design_system/readable_width.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/network/api_client.dart';
@@ -668,20 +669,22 @@ class _StoryReviewState extends State<StoryReview> {
           ),
         ),
       ),
-      body: SafeArea(
-        bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-          children: [
-            ...body(now),
-            if (error != null) ...[
-              const SizedBox(height: 12),
-              Semantics(
-                liveRegion: true,
-                child: Text(error!, style: TextStyle(color: b.danger)),
-              ),
+      body: ReadableWidth(
+        child: SafeArea(
+          bottom: false,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            children: [
+              ...body(now),
+              if (error != null) ...[
+                const SizedBox(height: 12),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(error!, style: TextStyle(color: b.danger)),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
