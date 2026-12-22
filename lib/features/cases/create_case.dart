@@ -1062,59 +1062,62 @@ class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
     return [
       StoryHeading(
         eyebrow: t('Your story', '나의 이야기'),
-        title: t('What would you like help with?', '어떤 도움이 필요하신가요?'),
+        title: t('What happened? Just tell us.', '무슨 일이 있었나요? 편하게 말씀해 주세요.'),
         subtitle: t(
-          'Talk the way you’d tell a friend. We’ll ask about anything we need.',
-          '친구에게 이야기하듯 말씀해 주세요. 필요한 건 저희가 여쭤볼게요.',
+          'Talk the way you’d tell a friend. Don’t worry about missing something. We’ll ask about anything we need.',
+          '친구에게 이야기하듯 말씀해 주세요. 빠뜨려도 괜찮아요. 필요한 건 저희가 여쭤볼게요.',
         ),
       ),
-      const SizedBox(height: 20),
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
-        decoration: BoxDecoration(
-          color: b.panel,
-          border: Border.all(color: b.line),
-          borderRadius: BorderRadius.circular(24),
-        ),
+      // The design's big mic, straight on the page with two soft gold rings around it.
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 28),
         child: Column(
           children: [
             Semantics(
               button: true,
               label: t('Tap to start talking', '눌러서 말하기 시작'),
-              child: Material(
-                key: const Key('voice-start'),
-                color: b.accent,
-                shape: CircleBorder(
-                  side: BorderSide(
-                    color: b.accent.withValues(alpha: .18),
-                    width: 8,
-                    strokeAlign: BorderSide.strokeAlignOutside,
-                  ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: b.accent.withValues(alpha: .07),
+                      spreadRadius: 24,
+                    ),
+                    BoxShadow(
+                      color: b.accent.withValues(alpha: .14),
+                      spreadRadius: 12,
+                    ),
+                  ],
                 ),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: busy ? null : recordStory,
-                  child: SizedBox.square(
-                    dimension: 72,
-                    child: Icon(Icons.mic, size: 28, color: b.onAccent),
+                child: Material(
+                  key: const Key('voice-start'),
+                  color: b.accent,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: busy ? null : recordStory,
+                    child: SizedBox.square(
+                      dimension: 112,
+                      child: Icon(Icons.mic, size: 38, color: b.onAccent),
+                    ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 36),
             ExcludeSemantics(
               child: Text(
                 t('Tap to start talking', '눌러서 말하기 시작'),
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
-                  color: b.text,
-                ),
+                style: TextStyle(fontSize: 13.5, color: b.muted),
               ),
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               key: const Key('story-type-instead'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
               onPressed: busy ? null : typeInstead,
               icon: const Icon(Icons.keyboard_outlined, size: 18),
               label: Text(t('Type it instead', '대신 글로 쓰기')),
@@ -1158,7 +1161,7 @@ class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
     return [
       StoryHeading(
         eyebrow: t('Your story', '나의 이야기'),
-        title: t('Tell us about your situation.', '상황을 말씀해 주세요.'),
+        title: t('What happened? Type it out.', '무슨 일이 있었나요? 글로 써 주세요.'),
         subtitle: t(
           'Start from the beginning. Plain words are fine, and so is a rough draft.',
           '처음부터 써 주세요. 쉬운 말로, 대충 써도 괜찮아요.',

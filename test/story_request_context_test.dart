@@ -113,7 +113,7 @@ void main() {
     router.go('/cases/new-case/story');
     await tester.pumpAndSettle();
     expect(find.text('Here’s your story so far'), findsOneWidget);
-    await tester.tap(find.text('Continue conversation'));
+    await tester.tap(find.text('Start questions'));
     await tester.pumpAndSettle();
     // The Questions step, as on the web: one question at a time, not the case conversation.
     expect(find.text('What happened next?'), findsOneWidget);

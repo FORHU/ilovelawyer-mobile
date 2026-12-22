@@ -399,7 +399,7 @@ void main() {
   ) async {
     final scenario = _Scenario();
     await scenario.open(tester, 'PH');
-    expect(find.text('What would you like help with?'), findsOneWidget);
+    expect(find.text('What happened? Just tell us.'), findsOneWidget);
     expect(key('voice-start'), findsOneWidget);
     expect(key('case-title'), findsNothing);
     expect(scenario.recorder.starts, 0);

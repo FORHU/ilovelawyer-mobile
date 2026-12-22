@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/network/api_client.dart';
+import '../../design_system/theme.dart';
 import 'case_repository.dart';
 import 'voice_recorder.dart';
 import 'voice_level_indicator.dart';
@@ -324,6 +325,8 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
                       child: Text(
                         widget.isNote
                             ? t('Proof note', '증거 메모')
+                            : phase == _Phase.recording
+                            ? t('Tell us what happened', '무슨 일이 있었는지 말씀해 주세요')
                             : t('Your story', '나의 이야기'),
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
@@ -342,8 +345,13 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
                     korean: widget.korean,
                   ),
                   Text(
-                    t('Recording · $seconds s', '녹음 중 · $seconds초'),
+                    '● ${t('Listening', '듣는 중')} · ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+                    key: const Key('voice-listening'),
                     textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: Brand.of(context).danger,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   if (live case final session? when !session.failed) ...[
@@ -361,15 +369,18 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
                   ] else
                     Text(
                       t(
-                        'When you tap Stop and transcribe, your recording is sent to Amazon Transcribe. You can edit the text before continuing.',
-                        '녹음 마치고 글로 변환을 누르면 녹음이 Amazon Transcribe로 전송됩니다. 다음 단계에서 내용을 수정할 수 있습니다.',
+                        'When you tap I’m done talking, your recording is sent to Amazon Transcribe. You can edit the text before continuing.',
+                        '다 말했어요를 누르면 녹음이 Amazon Transcribe로 전송됩니다. 다음 단계에서 내용을 수정할 수 있습니다.',
                       ),
                     ),
                   FilledButton.icon(
                     key: const Key('voice-stop'),
                     onPressed: finish,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
                     icon: const Icon(Icons.stop),
-                    label: Text(t('Stop and transcribe', '녹음 마치고 글로 변환')),
+                    label: Text(t('I’m done talking', '다 말했어요')),
                   ),
                   TextButton(
                     key: const Key('voice-type'),

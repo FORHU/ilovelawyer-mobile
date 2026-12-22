@@ -529,9 +529,26 @@ class _StoryReviewState extends State<StoryReview> {
             ),
           if (reply != null) ...[
             const SizedBox(height: 12),
-            Text(
-              reply,
-              style: TextStyle(fontSize: 15.5, height: 1.5, color: b.text),
+            // The design's reply bubble: who is speaking, then the reply.
+            Container(
+              key: const Key('story-reply'),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              decoration: BoxDecoration(
+                color: b.panel,
+                border: Border.all(color: b.line),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Eyebrow('ilovelawyer'),
+                  const SizedBox(height: 4),
+                  Text(
+                    reply,
+                    style: TextStyle(fontSize: 15, height: 1.5, color: b.text),
+                  ),
+                ],
+              ),
             ),
           ] else if (replyAsks > 0) ...[
             const SizedBox(height: 16),
@@ -585,7 +602,7 @@ class _StoryReviewState extends State<StoryReview> {
           key: const Key('story-questions'),
           style: FilledButton.styleFrom(minimumSize: big),
           onPressed: openQuestions,
-          child: Text(t('Continue conversation', '대화 계속하기')),
+          child: Text(t('Start questions', '질문 시작하기')),
         ),
       if (now == StoryReading.unread && widget.onEvidence != null)
         FilledButton(
