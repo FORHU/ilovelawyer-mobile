@@ -54,7 +54,7 @@ void main() {
             ),
           ),
         );
-        expect(find.text('Tell us about your situation.'), findsOneWidget);
+        expect(find.text('What happened? Type it out.'), findsOneWidget);
         final picker = find.text('Attach files (optional)');
         await tester.ensureVisible(picker);
         await tester.tap(picker);
@@ -109,7 +109,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('What would you like help with?'), findsOneWidget);
+      expect(find.text('What happened? Just tell us.'), findsOneWidget);
       expect(find.text('Tap to start talking'), findsOneWidget);
       expect(find.byKey(const Key('voice-start')), findsOneWidget);
       expect(find.text('Someone owes me money'), findsNothing);
@@ -119,7 +119,7 @@ void main() {
       await tester.ensureVisible(find.text('Someone owes me money'));
       await tester.tap(find.text('Someone owes me money'));
       await tester.pumpAndSettle();
-      expect(find.text('Tell us about your situation.'), findsOneWidget);
+      expect(find.text('What happened? Type it out.'), findsOneWidget);
       final send = find.byKey(const Key('story-send'));
       expect(tester.widget<FilledButton>(send).onPressed, isNotNull);
       // A tapped starter can still be swapped for another.
@@ -146,7 +146,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const Key('story-clear')));
       await tester.pumpAndSettle();
-      expect(find.text('What would you like help with?'), findsOneWidget);
+      expect(find.text('What happened? Just tell us.'), findsOneWidget);
       expect(drafts.last, '');
     },
   );
@@ -255,7 +255,7 @@ void main() {
       expect(find.text('When did you move out?'), findsOneWidget);
       expect(find.text('Request a lawyer'), findsOneWidget);
       expect(find.text('Add your proof'), findsNothing);
-      await tester.tap(find.text('Continue conversation'));
+      await tester.tap(find.text('Start questions'));
       await tester.pumpAndSettle();
       expect(asked, 1);
       expect(calls.where((c) => c.endsWith('/story/facts')).length, 1);
