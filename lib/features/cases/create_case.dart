@@ -1,3 +1,4 @@
+import '../../design_system/readable_width.dart';
 import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
@@ -1496,44 +1497,46 @@ class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-        body: SafeArea(
-          bottom: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    RoundBack(
-                      onPressed: () {
-                        if (!busy) Navigator.maybePop(context);
-                      },
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      t('New case', '새 사건'),
-                      style: TextStyle(fontSize: 12.5, color: b.muted),
+        body: ReadableWidth(
+          child: SafeArea(
+            bottom: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      RoundBack(
+                        onPressed: () {
+                          if (!busy) Navigator.maybePop(context);
+                        },
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        t('New case', '새 사건'),
+                        style: TextStyle(fontSize: 12.5, color: b.muted),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  ChosenLawyerBanner(
+                    tenant: widget.tenant,
+                    padding: const EdgeInsets.only(bottom: 16),
+                  ),
+                  ...(choosing ? chooseScreen() : editScreen()),
+                  if (error != null && choosing) ...[
+                    const SizedBox(height: 12),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        error!,
+                        style: TextStyle(fontSize: 14, color: b.danger),
+                      ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 16),
-                ChosenLawyerBanner(
-                  tenant: widget.tenant,
-                  padding: const EdgeInsets.only(bottom: 16),
-                ),
-                ...(choosing ? chooseScreen() : editScreen()),
-                if (error != null && choosing) ...[
-                  const SizedBox(height: 12),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error!,
-                      style: TextStyle(fontSize: 14, color: b.danger),
-                    ),
-                  ),
                 ],
-              ],
+              ),
             ),
           ),
         ),
