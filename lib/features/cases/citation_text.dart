@@ -77,10 +77,15 @@ class CitationText extends StatelessWidget {
     super.key,
     required this.style,
     this.open = openInBrowser,
+    this.chipsBelow = false,
   });
   final String text;
   final TextStyle style;
   final Future<bool> Function(Uri) open;
+
+  /// The design's answer: the sources' names stay in the words, and the pills that open them
+  /// sit in a row under the answer.
+  final bool chipsBelow;
 
   Future<void> _open(BuildContext context, String href) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -90,10 +95,77 @@ class CitationText extends StatelessWidget {
     messenger.showSnackBar(SnackBar(content: Text(failed)));
   }
 
+  Widget pill(BuildContext context, String label, String href) {
+    final b = Brand.of(context);
+    return Semantics(
+      link: true,
+      child: Material(
+        color: b.line.withValues(alpha: .6),
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: () => _open(context, href),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: style.color,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 3),
+                Icon(Icons.north_east, size: 11, color: style.color),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!hasCitations(text)) return SelectableText(text, style: style);
     final b = Brand.of(context);
+    if (chipsBelow) {
+      final segments = citationSegments(text);
+      final links = {
+        for (final s in segments.whereType<LinkSegment>()) s.href: s.label,
+      };
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SelectableText(
+            [
+              for (final s in segments)
+                switch (s) {
+                  TextSegment(:final text) => text,
+                  LinkSegment(:final label) => label,
+                },
+            ].join(),
+            style: style,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            key: const ValueKey('citation-chips'),
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final MapEntry(key: href, value: name) in links.entries)
+                pill(context, name, href),
+            ],
+          ),
+        ],
+      );
+    }
     return SelectionArea(
       child: Text.rich(
         TextSpan(

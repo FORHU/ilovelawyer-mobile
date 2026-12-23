@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'consultation_request.dart';
 import '../../core/network/api_client.dart';
+import '../../design_system/brand_sheet.dart';
 import '../../design_system/theme.dart';
 import '../cases/case_repository.dart';
 import '../cases/client_shell.dart';
@@ -479,45 +480,186 @@ class _LawyersPageState extends State<LawyersPage> {
           kr ? registrationNote : 'First consultation\n${feeFor(l)}',
         ),
       ),
-      FilledButton(
-        onPressed: l['available'] == false ? null : () => openRequest(l),
-        style: FilledButton.styleFrom(
-          shape: const StadiumBorder(),
-          minimumSize: const Size(96, 46),
-        ),
-        child: Text(t('Request', '상담 요청')),
-      ),
+      requestButton(l),
     ],
   );
+
+  Widget requestButton(Json l, {bool wide = false}) => FilledButton(
+    key: ValueKey('lawyer-request-${l['id']}'),
+    onPressed: l['available'] == false ? null : () => openRequest(l),
+    style: FilledButton.styleFrom(
+      shape: const StadiumBorder(),
+      minimumSize: Size(wide ? double.infinity : 96, 46),
+    ),
+    child: Text(t('Request a lawyer', '상담 요청')),
+  );
+
+  /// What they practise, as one line: "Family · Housing · Employment".
+  String practiceLine(Json l) => texts(l['practiceAreas']).join(' · ');
+
+  /// The small tags under a card: where they're qualified and what they speak.
+  List<String> tagsOf(Json l) => [
+    ...texts(l['qualifiedJurisdictions']),
+    ...texts(l['languages']),
+  ].take(3).toList();
+
+  Widget tag(String text) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+    decoration: BoxDecoration(
+      color: Brand.of(context).accent.withValues(alpha: .12),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 11.5,
+        fontWeight: FontWeight.w600,
+        color: Brand.of(context).accent,
+      ),
+    ),
+  );
+
+  /// The lawyer's profile in a sheet over the list: about, fees and credentials, with the request
+  /// button at the bottom and a way to the full profile page.
+  Future<void> profileSheet(Json l) => showBrandSheet<void>(
+    context,
+    page: SheetPage(
+      title: t('Lawyer profile', '변호사 프로필'),
+      body: (sheet) {
+        final b = Brand.of(sheet);
+        final bio = (l['bio'] as String?)?.trim() ?? '';
+        return Padding(
+          key: ValueKey('lawyer-sheet-${l['id']}'),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              identity(l),
+              if (practiceLine(l).isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  practiceLine(l),
+                  style: TextStyle(fontSize: 13, color: b.muted),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Text(
+                bio.isNotEmpty
+                    ? bio
+                    : t(
+                        'This lawyer hasn’t written about their practice yet.',
+                        '아직 소개가 없습니다.',
+                      ),
+                maxLines: 8,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, height: 1.5, color: b.text),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                kr ? registrationNote : 'First consultation · ${feeFor(l)}',
+                style: TextStyle(fontSize: 13, color: b.text),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: ValueKey('lawyer-full-${l['id']}'),
+                  onPressed: () {
+                    Navigator.pop(sheet);
+                    showProfile(l);
+                  },
+                  child: Text(t('See the full profile', '전체 프로필 보기')),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+      footer: (sheet) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        child: FilledButton(
+          key: ValueKey('lawyer-sheet-request-${l['id']}'),
+          onPressed: l['available'] == false
+              ? null
+              : () {
+                  Navigator.pop(sheet);
+                  openRequest(l);
+                },
+          child: Text(t('Request a lawyer', '상담 요청')),
+        ),
+      ),
+    ),
+  );
+
   Widget card(Json l) {
-    final chips = texts(l['practiceAreas']);
+    final b = Brand.of(context);
+    final tags = tagsOf(l);
+    final practice = practiceLine(l);
     return Card(
+      key: ValueKey('lawyer-card-${l['id']}'),
       elevation: 0,
-      color: Brand.of(context).panel,
+      color: b.panel,
       margin: const EdgeInsets.only(bottom: 12),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: Brand.of(context).line),
+        side: BorderSide(color: b.line),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () => showProfile(l),
+        onTap: () => profileSheet(l),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               identity(l),
-              if (chips.isNotEmpty)
+              if (practice.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  practice,
+                  key: ValueKey('lawyer-practice-${l['id']}'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, color: b.muted),
+                ),
+              ],
+              if (tags.isNotEmpty) ...[
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 6,
-                  children: [
-                    for (final c in chips.take(2)) areaChip(c),
-                    if (chips.length > 2) small('+${chips.length - 2}'),
-                  ],
+                  runSpacing: 6,
+                  children: [for (final x in tags) tag(x)],
                 ),
-              const Divider(height: 24),
-              requestBar(l),
+              ],
+              const SizedBox(height: 12),
+              if (!kr)
+                Text(
+                  'First consultation · ${feeFor(l)}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: b.text,
+                  ),
+                )
+              else
+                small(registrationNote),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      key: ValueKey('lawyer-view-${l['id']}'),
+                      onPressed: () => profileSheet(l),
+                      style: OutlinedButton.styleFrom(
+                        shape: const StadiumBorder(),
+                        minimumSize: const Size(0, 46),
+                      ),
+                      child: Text(t('View profile', '프로필 보기')),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: requestButton(l, wide: true)),
+                ],
+              ),
             ],
           ),
         ),
@@ -537,7 +679,18 @@ class _LawyersPageState extends State<LawyersPage> {
     child: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        title(t('Find a lawyer', '변호사 찾기')),
+        if (caseTitle != null)
+          Text(
+            '${t('FOR', '사건')} · $caseTitle'.toUpperCase(),
+            key: const ValueKey('lawyers-case'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: eyebrowStyle(context),
+          ),
+        Text(
+          t('Find a lawyer', '변호사 찾기'),
+          style: display(36).copyWith(color: Brand.of(context).text),
+        ),
         const SizedBox(height: 6),
         small(
           kr
@@ -806,23 +959,44 @@ class _LawyersPageState extends State<LawyersPage> {
     final detail = widget.lawyerId != null;
     Widget body;
     if (ph) {
-      body = Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.schedule),
-              const SizedBox(height: 12),
-              title('Lawyers are coming soon'),
-              const SizedBox(height: 8),
-              const Text(
-                "You'll be able to find and hire a verified lawyer in the Philippines here. Keep your case's details and documents up to date, and they'll be ready to share.",
-                textAlign: TextAlign.center,
-              ),
-            ],
+      body = ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text(
+            'Find a lawyer',
+            style: display(36).copyWith(color: Brand.of(context).text),
           ),
-        ),
+          const SizedBox(height: 16),
+          Container(
+            key: const ValueKey('lawyers-coming-soon'),
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+            decoration: BoxDecoration(
+              color: Brand.of(context).inverse,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.schedule, color: Brand.of(context).onInverse),
+                const SizedBox(height: 10),
+                Text(
+                  'Lawyers are coming soon',
+                  style: display(24).copyWith(
+                    color: Brand.of(context).onInverse,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  "You'll be able to find and hire a verified lawyer in the Philippines here. Keep your case's details and documents up to date, and they'll be ready to share.",
+                  style: TextStyle(
+                    height: 1.5,
+                    color: Brand.of(context).onInverse.withValues(alpha: .8),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       );
     } else if (!detail) {
       body = directory();

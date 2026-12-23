@@ -20,6 +20,10 @@ class Orb extends StatefulWidget {
   /// Read out by screen readers. Null keeps the orb decorative.
   final String? semanticLabel;
 
+  /// Whether orbs move at all. Widget tests turn it off (test/flutter_test_config.dart) so a
+  /// screen with an orb can settle; tests of the orb itself turn it back on.
+  static bool moves = true;
+
   @override
   State<Orb> createState() => _OrbState();
 }
@@ -53,7 +57,8 @@ class _OrbState extends State<Orb> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
-  bool get still => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  bool get still =>
+      !Orb.moves || (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
 
   @override
   Widget build(BuildContext context) {

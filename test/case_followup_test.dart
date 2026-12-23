@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:ilovelawyer_mobile/features/cases/case_followup.dart';
 import 'package:ilovelawyer_mobile/features/cases/case_repository.dart';
 import 'package:ilovelawyer_mobile/core/network/api_client.dart';
+import 'package:ilovelawyer_mobile/features/documents/documents_repository.dart';
 
 void main() {
   testWidgets(
@@ -405,6 +406,8 @@ void main() {
         findsOneWidget,
       );
       final before = requests.length;
+      await tester.ensureVisible(find.text('Try again'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
       expect(requests.sublist(before), [
@@ -451,13 +454,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Review note').hitTestable(),
-        130,
-      );
-      await tester.tap(find.text('Review note'));
+      // The document's card opens in place, the suggested note in its box.
+      final card = find.byKey(const ValueKey('evidence-toggle-file'));
+      await tester.scrollUntilVisible(card.hitTestable(), 130);
+      await tester.tap(card);
       await tester.pumpAndSettle();
       expect(find.text('Deposit receipt'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.ensureVisible(find.text('Accept suggestion'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Accept suggestion'));
       await tester.pumpAndSettle();
       expect(posts, [
@@ -591,21 +596,42 @@ void main() {
       );
       await t.pumpAndSettle();
       // Held evidence now shows on every site, as on the web, so the draft sits further down.
-      await t.scrollUntilVisible(find.text('letter.pdf').hitTestable(), 100);
+      await t.scrollUntilVisible(
+        find.text('letter.pdf').hitTestable(),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('letter.pdf'), findsOneWidget);
       final dateChoice = find.byKey(const ValueKey('proof-date-proof-a'));
-      await t.scrollUntilVisible(dateChoice.hitTestable(), 100);
+      await t.scrollUntilVisible(
+        dateChoice.hitTestable(),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
       await t.tap(dateChoice);
       await t.pumpAndSettle();
-      await t.scrollUntilVisible(find.text('Edit note').hitTestable(), 140);
+      // A document already on the case explains in its own card, with no dialog.
+      final docCard = find.byKey(const ValueKey('evidence-toggle-doc-a'));
+      await t.scrollUntilVisible(
+        docCard.hitTestable(),
+        140,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('receipt.pdf'), findsOneWidget);
-      await t.tap(find.text('Edit note'));
+      await t.tap(docCard);
       await t.pumpAndSettle();
+      expect(find.byType(TextFormField), findsOneWidget);
       await t.enterText(find.byType(TextFormField), 'bank receipt');
-      await t.tap(find.text('Save'));
+      await t.ensureVisible(find.text('Save note'));
       await t.pumpAndSettle();
-      expect(find.text('bank receipt'), findsOneWidget);
-      await t.tap(find.text('Upload to my case'));
+      await t.tap(find.text('Save note'));
+      await t.pumpAndSettle();
+      expect(
+        operations,
+        contains('PATCH /client/cases/case-1/documents/doc-a/note'),
+      );
+      expect(doc['note'], 'bank receipt');
+      await t.tap(find.text('Upload 1 item to my case'));
       await t.pumpAndSettle();
       expect(operations.sublist(operations.length - 2), [
         'POST /client/cases/case-1/evidence/drafts/proof-a/confirm',
@@ -691,10 +717,12 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('1 of 5 suggested added'), findsOneWidget);
       expect(find.text('1 added'), findsOneWidget);
-      expect(find.text('Add emails'), findsOneWidget);
-      expect(find.text('Record a memo'), findsOneWidget);
-      expect(find.text('Add a file instead'), findsNWidgets(2));
-      expect(find.text('Add photo or file'), findsOneWidget);
+      // One Add per open suggestion, opening the right page of the Add proof sheet.
+      for (final id in ['s-email', 's-memo', 's-photo']) {
+        expect(find.byKey(ValueKey('suggestion-add-$id')), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('suggestion-add-s-pay')), findsNothing);
+      expect(find.text('Helpful for your case'), findsOneWidget);
       expect(find.text('I don’t have this'), findsNWidgets(3));
       expect(find.text('Added'), findsOneWidget);
       expect(find.text('Add more'), findsOneWidget);
@@ -719,13 +747,27 @@ void main() {
           tenant: 'KR',
           request: proofApi([mixed.first]),
           openClient: (_) async => true,
+          documents: DocumentsRepository(
+            apiOrigin: Uri.parse('http://localhost'),
+            clientWebOrigin: () => Uri.parse('http://localhost'),
+            request: (method, path, {body}) async =>
+                path.endsWith('/drafts') ? <dynamic>[] : <String, dynamic>{},
+          ),
         ),
       ),
     );
     await t.pumpAndSettle();
-    expect(find.text('Choose a saved email (PDF or text)'), findsOneWidget);
-    expect(find.text('Add emails'), findsNothing);
-    expect(find.text('Add a file instead'), findsNothing);
+    await t.tap(find.byKey(const ValueKey('suggestion-add-s-email')));
+    // The sheet's progress line runs while the dialog waits: pump, don't settle.
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+    }
+    // KR has no Gmail: the sheet asks for a saved copy of the email.
+    expect(find.text('Add a saved email'), findsOneWidget);
+    expect(
+      find.text('Choose a saved PDF or text copy of the email.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -755,7 +797,10 @@ void main() {
       await t.pump(const Duration(seconds: 6));
       await t.pumpAndSettle();
       expect(find.text(notice), findsNothing);
-      expect(find.text('Add emails'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('suggestion-add-s-email')),
+        findsOneWidget,
+      );
       expect(
         t
             .widget<OutlinedButton>(

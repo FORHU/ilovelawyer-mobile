@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/network/api_client.dart';
 import '../../design_system/status_tag.dart';
 import '../../design_system/theme.dart';
@@ -59,6 +60,18 @@ bool gmailOffered(String? tenant) => tenant == 'UK' || tenant == 'PH';
 /// "Suggest by AI" is the AI's, so only where it's open and Gmail is offered: the UK.
 bool gmailSuggestionsOffered(String? tenant) => tenant == 'UK';
 
+/// The one-time explanation before the first Gmail search: seen once on this phone.
+const gmailConsentKey = 'gmailConsentSeen';
+
+Future<bool> _consentSeen() async {
+  try {
+    return (await SharedPreferences.getInstance()).getBool(gmailConsentKey) ??
+        false;
+  } catch (_) {
+    return false;
+  }
+}
+
 String _extensionOf(String name) =>
     name.contains('.') ? name.split('.').last.toLowerCase() : '';
 
@@ -102,6 +115,23 @@ class _EmailState extends State<GmailEmailPage> {
   List<Map<String, dynamic>>? added;
   bool busy = false, includeEmail = true, needsConnection = false;
   String? error;
+
+  /// Whether the one-time explanation was seen (null while it's checked), and whether it was
+  /// seen just now, so the connect step needn't repeat it.
+  bool? consented;
+  bool justConsented = false;
+
+  /// The emails ticked in the list, to add all at once without opening each.
+  final ticked = <String>{};
+
+  /// The design's quick filters, as Gmail search operators.
+  bool withFiles = false, lastYear = false, hidePromotions = false;
+  String get gmailQuery => [
+    query.text.trim(),
+    if (withFiles) 'has:attachment',
+    if (lastYear) 'newer_than:1y',
+    if (hidePromotions) '-category:promotions',
+  ].where((part) => part.isNotEmpty).join(' ');
   String t(String en, String ko) =>
       Localizations.localeOf(context).languageCode == 'ko' ? ko : en;
   String get casePath => '/client/cases/${Uri.encodeComponent(widget.caseId)}';
@@ -109,7 +139,12 @@ class _EmailState extends State<GmailEmailPage> {
   @override
   void initState() {
     super.initState();
-    search();
+    // Nothing is read from Gmail until the client has seen what we do with it.
+    _consentSeen().then((seen) {
+      if (!mounted) return;
+      setState(() => consented = seen);
+      if (seen) search();
+    });
     widget.documents
         .request('GET', '/client/limits')
         .then(
@@ -169,7 +204,7 @@ class _EmailState extends State<GmailEmailPage> {
   Future<void> search() => run(() async {
     final response = await widget.documents.request(
       'GET',
-      '/client/gmail/messages?limit=20&q=${Uri.encodeQueryComponent(query.text.trim())}',
+      '/client/gmail/messages?limit=20&q=${Uri.encodeQueryComponent(gmailQuery)}',
     );
     if (mounted) {
       setState(
@@ -275,46 +310,231 @@ class _EmailState extends State<GmailEmailPage> {
     }
   });
 
+  Future<void> agree() async {
+    try {
+      await (await SharedPreferences.getInstance()).setBool(
+        gmailConsentKey,
+        true,
+      );
+    } catch (_) {
+      // Not remembered: it's asked again next time, which is harmless.
+    }
+    if (!mounted) return;
+    setState(() {
+      consented = true;
+      justConsented = true;
+    });
+    await search();
+  }
+
+  /// Adds every ticked email: each as a PDF with the attachments a case can take, the same
+  /// choice an opened email starts with when it's added to the case.
+  Future<void> addTicked() => run(() async {
+    final docs = <Map<String, dynamic>>[];
+    for (final id in [...ticked]) {
+      final full = await widget.documents.request(
+        'GET',
+        '/client/gmail/messages/${Uri.encodeComponent(id)}',
+      );
+      final body = {
+        'messageId': id,
+        'includeEmail': true,
+        'attachmentPartIds': [
+          for (final a in filesOf((full as Map).cast<String, dynamic>()))
+            if (canAdd(a)) a['partId'],
+        ],
+        'missingEvidenceId': ?widget.suggestionId,
+      };
+      final result = await widget.documents.request(
+        'POST',
+        widget.import
+            ? '$casePath/gmail-imports'
+            : '$casePath/evidence/drafts/gmail',
+        body: body,
+      );
+      if (mounted) setState(() => ticked.remove(id));
+      if (result is Map && result['documents'] is List) {
+        docs.addAll(
+          (result['documents'] as List).whereType<Map>().map(
+            (d) => d.cast<String, dynamic>(),
+          ),
+        );
+      }
+    }
+    if (!mounted) return;
+    if (!widget.import) {
+      Navigator.pop(context, true);
+    } else {
+      setState(() => added = docs);
+    }
+  });
+
   Widget row(Map<String, dynamic> row, {Widget? extra}) {
     final b = Brand.of(context);
+    final id = row['id'] as String;
     final names = (row['attachmentNames'] as List? ?? const [])
         .whereType<String>()
         .toList();
+    final subject = row['subject'] as String? ?? t('No subject', '제목 없음');
     return InkWell(
-      key: ValueKey('gmail-row-${row['id']}'),
-      onTap: busy ? null : () => open(row['id'] as String),
+      key: ValueKey('gmail-row-$id'),
+      onTap: busy ? null : () => open(id),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-        child: Column(
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              row['subject'] as String? ?? t('No subject', '제목 없음'),
-              style: TextStyle(fontWeight: FontWeight.w600, color: b.text),
-            ),
-            if (row['from'] case final String from)
-              Text(from, style: TextStyle(fontSize: 13, color: b.muted)),
-            if (names.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Row(
-                  children: [
-                    Icon(Icons.attach_file, size: 13, color: b.muted),
-                    Expanded(
-                      child: Text(
-                        names.join(', '),
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: b.muted),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    subject,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: b.text,
+                    ),
+                  ),
+                  if (row['from'] case final String from)
+                    Text(from, style: TextStyle(fontSize: 13, color: b.muted)),
+                  if (names.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(
+                        children: [
+                          Icon(Icons.attach_file, size: 13, color: b.muted),
+                          Expanded(
+                            child: Text(
+                              names.join(', '),
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: b.muted),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
+                  ?extra,
+                ],
               ),
-            ?extra,
+            ),
+            // Tick to pick it without opening it; tap the row to read it first.
+            Semantics(
+              label: t('Pick $subject', '$subject 선택'),
+              child: Checkbox(
+                key: ValueKey('gmail-tick-$id'),
+                value: ticked.contains(id),
+                onChanged: busy
+                    ? null
+                    : (on) => setState(
+                        () => on == true ? ticked.add(id) : ticked.remove(id),
+                      ),
+              ),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  Widget matchNote(Map<String, dynamic> m) {
+    final b = Brand.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          if (m['relevance'] == 'high')
+            StatusTag(t('Likely related', '관련 가능성 높음'), tone: TagTone.ok)
+          else
+            StatusTag(t('Possibly related', '관련 가능성 있음')),
+          if (m['reason'] case final String reason)
+            Text(reason, style: TextStyle(fontSize: 12.5, color: b.text)),
+        ],
+      ),
+    );
+  }
+
+  Widget sectionLabel(String text, Key key) => Padding(
+    key: key,
+    padding: const EdgeInsets.only(top: 16, bottom: 2),
+    child: Text(
+      text.toUpperCase(),
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: .8,
+        color: Brand.of(context).muted,
+      ),
+    ),
+  );
+
+  Widget filters() {
+    Widget chip(String key, String label, bool on, ValueChanged<bool> set) =>
+        FilterChip(
+          key: ValueKey(key),
+          label: Text(label),
+          selected: on,
+          onSelected: busy
+              ? null
+              : (value) {
+                  setState(() => set(value));
+                  search();
+                },
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          chip(
+            'gmail-filter-attachments',
+            t('Has attachments', '첨부파일 있음'),
+            withFiles,
+            (v) => withFiles = v,
+          ),
+          chip(
+            'gmail-filter-recent',
+            t('Last 12 months', '최근 12개월'),
+            lastYear,
+            (v) => lastYear = v,
+          ),
+          chip(
+            'gmail-filter-promotions',
+            t('Hide promotions', '프로모션 숨기기'),
+            hidePromotions,
+            (v) => hidePromotions = v,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The search list: what the AI suggested for the case (once asked), then the other emails.
+  List<Widget> listView() {
+    final suggested = matches ?? const <Map<String, dynamic>>[];
+    final suggestedIds = {for (final m in suggested) m['id']};
+    final others = [
+      for (final r in rows)
+        if (!suggestedIds.contains(r['id'])) r,
+    ];
+    return [
+      if (suggested.isNotEmpty) ...[
+        sectionLabel(
+          t('Suggested for your case', '사건에 맞는 추천'),
+          const ValueKey('gmail-suggested-section'),
+        ),
+        for (final m in suggested) row(m, extra: matchNote(m)),
+        if (others.isNotEmpty)
+          sectionLabel(
+            t('Other emails', '다른 이메일'),
+            const ValueKey('gmail-other-section'),
+          ),
+      ],
+      for (final r in others) row(r),
+    ];
   }
 
   Widget suggestCard() {
@@ -444,32 +664,7 @@ class _EmailState extends State<GmailEmailPage> {
           ),
           style: TextStyle(fontSize: 12, color: b.muted),
         ),
-        for (final m in found)
-          row(
-            m,
-            extra: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  if (m['relevance'] == 'high')
-                    StatusTag(
-                      t('Likely related', '관련 가능성 높음'),
-                      tone: TagTone.ok,
-                    )
-                  else
-                    StatusTag(t('Possibly related', '관련 가능성 있음')),
-                  if (m['reason'] case final String reason)
-                    Text(
-                      reason,
-                      style: TextStyle(fontSize: 12.5, color: b.text),
-                    ),
-                ],
-              ),
-            ),
-          ),
+        for (final m in found) row(m, extra: matchNote(m)),
       ],
     ];
   }
@@ -670,7 +865,7 @@ class _EmailState extends State<GmailEmailPage> {
 
   /// The design's "Find emails about your case" step: what connecting Gmail does and doesn't
   /// do, then the button that connects it.
-  List<Widget> connectView() {
+  List<Widget> promises() {
     final b = Brand.of(context);
     Widget promise(String text) => Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -692,12 +887,6 @@ class _EmailState extends State<GmailEmailPage> {
       ),
     );
     return [
-      Text(
-        t('Find emails about your case', '사건과 관련된 이메일 찾기'),
-        key: const ValueKey('gmail-connect-title'),
-        style: display(22).copyWith(color: b.text),
-      ),
-      const SizedBox(height: 14),
       promise(
         t(
           'Read-only. We never send, delete or change your email.',
@@ -708,6 +897,47 @@ class _EmailState extends State<GmailEmailPage> {
       promise(
         t('Only the emails you pick go into your case.', '고르신 이메일만 사건에 들어가요.'),
       ),
+      promise(
+        t(
+          'You can disconnect Gmail at any time in Settings.',
+          '설정에서 언제든지 Gmail 연결을 해제할 수 있어요.',
+        ),
+      ),
+    ];
+  }
+
+  Widget title(String text, Key key) => Text(
+    text,
+    key: key,
+    style: display(22).copyWith(color: Brand.of(context).text),
+  );
+
+  /// Shown once, before the first search: the four promises, then Continue.
+  List<Widget> consentView() => [
+    title(
+      t('Find emails about your case', '사건과 관련된 이메일 찾기'),
+      const ValueKey('gmail-consent-title'),
+    ),
+    const SizedBox(height: 14),
+    ...promises(),
+    const SizedBox(height: 8),
+    FilledButton(
+      key: const ValueKey('gmail-consent-continue'),
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+      onPressed: agree,
+      child: Text(t('Continue', '계속')),
+    ),
+  ];
+
+  List<Widget> connectView() {
+    return [
+      title(
+        t('Find emails about your case', '사건과 관련된 이메일 찾기'),
+        const ValueKey('gmail-connect-title'),
+      ),
+      const SizedBox(height: 14),
+      // Just agreed to these a moment ago: don't repeat them.
+      if (!justConsented) ...promises(),
       const SizedBox(height: 8),
       FilledButton(
         key: const ValueKey('gmail-connect'),
@@ -721,6 +951,32 @@ class _EmailState extends State<GmailEmailPage> {
         child: Text(t('Connect Gmail', 'Gmail 연결')),
       ),
     ];
+  }
+
+  Widget? pickedFooter() {
+    final count = ticked.length;
+    if (count == 0 || added != null || view == _View.message) return null;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: FilledButton(
+          key: const ValueKey('gmail-add-picked'),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          onPressed: busy ? null : addTicked,
+          child: Text(
+            busy
+                ? t('Adding…', '추가 중…')
+                : widget.import
+                ? (count == 1
+                      ? t('Add 1 email to case', '이메일 1개를 사건에 추가')
+                      : t('Add $count emails to case', '이메일 $count개를 사건에 추가'))
+                : (count == 1
+                      ? t('Add 1 email', '이메일 1개 추가')
+                      : t('Add $count emails', '이메일 $count개 추가')),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -740,6 +996,7 @@ class _EmailState extends State<GmailEmailPage> {
                 : t('Add email', '이메일 추가'),
           ),
         ),
+        bottomNavigationBar: pickedFooter(),
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(16),
@@ -755,34 +1012,41 @@ class _EmailState extends State<GmailEmailPage> {
                     style: TextStyle(color: Brand.of(context).danger),
                   ),
                 ),
-              if (needsConnection) ...connectView(),
-              if (done != null)
-                ...addedView(done)
-              else if (view == _View.message && selected != null)
-                ...messageView(selected)
-              else if (view == _View.suggestions)
-                ...suggestionsView()
-              else if (!needsConnection) ...[
-                if (gmailSuggestionsOffered(widget.tenant)) suggestCard(),
-                TextField(
-                  key: const ValueKey('gmail-search'),
-                  controller: query,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => search(),
-                  decoration: InputDecoration(
-                    labelText: t('Search Gmail', 'Gmail 검색'),
-                    suffixIcon: IconButton(
-                      onPressed: busy ? null : search,
-                      icon: const Icon(Icons.search),
+              if (consented == false)
+                ...consentView()
+              else if (consented == null)
+                const SizedBox.shrink()
+              else ...[
+                if (needsConnection) ...connectView(),
+                if (done != null)
+                  ...addedView(done)
+                else if (view == _View.message && selected != null)
+                  ...messageView(selected)
+                else if (view == _View.suggestions)
+                  ...suggestionsView()
+                else if (!needsConnection) ...[
+                  if (gmailSuggestionsOffered(widget.tenant)) suggestCard(),
+                  TextField(
+                    key: const ValueKey('gmail-search'),
+                    controller: query,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (_) => search(),
+                    decoration: InputDecoration(
+                      labelText: t('Search Gmail', 'Gmail 검색'),
+                      suffixIcon: IconButton(
+                        onPressed: busy ? null : search,
+                        icon: const Icon(Icons.search),
+                      ),
                     ),
                   ),
-                ),
-                if (!busy && error == null && rows.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(t('No matching messages', '일치하는 이메일이 없습니다')),
-                  ),
-                for (final r in rows) row(r),
+                  filters(),
+                  if (!busy && error == null && rows.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(t('No matching messages', '일치하는 이메일이 없습니다')),
+                    ),
+                  ...listView(),
+                ],
               ],
             ],
           ),

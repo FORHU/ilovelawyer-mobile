@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ilovelawyer_mobile/design_system/orb.dart';
 import 'package:ilovelawyer_mobile/design_system/theme.dart';
 import 'package:ilovelawyer_mobile/features/cases/case_repository.dart';
 import 'package:ilovelawyer_mobile/features/cases/create_case.dart';
@@ -30,10 +31,13 @@ void main() {
         );
         expect(find.text('What happened? Just tell us.'), findsOneWidget);
         expect(find.text('Tap to start talking'), findsOneWidget);
+        // The orb is the mic.
         final mic = find.byKey(const Key('voice-start'));
-        expect(tester.getSize(mic), const Size(112, 112));
-        final context = tester.element(mic);
-        expect(tester.widget<Material>(mic).color, Brand.of(context).accent);
+        expect(tester.getSize(mic), const Size(150, 150));
+        expect(
+          find.descendant(of: mic, matching: find.byType(Orb)),
+          findsOneWidget,
+        );
         final type = find.byKey(const Key('story-type-instead'));
         expect(tester.getSize(type).height, greaterThanOrEqualTo(48));
         await tester.tap(type);

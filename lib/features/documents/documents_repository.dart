@@ -18,6 +18,8 @@ class EvidenceFile {
       folderId = json['folderId'] as String?,
       folderName = json['folderName'] as String?,
       note = json['note'] as String?,
+      noteBy = json['noteBy'] as String?,
+      evidenceSource = json['evidenceSource'] as String?,
       status = json['status'] as String? ?? '',
       failureReason = json['failureReason'] as String?,
       size = (json['size'] as num?)?.toInt(),
@@ -29,6 +31,9 @@ class EvidenceFile {
 
   /// [folder] is the old flat category; [folderId] the nested folder it's in (null = top level).
   final String? folder, folderId, folderName, note, failureReason;
+
+  /// Who wrote [note]: "AI" (a draft) or "CLIENT"; and where the file came from (GMAIL, FILE…).
+  final String? noteBy, evidenceSource;
   final int? size;
 }
 
@@ -157,6 +162,9 @@ class PendingEvidence {
   String get contentType =>
       file.mimeType ?? lookupMimeType(file.name) ?? 'application/octet-stream';
   bool get needsConfirmation => _uploadedKey != null;
+
+  /// The evidence draft it became, once staged (its id is the key it went up under).
+  String? get stagedId => _uploadedKey;
 }
 
 // Streaming via BaseRequest avoids an intermediate buffer on native platforms.

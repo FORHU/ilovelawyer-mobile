@@ -87,10 +87,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add files'));
+      await tester.tap(find.byKey(const ValueKey('documents-upload')));
       await tester.pump();
       expect(confirmations, ['key-1']);
-      await tester.tap(find.text('Add files'));
+      await tester.tap(find.byKey(const ValueKey('documents-upload')));
       await tester.pump();
       lostConfirmation.completeError(StateError('Lost acknowledgement'));
       await tester.pumpAndSettle();
@@ -348,7 +348,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('record.jpg'), findsOneWidget);
-      await tester.tap(find.text('폴더 만들기'));
+      await tester.tap(find.byKey(const ValueKey('folder-create')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byWidgetPredicate(

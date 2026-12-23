@@ -14,6 +14,8 @@ import 'package:uuid/uuid.dart';
 import '../cases/case_repository.dart';
 import '../../core/network/api_client.dart';
 import '../cases/client_shell.dart';
+import '../cases/intake_overview.dart' show initialsOf;
+import '../cases/lawyer_tab.dart' show moneyText;
 import '../documents/case_documents.dart';
 import '../documents/original_preview.dart';
 
@@ -1058,6 +1060,78 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
       submitButton(),
   ];
 
+  /// The lawyer being asked, with their first-consultation fee in a bubble beside them.
+  Widget requestedLawyer() {
+    final b = Brand.of(context);
+    final lawyer = widget.lawyer;
+    final name = '${lawyer?['name'] ?? ''}';
+    final fee = lawyer?['firstConsultationFee'];
+    final feeText = fee is! Map
+        ? null
+        : fee['amountMinor'] == 0
+        ? t('Free first consultation', '첫 상담 무료')
+        : '${t('First consultation', '첫 상담')} · ${moneyText(context, fee)}';
+    return Container(
+      key: const Key('request-lawyer'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: b.panel,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: b.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: b.inverse,
+                child: Text(
+                  initialsOf(name),
+                  style: TextStyle(
+                    color: b.onInverse,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: display(19).copyWith(color: b.text)),
+                    if (lawyer?['firmName'] is String)
+                      Text(
+                        lawyer!['firmName'] as String,
+                        style: TextStyle(fontSize: 12.5, color: b.muted),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (feeText != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: const Key('request-fees'),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              decoration: BoxDecoration(
+                color: b.accent.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                '$feeText. ${t('Agree any further fees with them directly.', '추가 비용은 변호사와 직접 정하세요.')}',
+                style: TextStyle(fontSize: 12.5, height: 1.4, color: b.text),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   FilledButton submitButton() => FilledButton(
     key: const Key('submit-consultation'),
     onPressed: agreed && !locked ? save : null,
@@ -1105,34 +1179,55 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
                 }),
         ),
       for (final doc in files)
-        Row(
-          children: [
-            Expanded(
-              child: CheckboxListTile(
-                key: ValueKey('share-file-${doc['id']}'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(doc['name'] as String),
-                value: sharedFiles.contains(doc['id']),
-                onChanged: locked
-                    ? null
-                    : (v) => changeSelection(() {
-                        if (v == true) {
-                          sharedFiles.add(doc['id'] as String);
-                        } else {
-                          sharedFiles.remove(doc['id']);
-                        }
-                      }),
+        Padding(
+          key: ValueKey('share-box-${doc['id']}'),
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Material(
+            color: sharedFiles.contains(doc['id'])
+                ? Brand.of(context).accent.withValues(alpha: .08)
+                : Brand.of(context).panel,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(
+                color: sharedFiles.contains(doc['id'])
+                    ? Brand.of(context).accent
+                    : Brand.of(context).line,
               ),
             ),
-            if (documentRepository != null && caseId != null)
-              TextButton(
-                key: ValueKey('preview-file-${doc['id']}'),
-                onPressed: busy || openingOriginal
-                    ? null
-                    : () => previewFile(documentRepository, caseId, doc),
-                child: Text(t('Preview', '미리보기')),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8, right: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CheckboxListTile(
+                      key: ValueKey('share-file-${doc['id']}'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(doc['name'] as String),
+                      value: sharedFiles.contains(doc['id']),
+                      onChanged: locked
+                          ? null
+                          : (v) => changeSelection(() {
+                              if (v == true) {
+                                sharedFiles.add(doc['id'] as String);
+                              } else {
+                                sharedFiles.remove(doc['id']);
+                              }
+                            }),
+                    ),
+                  ),
+                  if (documentRepository != null && caseId != null)
+                    TextButton(
+                      key: ValueKey('preview-file-${doc['id']}'),
+                      onPressed: busy || openingOriginal
+                          ? null
+                          : () => previewFile(documentRepository, caseId, doc),
+                      child: Text(t('Preview', '미리보기')),
+                    ),
+                ],
               ),
-          ],
+            ),
+          ),
         ),
       CheckboxListTile(
         key: const Key('share-conversation'),
@@ -1167,10 +1262,18 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
         // room so Send can still be scrolled above it.
         padding: EdgeInsets.fromLTRB(20, 20, 20, notice == null ? 20 : 360),
         children: [
-          FolderCover(
+          Text(
+            id == null
+                ? t('REQUEST A LAWYER', '변호사 요청')
+                : t('YOUR REQUEST', '내 요청'),
+            style: eyebrowStyle(context),
+          ),
+          const SizedBox(height: 4),
+          Text(
             id != null && ['REQUESTED', 'ROUTED', 'CLAIMED'].contains(status)
                 ? t('Request sent', '요청을 보냈습니다')
                 : t('Consultation request', '상담 요청'),
+            style: display(30).copyWith(color: Brand.of(context).text),
           ),
           const SizedBox(height: 16),
           if (error != null) ...[
@@ -1186,10 +1289,8 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
           ],
           if (busy) const LinearProgressIndicator(),
           if (ready && id == null) ...[
-            Text(
-              '${widget.lawyer?['name'] ?? ''}',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
+            requestedLawyer(),
+            const SizedBox(height: 14),
             if (cases.isEmpty)
               ...startCaseFirst()
             else

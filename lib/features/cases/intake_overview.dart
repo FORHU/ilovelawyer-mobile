@@ -210,11 +210,19 @@ class IntakeOverview extends StatefulWidget {
     required this.onOpenChat,
     required this.onOpenDocument,
     this.timeline,
+    this.onAddProof,
+    this.onGetLawyer,
     this.pollEvery = const Duration(seconds: 4),
   });
   final CaseRepository repo;
   final String caseId, tenant;
   final VoidCallback onOpenChat;
+
+  /// Still needed's "Add it": the Add proof sheet. None, no button.
+  final VoidCallback? onAddProof;
+
+  /// The readiness card's Get a lawyer, once the case has what a lawyer needs. None (PH), none.
+  final VoidCallback? onGetLawyer;
   final void Function(String documentId, String name) onOpenDocument;
   final Widget Function(List<IntakeEvent> generated)? timeline;
   final Duration pollEvery;
@@ -331,6 +339,7 @@ class IntakeOverviewState extends State<IntakeOverview> {
       context: context,
       onOpenChat: widget.onOpenChat,
       onOpenDocument: widget.onOpenDocument,
+      onAddProof: widget.onAddProof,
       editableTimeline: widget.timeline?.call(data.timeline),
     );
     final gap = const SizedBox(height: 16);
@@ -344,6 +353,7 @@ class IntakeOverviewState extends State<IntakeOverview> {
           updating: updating,
           onUpdate: update,
           onContinue: widget.onOpenChat,
+          onGetLawyer: widget.onGetLawyer,
         ),
         if (updateError != null)
           Padding(
@@ -380,6 +390,7 @@ class _Sections {
     required this.context,
     required this.onOpenChat,
     required this.onOpenDocument,
+    this.onAddProof,
     this.editableTimeline,
   }) {
     build();
@@ -387,6 +398,7 @@ class _Sections {
   final CaseIntake intake;
   final BuildContext context;
   final VoidCallback onOpenChat;
+  final VoidCallback? onAddProof;
   final void Function(String, String) onOpenDocument;
   final Widget? editableTimeline;
   final ordered = <Widget>[];
@@ -457,12 +469,29 @@ class _Sections {
                       children: [
                         Text(g.question, style: TextStyle(color: b.text)),
                         if (g.why.isNotEmpty) Text(g.why, style: small),
-                        TextButton(
-                          style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                          onPressed: onOpenChat,
-                          child: Text(
-                            t('Answer in the interview →', '인터뷰에서 답하기 →'),
-                          ),
+                        // Add it (a document or photo) or answer it in the interview.
+                        Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (onAddProof != null)
+                              OutlinedButton.icon(
+                                key: ValueKey('still-needed-add-$n'),
+                                onPressed: onAddProof,
+                                icon: const Icon(Icons.add, size: 16),
+                                label: Text(t('Add it', '추가하기')),
+                              ),
+                            TextButton(
+                              key: ValueKey('still-needed-answer-$n'),
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                              ),
+                              onPressed: onOpenChat,
+                              child: Text(
+                                t('Answer in the interview →', '인터뷰에서 답하기 →'),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -569,12 +598,32 @@ class _Sections {
       () => _Card(
         title: t('Summary', '요약'),
         children: [
-          Text(
-            t(
-              'AI-written · check it against what you said',
-              'AI 작성 · 말씀하신 내용과 비교해 확인하세요',
-            ),
-            style: small,
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                key: const ValueKey('summary-ai-chip'),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: b.accent.withValues(alpha: .14),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  t('✦ AI-written', '✦ AI 작성'),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: b.accent,
+                  ),
+                ),
+              ),
+              Text(
+                t('Check it against what you said', '말씀하신 내용과 비교해 확인하세요'),
+                style: small,
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           SelectableText(
@@ -663,6 +712,14 @@ class _Sections {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // What the client said themselves, tagged as the design has it.
+                      if (f.sources.any((s) => s.kind == 'CLIENT'))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: YouSaidTag(
+                            key: ValueKey('fact-you-said-${f.id}'),
+                          ),
+                        ),
                       Text(f.text, style: TextStyle(color: b.text)),
                       sources(f.sources),
                     ],
@@ -685,30 +742,62 @@ class _Sections {
       () => _Card(
         title: t('People involved', '관련된 사람'),
         children: [
-          for (final p in i.people)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: b.line),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          // Two to a row, as the design's grid; one on a narrow phone or with large text.
+          LayoutBuilder(
+            builder: (context, box) {
+              final two =
+                  box.maxWidth >= MediaQuery.textScalerOf(context).scale(300);
+              final width = two ? (box.maxWidth - 8) / 2 : box.maxWidth;
+              return Wrap(
+                key: const ValueKey('people-grid'),
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Text(
-                    p.name,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: b.text,
+                  for (final p in i.people)
+                    Container(
+                      width: width,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: b.line),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ExcludeSemantics(
+                            child: CircleAvatar(
+                              radius: 16,
+                              backgroundColor: b.accent.withValues(alpha: .16),
+                              child: Text(
+                                initialsOf(p.name),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: b.accent,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            p.name,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: b.text,
+                            ),
+                          ),
+                          if (p.role.isNotEmpty) Text(p.role, style: small),
+                          sources(p.sources),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (p.role.isNotEmpty) Text(p.role, style: small),
-                  sources(p.sources),
                 ],
-              ),
-            ),
+              );
+            },
+          ),
         ],
       ),
     );
@@ -817,6 +906,42 @@ class _Sections {
       (t('Witnesses', '목격자'), f.witnesses.map((p) => p.name).join(', ')),
       (t('Client wants', '의뢰인이 원하는 결과'), joined(f.clientGoals)),
     ];
+  }
+}
+
+/// Up to two initials for a name's avatar: "Jane Smith" → "JS"; blank → "?".
+String initialsOf(String name) {
+  final words = name.trim().split(RegExp(r'\s+'))
+    ..removeWhere((w) => w.isEmpty);
+  if (words.isEmpty) return '?';
+  final letters = [
+    words.first,
+    if (words.length > 1) words.last,
+  ].map((w) => w.characters.first.toUpperCase());
+  return letters.join();
+}
+
+/// The design's "You said" tag on what the client told us themselves.
+class YouSaidTag extends StatelessWidget {
+  const YouSaidTag({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: b.accent.withValues(alpha: .6)),
+      ),
+      child: Text(
+        label(context, 'You said', '직접 말한 내용'),
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: b.accent,
+        ),
+      ),
+    );
   }
 }
 
@@ -1279,11 +1404,15 @@ class ReadinessBanner extends StatelessWidget {
     required this.updating,
     required this.onUpdate,
     required this.onContinue,
+    this.onGetLawyer,
   });
   final CaseIntake intake;
   final String tenant;
   final bool updating;
   final VoidCallback onUpdate, onContinue;
+
+  /// Get a lawyer, the next step once nothing is left; none (PH), Continue stays.
+  final VoidCallback? onGetLawyer;
 
   @override
   Widget build(BuildContext context) {
@@ -1437,12 +1566,26 @@ class ReadinessBanner extends StatelessWidget {
               onUpdate: onUpdate,
             ),
             const SizedBox(height: 10),
-            FilledButton.icon(
-              key: const ValueKey('intake-continue'),
-              onPressed: onContinue,
-              icon: const Icon(Icons.arrow_forward, size: 16),
-              label: Text(t('Continue the interview', '인터뷰 계속하기')),
-            ),
+            // Nothing left: Get a lawyer leads, and the interview is still there.
+            if (left == 0 && onGetLawyer != null) ...[
+              FilledButton.icon(
+                key: const ValueKey('intake-get-lawyer'),
+                onPressed: onGetLawyer,
+                icon: const Icon(Icons.gavel_outlined, size: 16),
+                label: Text(t('Get a lawyer', '변호사 찾기')),
+              ),
+              TextButton(
+                key: const ValueKey('intake-continue'),
+                onPressed: onContinue,
+                child: Text(t('Continue the interview', '인터뷰 계속하기')),
+              ),
+            ] else
+              FilledButton.icon(
+                key: const ValueKey('intake-continue'),
+                onPressed: onContinue,
+                icon: const Icon(Icons.arrow_forward, size: 16),
+                label: Text(t('Continue the interview', '인터뷰 계속하기')),
+              ),
             const SizedBox(height: 8),
             Text(next, style: TextStyle(fontSize: 12, color: b.muted)),
           ],

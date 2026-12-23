@@ -2,6 +2,7 @@ import '../../design_system/readable_width.dart';
 import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import '../../design_system/orb.dart';
 import 'voice_intake.dart';
 import '../../core/network/api_client.dart';
 import '../../design_system/auth_frame.dart';
@@ -1069,44 +1070,36 @@ class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
           '친구에게 이야기하듯 말씀해 주세요. 빠뜨려도 괜찮아요. 필요한 건 저희가 여쭤볼게요.',
         ),
       ),
-      // The design's big mic, straight on the page with two soft gold rings around it.
+      // The orb is the mic: tap it and start talking.
       Padding(
-        padding: const EdgeInsets.symmetric(vertical: 28),
+        padding: const EdgeInsets.symmetric(vertical: 20),
         child: Column(
           children: [
             Semantics(
               button: true,
               label: t('Tap to start talking', '눌러서 말하기 시작'),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: b.accent.withValues(alpha: .07),
-                      spreadRadius: 24,
-                    ),
-                    BoxShadow(
-                      color: b.accent.withValues(alpha: .14),
-                      spreadRadius: 12,
-                    ),
-                  ],
-                ),
-                child: Material(
+              child: Material(
+                type: MaterialType.transparency,
+                shape: const CircleBorder(),
+                child: InkWell(
                   key: const Key('voice-start'),
-                  color: b.accent,
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: busy ? null : recordStory,
-                    child: SizedBox.square(
-                      dimension: 112,
-                      child: Icon(Icons.mic, size: 38, color: b.onAccent),
-                    ),
+                  customBorder: const CircleBorder(),
+                  onTap: busy ? null : recordStory,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      const ExcludeSemantics(child: Orb(size: 150)),
+                      Icon(
+                        Icons.mic,
+                        size: 30,
+                        color: Colors.white.withValues(alpha: .9),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 36),
+            const SizedBox(height: 20),
             ExcludeSemantics(
               child: Text(
                 t('Tap to start talking', '눌러서 말하기 시작'),
@@ -1169,10 +1162,38 @@ class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
         ),
       ),
       const SizedBox(height: 20),
+      if (handedOver)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Container(
+            key: const Key('story-from-website'),
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: b.accentSoft,
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.language, size: 14, color: b.accent),
+                const SizedBox(width: 5),
+                Text(
+                  t('From ilovelawyer.com', 'ilovelawyer.com에서 가져옴'),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: b.text,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: b.panel,
+          color: b.paper,
           border: Border.all(color: b.line),
           borderRadius: BorderRadius.circular(16),
         ),
@@ -1353,6 +1374,28 @@ class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
           ],
         ),
       ),
+      if (kr)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline, size: 15, color: b.muted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '주민등록번호는 적지 마세요. 필요하면 변호사가 따로 여쭤볼 거예요.',
+                  key: const Key('story-resident-number'),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: b.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       const SizedBox(height: 8),
       ...filePicker(),
       if (offersStarters) ...[
@@ -1376,6 +1419,12 @@ class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
       if (kr) ...[const SizedBox(height: 12), formLink(), disclaimer()],
     ];
   }
+
+  /// A story the website handed over (typed on ilovelawyer.com before signing in).
+  bool get handedOver =>
+      widget.saved == null &&
+      widget.initialDraft.story.trim().isNotEmpty &&
+      notes.text.trim().isNotEmpty;
 
   Widget storyPage() {
     final b = Brand.of(context);

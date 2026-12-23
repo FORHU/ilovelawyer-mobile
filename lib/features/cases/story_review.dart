@@ -464,7 +464,10 @@ class _StoryReviewState extends State<StoryReview> {
             ),
           ],
           const SizedBox(height: 20),
-          WorkingStatus(t('Reading what you told us', '말씀하신 내용을 읽는 중')),
+          WorkingStatus(
+            t('Reading what you told us', '말씀하신 내용을 읽는 중'),
+            orb: true,
+          ),
           const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,

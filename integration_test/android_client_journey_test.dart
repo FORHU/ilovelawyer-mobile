@@ -93,8 +93,9 @@ void main() {
           await visible(t, find.text(filename));
           mark('real file selected');
           await tap(key('case-save'));
-          final recent = find.text(tr('Recent files', '최근 파일'));
-          await visible(t, recent);
+          // The case's documents list the new file (the Recent files strip is gone).
+          await visible(t, find.byKey(const ValueKey('documents-upload')));
+          await visible(t, find.text(filename).first);
           await tap(find.text(filename).first);
           await visible(t, find.text(payload));
           mark('original preview matched');
@@ -129,7 +130,7 @@ void main() {
           await tap(find.text(tr('Overview', '개요')));
           await visible(t, find.text(tr('Timeline', '사건 경과')));
           await tap(find.text(tr('Documents', '자료')));
-          await visible(t, recent);
+          await visible(t, find.byKey(const ValueKey('documents-upload')));
           await tap(find.text(filename).first);
           await visible(t, find.text(payload));
           mark('restored original matched');

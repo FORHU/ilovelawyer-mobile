@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../design_system/brand_sheet.dart';
 
 import '../../core/network/api_client.dart';
 import '../../design_system/theme.dart';
@@ -841,5 +842,82 @@ Future<void> showCaseActionsSheet(
     tenant: tenant,
     caseId: caseId,
     title: title,
+  );
+}
+
+/// The case page's ⋯: a brand sheet of what the case can do: the graph, adding proof, the
+/// lawyer request, the guide, then editing, archiving and (where offered) removing the case.
+/// Gives the chosen action's name, as [caseActionItems] names them.
+Future<String?> showCaseMenu(BuildContext context, {required String tenant}) {
+  String t(String en, String ko) => label(context, en, ko);
+  return showBrandSheet<String>(
+    context,
+    page: SheetPage(
+      title: t('This case', '이 사건'),
+      body: (sheet) {
+        final b = Brand.of(sheet);
+        Widget row(
+          String key,
+          IconData icon,
+          String text,
+          String action, {
+          bool danger = false,
+        }) => ListTile(
+          key: ValueKey(key),
+          leading: Icon(icon, color: danger ? b.danger : b.accent),
+          title: Text(
+            text,
+            style: TextStyle(color: danger ? b.danger : b.text),
+          ),
+          onTap: () => Navigator.pop(sheet, action),
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            row(
+              'case-menu-graph',
+              Icons.hub_outlined,
+              t('Graph', '관계도'),
+              'graph',
+            ),
+            row(
+              'case-menu-evidence',
+              Icons.add_photo_alternate_outlined,
+              t('Add proof', '증거 추가'),
+              'evidence',
+            ),
+            if (tenant != 'PH')
+              row(
+                'case-menu-lawyer',
+                Icons.gavel_outlined,
+                t('Consultation request', '상담 요청'),
+                'lawyer',
+              ),
+            row('case-guide', Icons.help_outline, t('Guide', '안내'), 'guide'),
+            const Divider(),
+            row(
+              'case-menu-edit',
+              Icons.edit_outlined,
+              t('Edit the case name and details', '사건 이름과 정보 수정'),
+              'edit',
+            ),
+            row(
+              'case-menu-archive',
+              Icons.archive_outlined,
+              t('Archive case', '사건 보관'),
+              'archive',
+            ),
+            if (offersDelete(tenant, archived: false))
+              row(
+                'case-menu-delete',
+                Icons.delete_outline,
+                t('Remove case', '사건 삭제'),
+                'delete',
+                danger: true,
+              ),
+          ],
+        );
+      },
+    ),
   );
 }

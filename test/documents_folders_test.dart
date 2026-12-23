@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:ilovelawyer_mobile/features/documents/case_documents.dart';
@@ -189,6 +190,8 @@ Future<void> pumpDocuments(
   FolderApi api, {
   List<XFile> Function()? pick,
 }) async {
+  // These tests read each file's folder and status line, which the List view shows.
+  SharedPreferences.setMockInitialValues({'documentsView:c1': 'list'});
   tester.view.physicalSize = const Size(800, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -278,7 +281,7 @@ void main() {
     expect(listName(tester), 'Letters (0)');
     expect(find.byKey(ValueKey('crumb-$evidence')), findsOneWidget);
 
-    await tap(tester, find.text('Add files'));
+    await tap(tester, find.byKey(const ValueKey('documents-upload')));
     expect(api.bodies['POST $base/documents/move'], {
       'ids': [api.docs.single['id']],
       'folderId': letters,
@@ -289,7 +292,7 @@ void main() {
     // Up a level by the breadcrumb: the subfolder counts the file.
     await tap(tester, find.byKey(ValueKey('crumb-$evidence')));
     expect(listName(tester), 'Evidence (0)');
-    expect(find.text('1 file'), findsOneWidget);
+    expect(find.byKey(ValueKey('folder-$letters')), findsOneWidget);
     // And back to the top, where every file is listed with its folder.
     await tap(tester, find.byKey(const ValueKey('crumb-root')));
     expect(listName(tester), 'All documents (1)');
@@ -361,7 +364,7 @@ void main() {
     await tap(tester, find.byKey(const ValueKey('folder-picker-here')));
     expect(api.bodies['PATCH $base/folders/$b'], {'parentId': a});
     expect(find.text('Damage photos'), findsNothing);
-    expect(find.text('1 file'), findsOneWidget);
+    expect(find.byKey(ValueKey('folder-$a')), findsOneWidget);
 
     await menu(tester, 'folder-menu-$a', 'Archive folder');
     expect(

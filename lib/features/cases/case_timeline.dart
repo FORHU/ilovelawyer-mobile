@@ -249,7 +249,7 @@ class _CaseTimelineState extends State<CaseTimeline> {
                 key: const ValueKey('timeline-add'),
                 onPressed: () => edit(EventDraft(fields: initialFields())),
                 icon: const Icon(Icons.add, size: 18),
-                label: Text(t('Add event', '사건 추가')),
+                label: Text(t('Add a date', '날짜 추가')),
               ),
           ],
         ),

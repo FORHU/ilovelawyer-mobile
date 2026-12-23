@@ -8,6 +8,11 @@ import 'package:http/http.dart' as http;
 import '../documents/add_proof_sheet.dart';
 import '../documents/documents_repository.dart';
 import 'evidence_references.dart';
+import 'evidence_card.dart';
+import 'reading_case.dart';
+import '../documents/original_preview.dart';
+import '../documents/proof_viewer.dart';
+import '../documents/staged_proof.dart';
 import 'voice_intake.dart';
 import '../../core/network/api_client.dart';
 import '../../design_system/theme.dart';
@@ -630,62 +635,74 @@ class _QuestionsState extends State<CaseQuestions> {
               ),
             ),
           ),
-        // A card: the message across its full width, growing as it's written, and the voice and
-        // send buttons on a row of their own beneath it.
+        // The design's pill composer: the message grows inside it, a soft mic and a gold send
+        // button sit at its end, level with the last line.
         Container(
-          padding: const EdgeInsets.all(6),
+          key: const Key('questions-composer'),
+          padding: const EdgeInsetsDirectional.fromSTEB(4, 4, 6, 4),
           decoration: BoxDecoration(
             color: b.panel,
             border: Border.all(color: b.line),
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(28),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              TextField(
-                controller: text,
-                minLines: 1,
-                maxLines: 6,
-                maxLength: conversational ? 8000 : 1500,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => send(text.text, via),
-                onChanged: (value) => setState(() {
-                  via = value == dictated ? 'voice' : 'typed';
-                  error = null;
-                }),
-                style: const TextStyle(fontSize: 16, height: 1.5),
-                decoration: InputDecoration(
-                  hintText: conversational
-                      ? t('Message', '메시지')
-                      : t('Type your answer', '답변을 입력하세요'),
-                  counterText: '',
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+              Expanded(
+                child: TextField(
+                  controller: text,
+                  minLines: 1,
+                  maxLines: 6,
+                  maxLength: conversational ? 8000 : 1500,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => send(text.text, via),
+                  onChanged: (value) => setState(() {
+                    via = value == dictated ? 'voice' : 'typed';
+                    error = null;
+                  }),
+                  style: const TextStyle(fontSize: 16, height: 1.5),
+                  decoration: InputDecoration(
+                    hintText: conversational
+                        ? t('Message', '메시지')
+                        : t('Type your answer', '답변을 입력하세요'),
+                    counterText: '',
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    contentPadding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                  ),
                 ),
               ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  IconButton(
-                    tooltip: t('Answer by voice', '말로 답하기'),
-                    style: IconButton.styleFrom(
-                      backgroundColor: b.accent.withValues(alpha: .14),
-                      foregroundColor: b.accent,
-                    ),
-                    icon: const Icon(Icons.mic_none),
-                    onPressed: saving ? null : dictate,
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: IconButton(
+                  key: const Key('questions-mic'),
+                  tooltip: t('Answer by voice', '말로 답하기'),
+                  style: IconButton.styleFrom(
+                    backgroundColor: b.accent.withValues(alpha: .14),
+                    foregroundColor: b.accent,
                   ),
-                  const SizedBox(width: 6),
-                  IconButton.filled(
-                    tooltip: t('Send', '보내기'),
-                    icon: const Icon(Icons.arrow_upward),
-                    onPressed: canSend ? () => send(text.text, via) : null,
+                  icon: const Icon(Icons.mic_none),
+                  onPressed: saving ? null : dictate,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: IconButton.filled(
+                  key: const Key('questions-send'),
+                  tooltip: t('Send', '보내기'),
+                  style: IconButton.styleFrom(
+                    backgroundColor: b.accent,
+                    foregroundColor: b.onAccent,
+                    disabledBackgroundColor: b.accent.withValues(alpha: .3),
+                    disabledForegroundColor: b.onAccent.withValues(alpha: .8),
                   ),
-                ],
+                  icon: const Icon(Icons.arrow_upward),
+                  onPressed: canSend ? () => send(text.text, via) : null,
+                ),
               ),
             ],
           ),
@@ -821,7 +838,11 @@ class _AiBubble extends StatelessWidget {
               backgroundColor: b.accent,
               child: Text(
                 'i',
-                style: display(15).copyWith(color: b.onAccent, height: 1),
+                style: display(16).copyWith(
+                  color: b.onAccent,
+                  height: 1,
+                  fontStyle: FontStyle.italic,
+                ),
               ),
             ),
           ),
@@ -843,8 +864,19 @@ class _AiBubble extends StatelessWidget {
                   if (why != null && why!.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        '${_copy(context, 'Why we ask:', '질문하는 이유:')} $why',
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: _copy(context, 'Why we ask:', '질문하는 이유:'),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: b.accent,
+                              ),
+                            ),
+                            TextSpan(text: ' $why'),
+                          ],
+                        ),
                         style: TextStyle(
                           fontSize: 13,
                           height: 1.45,
@@ -933,6 +965,15 @@ class CaseProof extends StatefulWidget {
 class _ProofState extends State<CaseProof> {
   List<Json> docs = [], drafts = [], suggestions = [];
   final dates = <String, ProofDate?>{};
+
+  /// Notes typed into the cards, not yet saved; the open card ('' = all closed).
+  final edits = <String, String>{};
+  final dictated = <String, int>{};
+  String? openId;
+
+  /// While Upload runs: how far it is, and the file that failed.
+  int? uploading;
+  String? failedName;
   bool busy = false, loaded = false, finished = false;
   bool suggestionsFailed = false, loadingSuggestions = false;
   int suggestionGeneration = 0;
@@ -1051,38 +1092,105 @@ class _ProofState extends State<CaseProof> {
   }
 
   Future<void> load() => action(refresh);
-  Future<void> draftNote(Json draft) async {
-    var value = draft['note'] as String? ?? '';
-    final result = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(draft['name']),
-        content: TextFormField(
-          initialValue: value,
-          maxLength: 500,
-          onChanged: (v) => value = v,
-          decoration: InputDecoration(labelText: t('Note', '메모')),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: Text(t('Cancel', '취소')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, value.trim()),
-            child: Text(t('Save', '저장')),
-          ),
-        ],
+  String noteOf(Json d) => edits[d['id']] ?? d['note'] as String? ?? '';
+
+  /// Saves a card's note if it changed, and keeps the list in step.
+  Future<void> saveDraftNote(Json draft) async {
+    final id = draft['id'] as String;
+    final note = edits[id];
+    if (note == null || note == (draft['note'] as String? ?? '')) return;
+    await widget.request(
+      'PATCH',
+      "$base/evidence/drafts/${Uri.encodeComponent(id)}/note",
+      body: {'note': note.trim()},
+    );
+    if (!mounted) return;
+    setState(() {
+      draft['note'] = note.trim();
+      edits.remove(id);
+    });
+  }
+
+  /// Done on a card: its note is kept and the next unexplained item opens.
+  Future<void> doneWith(Json draft) => action(() async {
+    await saveDraftNote(draft);
+    if (!mounted) return;
+    final next = drafts
+        .where((d) => d['id'] != draft['id'] && noteOf(d).trim().isEmpty)
+        .firstOrNull;
+    setState(() => openId = next?['id'] as String? ?? '');
+  });
+
+  /// The open card: the one chosen, else the first without a saved note. Saved, not typed: a
+  /// card mustn't close under the first letter typed into it.
+  String? get openCard =>
+      openId ??
+      drafts
+          .where((d) => (d['note'] as String? ?? '').trim().isEmpty)
+          .map((d) => d['id'] as String)
+          .firstOrNull;
+
+  Future<void> viewStaged(Json d) async {
+    final local = StagedProof.instance.of(d['id'] as String);
+    if (local == null) return;
+    await showProofViewer(
+      context,
+      ProofViewerItem(
+        name: d['name'] as String,
+        source: d['source'] as String?,
+        bytes: local.file.readAsBytes,
+        localPath: () async => local.file.path,
+        note: noteOf(d),
+        question: ProofQuestion.from(d['question']),
+        aiDescription: d['aiDescription'] as String?,
       ),
     );
-    if (result != null && mounted) {
-      await action(() async {
-        await widget.request(
-          'PATCH',
-          "$base/evidence/drafts/${Uri.encodeComponent(draft['id'])}/note",
-          body: {'note': result},
-        );
-        await refresh();
+  }
+
+  Future<void> viewDocument(Json d) async {
+    final documents = widget.documents;
+    if (documents == null) return;
+    try {
+      await showCaseOriginal(
+        context,
+        documents,
+        widget.caseId,
+        d['id'] as String,
+        d['name'] as String,
+        note: d['noteBy'] == 'AI' ? null : d['note'] as String?,
+        aiDescription: d['noteBy'] == 'AI' ? d['note'] as String? : null,
+        source: d['evidenceSource'] as String?,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> dictate(Json draft) async {
+    final documents = widget.documents;
+    if (documents == null ||
+        await widget.confirmRecording!(context) != true ||
+        !mounted) {
+      return;
+    }
+    final id = draft['id'] as String;
+    final note = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      isDismissible: false,
+      enableDrag: false,
+      builder: (_) => VoiceIntake(
+        korean: Localizations.localeOf(context).languageCode == 'ko',
+        initialText: noteOf(draft),
+        maxLength: 500,
+        request: documents.request,
+        createRecorder: createMicrophoneRecorder,
+        isNote: true,
+      ),
+    );
+    if (note != null && mounted) {
+      setState(() {
+        edits[id] = note;
+        dictated[id] = (dictated[id] ?? 0) + 1;
       });
     }
   }
@@ -1113,6 +1221,11 @@ class _ProofState extends State<CaseProof> {
   }
 
   Future<void> finish() => action(() async {
+    // Notes typed into cards go first, so what's checked below is what the client sees.
+    for (final d in [...drafts]) {
+      await saveDraftNote(d);
+    }
+    if (!mounted) return;
     // A draft created in a different session must be visible before the client confirms it.
     final latest = _rows(await widget.request('GET', '$base/evidence/drafts'));
     if (!mounted) return;
@@ -1136,21 +1249,66 @@ class _ProofState extends State<CaseProof> {
       }
       return;
     }
+    final first = docs.isEmpty;
+    final kinds = {
+      for (final d in latest)
+        proofKindOf(d['name'] as String? ?? '', source: d['source'] as String?),
+    };
+    setState(() => failedName = null);
     try {
-      for (final d in latest) {
-        await widget.request(
+      for (final (i, d) in latest.indexed) {
+        setState(() {
+          uploading = i;
+          failedName = d['name'] as String?;
+        });
+        final saved = await widget.request(
           'POST',
           "$base/evidence/drafts/${Uri.encodeComponent(d['id'] as String)}/confirm",
           body: proofDateConfirmation(dates[d['id']], d),
         );
+        final id = d['id'] as String;
+        final folder = StagedProof.instance.of(id)?.folder;
+        final documentId = saved is Map ? saved['id'] : null;
+        final documents = widget.documents;
+        if (folder != null && documentId is String && documents != null) {
+          try {
+            await placeInFolder(documents, widget.caseId, documentId, folder);
+          } catch (_) {
+            // On the case either way; only the folder didn't take.
+          }
+        }
+        StagedProof.instance.forget(id);
       }
+      if (mounted) setState(() => failedName = null);
       await widget.request('POST', '$base/evidence/done', body: {});
       if (mounted) widget.onProofChanged?.call();
     } catch (_) {
       await refresh();
       rethrow;
+    } finally {
+      if (mounted) setState(() => uploading = null);
     }
-    if (mounted) setState(() => finished = true);
+    if (!mounted) return;
+    if (first && latest.isNotEmpty) {
+      await Navigator.of(context).push<void>(
+        PageRouteBuilder(
+          pageBuilder: (routeContext, _, _) => ReadingCase(
+            kinds: kinds,
+            items: latest.length,
+            korean: Localizations.localeOf(context).languageCode == 'ko',
+            onDone: () {
+              Navigator.of(routeContext).pop();
+              if (mounted) GoRouter.maybeOf(context)?.go('/home');
+            },
+          ),
+          transitionsBuilder: (_, animation, _, child) =>
+              FadeTransition(opacity: animation, child: child),
+        ),
+      );
+      if (mounted) setState(() => finished = true);
+      return;
+    }
+    setState(() => finished = true);
   });
   Future<void> removeDocument(Json doc) async {
     final confirmed = await showDialog<bool>(
@@ -1180,61 +1338,11 @@ class _ProofState extends State<CaseProof> {
     });
   }
 
-  Future<void> editNote(Json doc) async {
+  /// A document's note from its card: KR reviews the AI's suggestion (accept, decline, or
+  /// edit it); elsewhere the client's own note is saved.
+  Future<void> saveDocNote(Json doc, String decision, String note) async {
     final kr = widget.tenant == 'KR';
     final review = doc['noteReview'] as Map?;
-    final suggestion =
-        review?['suggestion'] ?? (doc['noteBy'] == 'AI' ? doc['note'] : null);
-    final suggested =
-        kr &&
-        suggestion != null &&
-        (review == null || review['status'] == 'SUGGESTED');
-    String decision = suggested ? 'EDIT' : 'MANUAL';
-    String value = (suggested ? suggestion : doc['note']) as String? ?? '';
-    final result = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(
-          suggested
-              ? t('Review suggested note', '추천 메모 검토')
-              : t('Edit note', '메모 수정'),
-        ),
-        content: TextFormField(
-          initialValue: value,
-          maxLength: 500,
-          minLines: 2,
-          maxLines: 5,
-          onChanged: (v) => value = v,
-        ),
-        actions: [
-          if (suggested) ...[
-            TextButton(
-              onPressed: () {
-                decision = 'ACCEPT';
-                Navigator.pop(c, '');
-              },
-              child: Text(t('Accept suggestion', '추천 수락')),
-            ),
-            TextButton(
-              onPressed: () {
-                decision = 'DECLINE';
-                Navigator.pop(c, '');
-              },
-              child: Text(t('Decline suggestion', '추천 거절')),
-            ),
-          ],
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: Text(t('Cancel', '취소')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, value.trim()),
-            child: Text(t('Save', '저장')),
-          ),
-        ],
-      ),
-    );
-    if (result == null || !mounted) return;
     await action(() async {
       final endpoint =
           "$base/documents/${Uri.encodeComponent(doc['id'] as String)}";
@@ -1245,14 +1353,99 @@ class _ProofState extends State<CaseProof> {
           body: {
             'action': decision,
             'revision': review?['revision'] ?? 0,
-            if (decision == 'EDIT' || decision == 'MANUAL') 'note': result,
+            if (decision == 'EDIT' || decision == 'MANUAL') 'note': note.trim(),
           },
         );
       } else {
-        await widget.request('PATCH', '$endpoint/note', body: {'note': result});
+        await widget.request(
+          'PATCH',
+          '$endpoint/note',
+          body: {'note': note.trim()},
+        );
       }
+      edits.remove(doc['id']);
       await refresh();
+      if (mounted) setState(() => openId = '');
     });
+  }
+
+  /// The AI's suggested note on a KR document, while it waits for the client's review.
+  String? suggestedNote(Json doc) {
+    if (widget.tenant != 'KR') return null;
+    final review = doc['noteReview'] as Map?;
+    final suggestion =
+        review?['suggestion'] ?? (doc['noteBy'] == 'AI' ? doc['note'] : null);
+    if (suggestion == null) return null;
+    if (review != null && review['status'] != 'SUGGESTED') return null;
+    return suggestion as String;
+  }
+
+  Widget documentCard(Json d) {
+    final id = d['id'] as String;
+    final suggested = suggestedNote(d);
+    final kr = widget.tenant == 'KR';
+    final item = {
+      ...d,
+      'note': suggested ?? (d['noteBy'] == 'AI' && !kr ? null : d['note']),
+      'aiDescription': d['noteBy'] == 'AI' && !kr ? d['note'] : null,
+      'source': d['evidenceSource'],
+    };
+    final cardKey = 'doc-$id';
+    return EvidenceCard(
+      key: ValueKey(cardKey),
+      item: item,
+      korean: Localizations.localeOf(context).languageCode == 'ko',
+      status: ProofStatus.uploaded,
+      open: openId == cardKey,
+      enabled: !locked,
+      onToggle: () => setState(() => openId = openId == cardKey ? '' : cardKey),
+      note: edits[id],
+      onNoteChanged: (v) => edits[id] = v,
+      onView: widget.documents == null ? null : () => viewDocument(d),
+      onRemove: () => removeDocument(d),
+      extra: suggested == null
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                t(
+                  'This note was suggested from the file. Accept it, decline it, or change it and save.',
+                  '파일을 보고 추천한 메모예요. 수락하거나 거절하거나, 고친 뒤 저장하세요.',
+                ),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: Brand.of(context).muted,
+                ),
+              ),
+            ),
+      action: Wrap(
+        alignment: WrapAlignment.end,
+        spacing: 4,
+        children: [
+          if (suggested != null) ...[
+            TextButton(
+              onPressed: locked ? null : () => saveDocNote(d, 'ACCEPT', ''),
+              child: Text(t('Accept suggestion', '추천 수락')),
+            ),
+            TextButton(
+              onPressed: locked ? null : () => saveDocNote(d, 'DECLINE', ''),
+              child: Text(t('Decline suggestion', '추천 거절')),
+            ),
+          ],
+          FilledButton(
+            key: ValueKey('doc-save-$id'),
+            onPressed: locked
+                ? null
+                : () => saveDocNote(
+                    d,
+                    suggested != null ? 'EDIT' : 'MANUAL',
+                    edits[id] ?? item['note'] as String? ?? '',
+                  ),
+            child: Text(t('Save note', '메모 저장')),
+          ),
+        ],
+      ),
+    );
   }
 
   /// The design's dashed gold "Add proof" card, at the top of the evidence space.
@@ -1301,35 +1494,6 @@ class _ProofState extends State<CaseProof> {
   }
 
   bool explained(Json d) => (d['note'] as String?)?.trim().isNotEmpty == true;
-
-  /// Whether a staged item has the client's note yet: "Explained" in green, else "Needs a note".
-  Widget noteStatus(Json d) {
-    final b = Brand.of(context);
-    final ok = explained(d);
-    final color = ok ? b.success : b.accent;
-    return Padding(
-      padding: const EdgeInsets.only(top: 2, bottom: 2),
-      child: Row(
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 5),
-          Text(
-            ok ? t('Explained', '설명 완료') : t('Needs a note', '메모 필요'),
-            key: ValueKey('note-status-${d['id']}'),
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   /// How many staged items carry a note, over a thin green bar.
   Widget explainedProgress() {
@@ -1386,24 +1550,25 @@ class _ProofState extends State<CaseProof> {
     if (mounted) setState(() => suggestions = _rows(obj['suggestions']));
   });
 
-  /// What a suggestion's own button says, as the web's SOURCE_ACTION.
-  String sourceAction(String source) => switch (source) {
-    'photos' => t('Add photo or file', '사진이나 파일 추가'),
-    'email' => t('Add emails', '이메일 추가'),
-    'memo' => t('Record a memo', '음성 메모 녹음'),
-    _ => t('Add a file', '파일 추가'),
+  /// The sheet page a suggestion's Add opens: the gallery for photos, the recordings page for
+  /// what someone said, Gmail (KR: a saved copy) for an email, the Files page otherwise.
+  ProofStart startFor(String source) => switch (source) {
+    'photos' => ProofStart.photos,
+    'memo' => ProofStart.audio,
+    // KR's own step offers a saved copy first.
+    'email' => ProofStart.email,
+    _ => ProofStart.files,
   };
 
-  /// One suggestion, as the web's SuggestionCard: its own way to add it (a file, Gmail, a memo or
-  /// a saved email), "I don't have this", and once added, what was added with Remove and Add more.
+  /// One "Helpful for your case" row: what would help and why, with Add (the right page of the
+  /// Add proof sheet) or an Added tick; "I don't have this", and once added, what was added with
+  /// Remove and Add more.
   Widget suggestionCard(Json s) {
     final b = Brand.of(context);
     final id = s['id'] as String;
     final state = s['state'] as String?;
     final source = s['source'] as String? ?? 'files';
     final why = s['why'] as String?;
-    // Gmail is searched everywhere but KR, which chooses a saved copy instead.
-    final canSearchEmail = widget.tenant != 'KR';
     final addLocked = locked || widget.documents == null;
     final filled = docs
         .where(
@@ -1411,10 +1576,8 @@ class _ProofState extends State<CaseProof> {
         )
         .toList();
     final pending = drafts.any((d) => d['suggestionId'] == id);
-    Widget quiet(String label, VoidCallback? onTap) =>
-        TextButton(onPressed: onTap, child: Text(label));
-    Widget soft(String label, VoidCallback? onTap) =>
-        OutlinedButton(onPressed: onTap, child: Text(label));
+    Widget quiet(String label, VoidCallback? onTap, {Key? key}) =>
+        TextButton(key: key, onPressed: onTap, child: Text(label));
     VoidCallback? add(ProofStart start) =>
         addLocked ? null : () => upload(id, false, start);
     return Opacity(
@@ -1454,31 +1617,44 @@ class _ProofState extends State<CaseProof> {
                     ],
                   ),
                 ),
+                const SizedBox(width: 8),
                 if (state == 'ADDED')
                   Container(
-                    margin: const EdgeInsets.only(left: 8),
+                    key: ValueKey('suggestion-added-$id'),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
+                      horizontal: 10,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: b.accent.withValues(alpha: .12),
+                      color: b.successSoft,
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.check, size: 12, color: b.accent),
+                        Icon(Icons.check, size: 14, color: b.successInk),
                         const SizedBox(width: 4),
                         Text(
                           t('Added', '추가됨'),
-                          style: const TextStyle(
-                            fontSize: 12,
+                          style: TextStyle(
+                            fontSize: 12.5,
                             fontWeight: FontWeight.w600,
+                            color: b.successInk,
                           ),
                         ),
                       ],
                     ),
+                  )
+                else if (state == 'OPEN')
+                  FilledButton.tonalIcon(
+                    key: ValueKey('suggestion-add-$id'),
+                    onPressed: add(startFor(source)),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text(t('Add', '추가')),
                   ),
               ],
             ),
@@ -1497,53 +1673,14 @@ class _ProofState extends State<CaseProof> {
                       locked ? null : () => removeDocument(d),
                     ),
                   ],
-                  if (source == 'email' && canSearchEmail)
-                    quiet(sourceAction('email'), add(ProofStart.email)),
-                  quiet(t('Add more', '더 추가하기'), add(ProofStart.file)),
+                  quiet(t('Add more', '더 추가하기'), add(startFor(source))),
                 ],
               ),
             if (state == 'OPEN')
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if ((source == 'email' && canSearchEmail) ||
-                        source == 'memo') ...[
-                      soft(
-                        sourceAction(source),
-                        add(
-                          source == 'email'
-                              ? ProofStart.email
-                              : ProofStart.memo,
-                        ),
-                      ),
-                      quiet(
-                        t('Add a file instead', '대신 파일 추가'),
-                        add(ProofStart.file),
-                      ),
-                    ] else
-                      soft(
-                        source == 'email'
-                            ? t(
-                                'Choose a saved email (PDF or text)',
-                                '저장한 이메일 선택 (PDF 또는 텍스트)',
-                              )
-                            : sourceAction(source),
-                        add(
-                          source == 'email'
-                              ? ProofStart.savedEmail
-                              : ProofStart.file,
-                        ),
-                      ),
-                    quiet(
-                      t('I don’t have this', '갖고 있지 않아요'),
-                      locked || pending ? null : () => setDismissed(id, true),
-                    ),
-                  ],
-                ),
+              quiet(
+                t('I don’t have this', '갖고 있지 않아요'),
+                locked || pending ? null : () => setDismissed(id, true),
+                key: ValueKey('suggestion-dismiss-$id'),
               ),
             if (state == 'DISMISSED')
               Wrap(
@@ -1799,64 +1936,60 @@ class _ProofState extends State<CaseProof> {
                 const SizedBox(height: 16),
                 addProofCard(),
                 if (drafts.isNotEmpty) ...[
-                  section(t('In your evidence space', '증거 공간에 있는 자료')),
+                  section(t('Your items', '내 자료')),
                   explainedProgress(),
                   for (final d in drafts)
-                    ListTile(
+                    EvidenceCard(
                       key: ValueKey('draft-${d['id']}'),
-                      leading: const Icon(Icons.pending_outlined),
-                      title: Text(d['name'] as String),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          noteStatus(d),
-                          Text(
-                            (d['note'] as String?)?.isNotEmpty == true
-                                ? d['note']
-                                : t('Add a note', '메모 추가'),
-                          ),
-                          if (widget.documents != null &&
-                              RegExp(
-                                r'\.(png|jpe?g|heic|webp)$',
-                                caseSensitive: false,
-                              ).hasMatch(d['name'] as String))
-                            TextButton.icon(
-                              onPressed: locked
-                                  ? null
-                                  : () => upload(null, true),
-                              icon: const Icon(Icons.email_outlined),
-                              label: Text(
-                                t('Add the original email', '원본 이메일 추가'),
-                              ),
-                            ),
-                          ProofDateChoice(
-                            draft: d,
-                            chosen: dates[d['id']],
-                            onChanged: locked
-                                ? null
-                                : (choice) => setState(
-                                    () => dates[d['id'] as String] = choice,
-                                  ),
-                          ),
-                        ],
+                      item: d,
+                      korean:
+                          kr ||
+                          Localizations.localeOf(context).languageCode == 'ko',
+                      open: openCard == d['id'],
+                      enabled: !locked,
+                      onToggle: () => setState(
+                        () => openId = openCard == d['id']
+                            ? ''
+                            : d['id'] as String,
                       ),
-                      onTap: locked ? null : () => draftNote(d),
-                      trailing: IconButton(
-                        tooltip: t('Remove from evidence space', '증거 공간에서 제거'),
-                        icon: const Icon(Icons.close),
-                        onPressed: locked
+                      note: edits[d['id']],
+                      noteRevision: dictated[d['id']] ?? 0,
+                      onNoteChanged: (v) =>
+                          setState(() => edits[d['id'] as String] = v),
+                      onDone: () => doneWith(d),
+                      onView: StagedProof.instance.of(d['id'] as String) == null
+                          ? null
+                          : () => viewStaged(d),
+                      onFindEmail: widget.documents == null
+                          ? null
+                          : () => upload(null, true),
+                      onDictate:
+                          widget.tenant != 'PH' &&
+                              widget.confirmRecording != null &&
+                              widget.documents != null
+                          ? () => dictate(d)
+                          : null,
+                      onRemove: () => action(() async {
+                        await widget.request(
+                          'DELETE',
+                          '$base/evidence/drafts/${Uri.encodeComponent(d['id'])}',
+                        );
+                        StagedProof.instance.forget(d['id'] as String);
+                        edits.remove(d['id']);
+                        await refresh();
+                      }),
+                      extra: ProofDateChoice(
+                        draft: d,
+                        chosen: dates[d['id']],
+                        onChanged: locked
                             ? null
-                            : () => action(() async {
-                                await widget.request(
-                                  'DELETE',
-                                  '$base/evidence/drafts/${Uri.encodeComponent(d['id'])}',
-                                );
-                                await refresh();
-                              }),
+                            : (choice) => setState(
+                                () => dates[d['id'] as String] = choice,
+                              ),
                       ),
                     ),
                 ],
-                section(t('Suggested for your case', '내 사건에 도움이 될 자료')),
+                section(t('Helpful for your case', '내 사건에 도움이 될 자료')),
                 const Divider(),
                 if (loadingSuggestions)
                   Padding(
@@ -1896,39 +2029,7 @@ class _ProofState extends State<CaseProof> {
                 ],
                 heldEvidence(),
                 section(t('In your case', '내 사건에 있는 자료')),
-                for (final d in docs)
-                  Card(
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      side: BorderSide(color: Brand.of(context).line),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: ListTile(
-                      leading: const Icon(Icons.description_outlined),
-                      title: Text(d['name'] as String),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (!kr && d['note'] != null)
-                            Text(d['note'] as String),
-                          TextButton(
-                            onPressed: locked ? null : () => editNote(d),
-                            child: Text(
-                              kr
-                                  ? t('Review note', '메모 검토하기')
-                                  : d['note'] == null
-                                  ? t('Add a note', '메모 추가')
-                                  : t('Edit note', '메모 수정'),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: locked ? null : () => removeDocument(d),
-                            child: Text(t('Remove', '삭제')),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                for (final d in docs) documentCard(d),
               ],
             ),
       footer: !loaded
@@ -1937,19 +2038,72 @@ class _ProofState extends State<CaseProof> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (drafts.isNotEmpty)
-                  FilledButton(
-                    onPressed: locked ? null : finish,
-                    child: Text(t('Upload to my case', '내 사건에 저장')),
+                if (uploading != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          t(
+                            'Uploading ${uploading! + 1} of ${drafts.length}…',
+                            '${drafts.length}개 중 ${uploading! + 1}개 올리는 중…',
+                          ),
+                          key: const Key('upload-progress'),
+                          style: TextStyle(fontSize: 13, color: b.muted),
+                        ),
+                        const SizedBox(height: 4),
+                        LinearProgressIndicator(
+                          value: drafts.isEmpty
+                              ? null
+                              : (uploading! + 1) / drafts.length,
+                          minHeight: 4,
+                          color: b.highlight,
+                          backgroundColor: b.line,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (failedName != null && error != null)
+                  Container(
+                    key: const Key('upload-failed'),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: b.dangerSoft,
+                      border: Border.all(color: b.dangerLine),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      t(
+                        'Couldn’t upload $failedName. The rest are safe; try again.',
+                        '$failedName을(를) 올리지 못했어요. 나머지는 안전해요. 다시 시도해 주세요.',
+                      ),
+                      style: TextStyle(color: b.danger, fontSize: 13.5),
+                    ),
                   ),
+                FilledButton(
+                  key: const Key('proof-upload'),
+                  onPressed: locked || drafts.isEmpty ? null : finish,
+                  child: Text(
+                    drafts.isEmpty
+                        ? t('Upload to my case', '내 사건에 저장')
+                        : t(
+                            drafts.length == 1
+                                ? 'Upload 1 item to my case'
+                                : 'Upload ${drafts.length} items to my case',
+                            '자료 ${drafts.length}개 내 사건에 저장',
+                          ),
+                  ),
+                ),
                 TextButton(
+                  key: const Key('proof-skip'),
                   onPressed: busy
                       ? null
                       : () =>
                             context.go('${_root(widget.caseId)}?tab=overview'),
-                  child: Text(
-                    t('Skip for now, open my case', '지금은 건너뛰고 내 사건 열기'),
-                  ),
+                  child: Text(t('Skip for now', '지금은 건너뛰기')),
                 ),
               ],
             ),

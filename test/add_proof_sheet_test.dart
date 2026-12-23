@@ -155,9 +155,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), 'Signed copy');
+      await tester.ensureVisible(find.text('Save to case'));
       await tester.tap(find.text('Save to case'));
       await tester.pumpAndSettle();
       expect(saved, false);
+      await tester.ensureVisible(find.text('Save to case'));
       await tester.tap(find.text('Save to case'));
       await tester.pumpAndSettle();
       expect([notes, confirmations, saved], [1, 2, true]);

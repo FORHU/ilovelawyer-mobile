@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/app_socket.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
@@ -15,9 +16,31 @@ import '../documents/documents_repository.dart';
 import 'chat_attachments.dart';
 import 'unsent_text.dart';
 import 'citation_text.dart';
+import '../../design_system/brand_sheet.dart';
 import '../voice/live_dictation.dart';
 
+/// What a message is about: the whole case, one document, or a general question.
+class InterviewScope {
+  const InterviewScope.wholeCase()
+    : kind = 'case',
+      documentId = null,
+      name = null;
+  const InterviewScope.general()
+    : kind = 'general',
+      documentId = null,
+      name = null;
+  const InterviewScope.document(String this.documentId, String this.name)
+    : kind = 'document';
+  final String kind;
+  final String? documentId, name;
+  Map<String, Object> get json => {'kind': kind, 'documentId': ?documentId};
+}
+
 class CaseInterview extends StatefulWidget {
+  /// The scope chip waits for the API's message scope (backend B7): on with
+  /// --dart-define=INTERVIEW_SCOPE=true, and in tests.
+  static bool scopeOffered = const bool.fromEnvironment('INTERVIEW_SCOPE');
+
   const CaseInterview({
     super.key,
     required this.id,
@@ -176,6 +199,7 @@ class _CaseInterviewState extends State<CaseInterview>
 
   @override
   void dispose() {
+    scroll.dispose();
     WidgetsBinding.instance.removeObserver(this);
     poll?.cancel();
     liveEvents?.cancel();
@@ -346,6 +370,7 @@ class _CaseInterviewState extends State<CaseInterview>
           // Files alone still need words for the AI: their names, never the client's voice.
           'text': value.isEmpty ? attachedOnlyText(files) : value,
           if (files.isNotEmpty) 'documentIds': [for (final f in files) f.id],
+          if (CaseInterview.scopeOffered) 'scope': scope.json,
         },
       );
       if (!mounted) return;
@@ -628,6 +653,267 @@ class _CaseInterviewState extends State<CaseInterview>
     }
   }
 
+  /// Copy and Delete under a message, as the design has them. Delete takes the turn with it: the
+  /// message and its answer, as the API removes them together.
+  Widget tools(BuildContext context, Map message, {required bool mine}) {
+    final b = Brand.of(context);
+    final id = message['id'] as String;
+    final words = (message['text'] as String? ?? '').trim();
+    final style = IconButton.styleFrom(
+      minimumSize: const Size(36, 36),
+      padding: EdgeInsets.zero,
+      foregroundColor: b.muted,
+    );
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: mine ? 0 : 38, top: 2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (words.isNotEmpty)
+            IconButton(
+              key: ValueKey('msg-copy-$id'),
+              tooltip: label(context, 'Copy', '복사'),
+              style: style,
+              iconSize: 16,
+              icon: const Icon(Icons.copy_outlined),
+              onPressed: () async {
+                final plain = [
+                  for (final s in citationSegments(words))
+                    switch (s) {
+                      TextSegment(:final text) => text,
+                      LinkSegment(:final label) => label,
+                    },
+                ].join();
+                await Clipboard.setData(ClipboardData(text: plain));
+                if (context.mounted) {
+                  notice(label(context, 'Copied', '복사했습니다'));
+                }
+              },
+            ),
+          IconButton(
+            key: ValueKey('msg-delete-$id'),
+            tooltip: label(context, 'Delete', '삭제'),
+            style: style,
+            iconSize: 16,
+            icon: const Icon(Icons.delete_outline),
+            onPressed: sending || waiting ? null : () => remove(message),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> remove(Map message) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(label(context, 'Delete this message?', '이 메시지를 삭제할까요?')),
+        content: Text(
+          label(
+            context,
+            'The message and its answer are removed from your interview. This can’t be undone.',
+            '메시지와 그 답변이 인터뷰에서 삭제됩니다. 되돌릴 수 없습니다.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(label(context, 'Cancel', '취소')),
+          ),
+          FilledButton(
+            key: const ValueKey('msg-delete-confirm'),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(label(context, 'Delete', '삭제')),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    try {
+      await widget.repo.request(
+        'DELETE',
+        '$path/${Uri.encodeComponent(message['id'] as String)}',
+      );
+      if (mounted) await load();
+    } on ApiException catch (e) {
+      if (mounted) {
+        notice(
+          e.code == 'TURN_IN_PROGRESS'
+              ? label(
+                  context,
+                  'An answer is still being written. Stop it first, then delete.',
+                  '답변을 작성하는 중입니다. 먼저 멈춘 뒤 삭제하세요.',
+                )
+              : label(
+                  context,
+                  'Couldn’t delete it. Try again.',
+                  '삭제하지 못했습니다. 다시 시도하세요.',
+                ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        notice(
+          label(
+            context,
+            'Couldn’t delete it. Try again.',
+            '삭제하지 못했습니다. 다시 시도하세요.',
+          ),
+        );
+      }
+    }
+  }
+
+  InterviewScope scope = const InterviewScope.wholeCase();
+
+  /// The chat follows its newest message: a new message, or the answer starting, scrolls to it.
+  final scroll = ScrollController();
+  (int, bool)? followed;
+  void follow() {
+    final now = (messages.length, waiting);
+    if (now == followed) return;
+    followed = now;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && scroll.hasClients) {
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+      }
+    });
+  }
+
+  String scopeLabel(BuildContext context) => switch (scope.kind) {
+    'document' => label(context, 'About ${scope.name}', '${scope.name}에 대해'),
+    'general' => label(context, 'A general question', '일반적인 질문'),
+    _ => label(context, 'Your whole case', '사건 전체'),
+  };
+
+  /// The chip above the box: what the next message is about.
+  Widget scopeChip(BuildContext context) {
+    final b = Brand.of(context);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: ActionChip(
+          key: const Key('chat-scope'),
+          avatar: Icon(Icons.adjust, size: 16, color: b.accent),
+          label: Text('${scopeLabel(context)} ▾'),
+          labelStyle: TextStyle(fontSize: 13, color: b.text),
+          backgroundColor: b.panel,
+          side: BorderSide(color: b.line),
+          shape: const StadiumBorder(),
+          onPressed: sending || waiting ? null : () => chooseScope(context),
+        ),
+      ),
+    );
+  }
+
+  Future<void> chooseScope(BuildContext context) async {
+    final docs = widget.documents;
+    final library = docs
+        ?.load(widget.id)
+        .catchError((_) => CaseLibrary([], []));
+    final chosen = await showBrandSheet<InterviewScope>(
+      context,
+      page: SheetPage(
+        title: label(context, 'What is this about?', '무엇에 대한 질문인가요?'),
+        body: (sheet) {
+          final b = Brand.of(sheet);
+          Widget row(
+            Key key,
+            IconData icon,
+            String title,
+            String hint,
+            InterviewScope value,
+          ) => ListTile(
+            key: key,
+            leading: Icon(icon, color: b.accent),
+            title: Text(title),
+            subtitle: Text(hint),
+            selected:
+                scope.kind == value.kind &&
+                scope.documentId == value.documentId,
+            onTap: () => Navigator.pop(sheet, value),
+          );
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              row(
+                const ValueKey('scope-case'),
+                Icons.folder_open_outlined,
+                label(sheet, 'Your whole case', '사건 전체'),
+                label(
+                  sheet,
+                  'The assistant uses everything in the case.',
+                  '사건의 모든 내용을 바탕으로 답합니다.',
+                ),
+                const InterviewScope.wholeCase(),
+              ),
+              row(
+                const ValueKey('scope-general'),
+                Icons.help_outline,
+                label(sheet, 'A general question', '일반적인 질문'),
+                label(sheet, 'Not about your case.', '사건과 관계없는 질문입니다.'),
+                const InterviewScope.general(),
+              ),
+              if (library != null) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Text(
+                    label(sheet, 'One document', '서류 하나'),
+                    style: eyebrowStyle(sheet),
+                  ),
+                ),
+                FutureBuilder<CaseLibrary>(
+                  future: library,
+                  builder: (context, snap) {
+                    final files = snap.data?.files ?? const <EvidenceFile>[];
+                    if (snap.connectionState != ConnectionState.done) {
+                      return const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: LinearProgressIndicator(),
+                      );
+                    }
+                    if (files.isEmpty) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          label(
+                            context,
+                            'No documents in this case yet.',
+                            '아직 사건에 서류가 없습니다.',
+                          ),
+                          style: TextStyle(color: b.muted),
+                        ),
+                      );
+                    }
+                    return Column(
+                      children: [
+                        for (final f in files)
+                          row(
+                            ValueKey('scope-document-${f.id}'),
+                            Icons.description_outlined,
+                            f.name,
+                            label(
+                              context,
+                              'Ask about this document only.',
+                              '이 서류에 대해서만 묻습니다.',
+                            ),
+                            InterviewScope.document(f.id, f.name),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+    if (chosen != null && mounted) setState(() => scope = chosen);
+  }
+
   Widget bubble(BuildContext context, Map message) {
     final b = Brand.of(context);
     final mine = message['role'] == 'user';
@@ -654,6 +940,7 @@ class _CaseInterviewState extends State<CaseInterview>
           : CitationText(
               message['text'] as String? ?? '',
               open: widget.openLink,
+              chipsBelow: true,
               style: TextStyle(fontSize: 15, height: 1.45, color: b.text),
             ),
     );
@@ -715,6 +1002,8 @@ class _CaseInterviewState extends State<CaseInterview>
                 ),
               ),
             ),
+          if (!failed && message['id'] is String)
+            tools(context, message, mine: mine),
         ],
       ),
     );
@@ -838,10 +1127,12 @@ class _CaseInterviewState extends State<CaseInterview>
       );
     }
     final b = Brand.of(context);
+    follow();
     return Column(
       children: [
         Expanded(
           child: ListView(
+            controller: scroll,
             padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
             children: [
               if (gaps.isNotEmpty && !waiting && !sending)
@@ -889,6 +1180,8 @@ class _CaseInterviewState extends State<CaseInterview>
                       maxLines: 4,
                     ),
                   ),
+                if (CaseInterview.scopeOffered && mic == _Mic.idle)
+                  scopeChip(context),
                 if (mic != _Mic.idle && recorder != null)
                   ListeningBar(
                     levels: recorder!.inputLevels,

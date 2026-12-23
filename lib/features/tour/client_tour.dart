@@ -23,6 +23,42 @@ const clientTourTracks = [
   'client-chat',
 ];
 const caseTourTrack = 'client-case';
+const lawyerTourTrack = 'client-lawyer';
+
+/// The Lawyer tab's tour (web's T4), the first time a client opens a case's lawyer request.
+List<TourStep> lawyerTourSteps({required bool ko}) {
+  String t(String en, String kr) => ko ? kr : en;
+  return [
+    TourStep(
+      'lawyer-stages',
+      t('Where it is', '진행 상황'),
+      t(
+        'Your request goes from requested, to a lawyer reviewing it, to their reply, to them working on your case.',
+        '요청은 요청됨, 변호사 검토, 답변, 사건 진행 순서로 나아갑니다.',
+      ),
+      target: 'lawyer-stages',
+    ),
+    TourStep(
+      'lawyer-open',
+      t('Talk to them', '변호사와 대화'),
+      t(
+        'Open the request to read their reply, answer them and choose what they can see.',
+        '요청을 열어 답변을 읽고, 답하고, 무엇을 보여 줄지 고르세요.',
+      ),
+      target: 'lawyer-open',
+    ),
+    TourStep(
+      'lawyer-cancel',
+      t('Changed your mind?', '마음이 바뀌었나요?'),
+      t(
+        'Until you confirm a lawyer you can cancel the request. Your case stays as it is.',
+        '변호사를 확정하기 전까지 요청을 취소할 수 있습니다. 사건은 그대로 남습니다.',
+      ),
+      target: 'lawyer-cancel',
+      fallback: 'lawyer-open',
+    ),
+  ];
+}
 
 /// What the client has been through, read once per account and kept for this run of the app.
 class TourProgress {
@@ -96,6 +132,10 @@ class TourProgress {
   /// Whether the case tour should run now. A new client's first case shows it. An account that
   /// already had cases before any tour was seen isn't new, so every tour is put away for it, as the
   /// web app does.
+  /// Whether a tour other than the case tour should run: it hasn't been finished or skipped.
+  Future<bool> shouldShow(String track) async =>
+      !(await seen()).contains(track);
+
   Future<bool> shouldShowCaseTour(Future<int> Function() countCases) async {
     final seen = await this.seen();
     if (seen.contains(caseTourTrack)) return false;
@@ -500,6 +540,7 @@ class CaseTourHost extends StatefulWidget {
 class CaseTourHostState extends State<CaseTourHost> {
   final targets = TourTargets();
   bool checked = false, running = false;
+  final _visited = <String>{};
 
   GlobalKey keyFor(String name) => targets.keyFor(name);
 
@@ -523,11 +564,31 @@ class CaseTourHostState extends State<CaseTourHost> {
     });
   }
 
+  /// The first time the client reaches another tour's screen (the Lawyer tab), that tour runs once.
+  void firstVisitOf(
+    String track, {
+    required List<TourStep> Function() steps,
+    required bool ko,
+  }) {
+    final progress = widget.progress;
+    if (progress == null || !_visited.add(track)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      bool show;
+      try {
+        show = await progress.shouldShow(track);
+      } catch (_) {
+        show = false;
+      }
+      if (show && mounted) await run(steps(), ko: ko, track: track);
+    });
+  }
+
   /// Runs the tour (or one step of it, for a guide question) and saves how it ended.
   Future<void> run(
     List<TourStep> steps, {
     required bool ko,
     bool save = true,
+    String track = caseTourTrack,
   }) async {
     if (running || steps.isEmpty) return;
     running = true;
@@ -537,12 +598,16 @@ class CaseTourHostState extends State<CaseTourHost> {
         steps: steps,
         targets: targets,
         ko: ko,
-        kicker: steps.length > 1 ? (ko ? '내 사건' : 'Your case') : null,
+        kicker: steps.length <= 1
+            ? null
+            : track == lawyerTourTrack
+            ? (ko ? '변호사' : 'Your lawyer')
+            : (ko ? '내 사건' : 'Your case'),
       );
       if (outcome == null || !save) return;
       unawaited(
         widget.progress?.save(
-          caseTourTrack,
+          track,
           outcome.end == TourEnd.finished ? 'COMPLETED' : 'DISMISSED',
           doneSteps: outcome.doneSteps,
         ),

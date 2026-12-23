@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ilovelawyer_mobile/design_system/orb.dart';
 import 'package:ilovelawyer_mobile/features/cases/case_repository.dart';
 import 'package:ilovelawyer_mobile/features/cases/create_case.dart';
 import 'package:ilovelawyer_mobile/features/cases/story_review.dart';
@@ -216,7 +217,9 @@ void main() {
       expect(find.text('Understanding your story…'), findsOneWidget);
       expect(find.text('This takes a few seconds.'), findsOneWidget);
       expect(find.text('Reading what you told us'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      // The 16 px orb reads, in place of a spinner.
+      expect(find.byType(Orb), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(
         find.text('My landlord kept my deposit when I moved out.'),
         findsOneWidget,

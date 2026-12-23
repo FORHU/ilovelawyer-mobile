@@ -289,7 +289,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add files'));
+    await tester.tap(find.byKey(const ValueKey('documents-upload')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('large-upload-prompt')), findsOneWidget);
     expect(find.textContaining('This file is 10 B'), findsOneWidget);

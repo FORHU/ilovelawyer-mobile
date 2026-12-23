@@ -161,15 +161,10 @@ class _OnboardingPrivacyPageState extends State<OnboardingPrivacyPage> {
             ? 'What you tell us about your problem may be sensitive. Here’s how we handle it.'
             : null,
         children: switch (stage) {
-          _Stage.checking => [
-            LoadingNote(message: t('Loading', '불러오는 중')),
-          ],
+          _Stage.checking => [LoadingNote(message: t('Loading', '불러오는 중'))],
           _Stage.failed => [
             LoadError(
-              title: t(
-                'We couldn’t load this step.',
-                '이 단계를 불러오지 못했어요.',
-              ),
+              title: t('We couldn’t load this step.', '이 단계를 불러오지 못했어요.'),
               hint: t(
                 'Check your connection and try again.',
                 '인터넷 연결을 확인하고 다시 시도해 주세요.',

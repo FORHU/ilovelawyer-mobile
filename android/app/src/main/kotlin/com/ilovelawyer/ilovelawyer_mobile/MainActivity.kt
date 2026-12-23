@@ -80,6 +80,23 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        // A whole folder for the Files sheet: the system folder picker, then copies of its files
+        // (subfolders included, up to 200) in the cache, with the folder's name.
+        MethodChannel(messenger, "ilovelawyer/folder").setMethodCallHandler { call, result ->
+            if (call.method != "pickFolder") {
+                result.notImplemented()
+            } else if (folderResult != null) {
+                result.error("folder_busy", "A folder is already being picked.", null)
+            } else {
+                try {
+                    folderResult = result
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), folderRequest)
+                } catch (e: Exception) {
+                    folderResult = null
+                    result.success(null)
+                }
+            }
+        }
         // The system share sheet for a line of text, such as a lawyer invite link.
         MethodChannel(messenger, "ilovelawyer/share").setMethodCallHandler { call, result ->
             val text = call.argument<String>("text")
@@ -176,6 +193,46 @@ class MainActivity : FlutterActivity() {
                 else export.result.error("save_failed", "Could not save file.", null)
             }
         }.start()
+    }
+
+    private fun copyFolder(tree: Uri): Map<String, Any> {
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val rootUri = DocumentsContract.buildDocumentUriUsingTree(tree, rootId)
+        var name = "Folder"
+        contentResolver.query(
+            rootUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null,
+        )?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
+        val target = File(cacheDir, "folder-upload-${System.currentTimeMillis()}").apply { mkdirs() }
+        val files = mutableListOf<Map<String, String>>()
+        val queue = ArrayDeque(listOf(rootId to ""))
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        while (queue.isNotEmpty() && files.size < 200) {
+            val (parent, prefix) = queue.removeFirst()
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
+            contentResolver.query(children, columns, null, null, null)?.use { cursor ->
+                while (cursor.moveToNext() && files.size < 200) {
+                    val id = cursor.getString(0)
+                    val display = cursor.getString(1) ?: continue
+                    if (cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        queue.add(id to "$prefix$display/")
+                        continue
+                    }
+                    if (display.startsWith(".")) continue
+                    val safe = display.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    val out = File(target, "${files.size}-$safe")
+                    val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        out.outputStream().use { input.copyTo(it) }
+                    } ?: continue
+                    files.add(mapOf("path" to out.path, "name" to display, "relative" to "$prefix$display"))
+                }
+            }
+        }
+        return mapOf("name" to name, "files" to files)
     }
 
     private fun deleteDestination(destination: Uri) {

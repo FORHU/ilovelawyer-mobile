@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import '../../design_system/orb.dart';
 import '../../design_system/theme.dart';
 import '../cases/voice_recorder.dart';
 
@@ -17,6 +18,10 @@ class _ProofMemoState extends State<ProofMemo> with WidgetsBindingObserver {
   bool recording = false, busy = false, interrupted = false;
   Timer? timer;
   int seconds = 0;
+
+  /// The microphone's level while recording, which swells the orb behind the mic.
+  StreamSubscription<double>? levels;
+  double level = 0;
   Uint8List? bytes;
   String? error;
   String t(String en, String ko) =>
@@ -52,6 +57,9 @@ class _ProofMemoState extends State<ProofMemo> with WidgetsBindingObserver {
       }
       recording = true;
       seconds = 0;
+      levels = recorder.inputLevels.listen((v) {
+        if (mounted) setState(() => level = v.clamp(0.0, 1.0));
+      });
       timer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
         setState(() => seconds++);
@@ -76,6 +84,9 @@ class _ProofMemoState extends State<ProofMemo> with WidgetsBindingObserver {
       recording = false;
     });
     timer?.cancel();
+    unawaited(levels?.cancel());
+    levels = null;
+    level = 0;
     try {
       final clip = await recorder.stop();
       if (clip.isEmpty) throw StateError('empty recording');
@@ -95,6 +106,7 @@ class _ProofMemoState extends State<ProofMemo> with WidgetsBindingObserver {
   @override
   void dispose() {
     timer?.cancel();
+    unawaited(levels?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     unawaited(recorder.dispose());
     super.dispose();
@@ -111,34 +123,35 @@ class _ProofMemoState extends State<ProofMemo> with WidgetsBindingObserver {
           ? t('Stop recording', '녹음 중지')
           : t('Start recording', '녹음 시작'),
       excludeSemantics: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(color: color.withValues(alpha: .07), spreadRadius: 18),
-            BoxShadow(color: color.withValues(alpha: .14), spreadRadius: 9),
-          ],
-        ),
-        child: Material(
-          key: const Key('memo-mic'),
-          color: color,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: busy || bytes != null
-                ? null
-                : recording
-                ? stop
-                : start,
-            child: SizedBox.square(
-              dimension: 88,
-              child: Icon(
-                recording ? Icons.stop : Icons.mic,
-                size: 32,
-                color: b.onAccent,
+      // The design's memo screen: the orb, swelling with the voice, around the mic.
+      child: SizedBox.square(
+        dimension: 168,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Orb(size: 168, level: recording ? level : null),
+            Material(
+              key: const Key('memo-mic'),
+              color: color,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: busy || bytes != null
+                    ? null
+                    : recording
+                    ? stop
+                    : start,
+                child: SizedBox.square(
+                  dimension: 88,
+                  child: Icon(
+                    recording ? Icons.stop : Icons.mic,
+                    size: 32,
+                    color: b.onAccent,
+                  ),
+                ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );

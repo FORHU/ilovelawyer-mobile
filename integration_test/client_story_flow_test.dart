@@ -322,7 +322,7 @@ void main() {
           final manualProof = label('Add proof', '증거 더하기');
           await waitFor(
             () => label(
-              'Suggested for your case',
+              'Helpful for your case',
               '내 사건에 도움이 될 자료',
             ).evaluate().isNotEmpty,
             'evidence loaded',
@@ -336,14 +336,16 @@ void main() {
           }
           await tap(manualProof);
           debugPrint('E2E KR PICK $filename');
+          // Files opens its page in the sheet; Browse opens the phone's picker. The sheet
+          // closes once the file is staged, and the item waits on the evidence step.
           await tap(label('Files', '파일').last);
+          await tap(find.byKey(const ValueKey('files-browse')));
           await waitFor(
             () => find.text(filename).evaluate().isNotEmpty,
             'staged native original',
             seconds: 120,
           );
-          await tap(label('Place in evidence space', '증거 공간에 넣기'));
-          final confirmProof = label('Upload to my case', '내 사건에 저장');
+          final confirmProof = find.byKey(const Key('proof-upload'));
           if (confirmProof.evaluate().isEmpty) {
             await tester.scrollUntilVisible(
               confirmProof,
@@ -352,7 +354,19 @@ void main() {
             );
           }
           await tap(confirmProof);
-          await tap(label('Request a lawyer', '변호사 상담 요청'));
+          // A first upload shows "Reading your case", then goes home; the lawyer directory
+          // opens for this case from there.
+          final reading = find.byKey(const ValueKey('reading-skip'));
+          await waitFor(
+            () => reading.evaluate().isNotEmpty,
+            'reading your case',
+          );
+          await tap(reading);
+          await tester.pumpAndSettle();
+          router.push(
+            '/lawyers?caseId=${Uri.encodeQueryComponent(newIds.single)}',
+          );
+          await tester.pumpAndSettle();
           debugPrint(
             'E2E KR explicitly confirmed original and opened lawyer directory',
           );
@@ -479,6 +493,7 @@ void main() {
           await tap(find.text('Add proof').first);
           debugPrint('E2E UK PICK $filename');
           await tap(find.text('Files').last);
+          await tap(find.byKey(const ValueKey('files-browse')));
           await waitFor(
             () => find.text(filename).evaluate().isNotEmpty,
             'local file staged',

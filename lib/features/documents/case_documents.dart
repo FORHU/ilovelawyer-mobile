@@ -13,6 +13,10 @@ import '../../core/network/api_client.dart';
 import 'documents_repository.dart';
 import 'folder_tree.dart';
 import 'proof_email_picker.dart';
+import 'add_proof_sheet.dart';
+import 'document_views.dart';
+import '../cases/timeline_events.dart';
+import '../graph/thumb_cache.dart';
 export 'documents_repository.dart'
     show DocumentsRepository, DocumentActionException;
 
@@ -143,9 +147,33 @@ class _LibraryState extends State<_LibraryScreen> {
   /// the API doesn't offer them).
   MissingEvidence? gaps;
   int revision = 0;
+
+  /// The design's views and filter: the view is remembered per case on this phone.
+  DocView view = DocView.feed;
+  DocShow show = DocShow.all;
+
+  /// The files the overview cites, once asked for by "Used in overview".
+  Set<String>? cited;
+
+  /// The case's timeline events, for the Timeline view's dates.
+  List<TimelineEvent>? events;
+  bool eventsAsked = false;
+
+  /// Photo and page previews for the Feed and Boxes.
+  late final ThumbCache thumbs = ThumbCache(
+    caseId: widget.caseId,
+    fetch: (id) => widget.repo.previewOriginal(widget.caseId, id),
+  )..addListener(_thumbReady);
+  void _thumbReady() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    DocViewMemory.read(widget.caseId).then((v) {
+      if (mounted) setState(() => view = v);
+    });
     reload();
     unawaited(loadGaps());
     final files = widget.takeInitialFiles?.call() ?? const <XFile>[];
@@ -162,7 +190,60 @@ class _LibraryState extends State<_LibraryScreen> {
     for (final row in queue) {
       row.control.cancel();
     }
+    thumbs
+      ..removeListener(_thumbReady)
+      ..dispose();
     super.dispose();
+  }
+
+  Future<void> filters() async {
+    final chosen = await showDocumentFilters(context, view: view, show: show);
+    if (chosen == null || !mounted) return;
+    setState(() {
+      view = chosen.$1;
+      show = chosen.$2;
+    });
+    unawaited(DocViewMemory.write(widget.caseId, view));
+    if (show == DocShow.overview && cited == null) {
+      try {
+        final intake = await widget.repo.request(
+          'GET',
+          '/client/cases/${Uri.encodeComponent(widget.caseId)}/intake',
+        );
+        if (mounted) setState(() => cited = citedDocuments(intake));
+      } catch (_) {
+        if (mounted) setState(() => cited = const {});
+      }
+    }
+  }
+
+  Future<void> loadEvents() async {
+    eventsAsked = true;
+    try {
+      final list = await TimelineApi(widget.repo.request).events(widget.caseId);
+      if (mounted) setState(() => events = list);
+    } catch (_) {
+      if (mounted) setState(() => events = const []);
+    }
+  }
+
+  /// Upload documents: the shared Add proof sheet at the top level; inside a folder, the phone's
+  /// picker, so the files land in that folder.
+  Future<void> uploadDocuments() async {
+    final tenant = widget.tenant;
+    if (tenant != null && folderId == null) {
+      if (await showAddProofSheet(
+        context,
+        documents: widget.repo,
+        caseId: widget.caseId,
+        tenant: tenant,
+      )) {
+        await reload();
+        if (mounted) await loadGaps();
+      }
+      return;
+    }
+    await pick();
   }
 
   /// The case's files, and the open folder's subfolders and breadcrumb, side by side: a folder
@@ -737,50 +818,204 @@ class _LibraryState extends State<_LibraryScreen> {
               if (f.size case final size?) formatBytes(size),
             ].where((s) => s.isNotEmpty).join(' · '),
           ),
-          if (failed)
-            Text(
-              failureText(f),
-              style: TextStyle(fontSize: 12, color: b.danger),
-            ),
-          if (gaps?.filledBy(f.id) case final gap?)
-            Text(
-              label(context, 'Added for: ${gap.label}', '요청 자료: ${gap.label}'),
-              key: ValueKey('file-gap-${f.id}'),
-              style: TextStyle(fontSize: 12, color: b.accent),
-            ),
+          ...fileNotes(f),
         ],
       ),
       onTap: () => open(f),
-      trailing: PopupMenuButton<_FileAction>(
-        key: ValueKey('file-menu-${f.id}'),
-        tooltip: label(
-          context,
-          'File actions for ${f.name}',
-          '${f.name} 파일 작업',
+      trailing: fileMenu(f),
+    );
+  }
+
+  Widget fileMenu(EvidenceFile f) {
+    final failed = f.status == 'FAILED';
+    return PopupMenuButton<_FileAction>(
+      key: ValueKey('file-menu-${f.id}'),
+      tooltip: label(context, 'File actions for ${f.name}', '${f.name} 파일 작업'),
+      onSelected: (action) => fileAction(f, action),
+      itemBuilder: (ctx) => [
+        PopupMenuItem(
+          value: _FileAction.open,
+          child: Text(label(ctx, 'Open', '열기')),
         ),
-        onSelected: (action) => fileAction(f, action),
-        itemBuilder: (ctx) => [
+        PopupMenuItem(
+          value: _FileAction.move,
+          child: Text(label(ctx, 'Move to folder', '폴더로 이동')),
+        ),
+        if (failed)
           PopupMenuItem(
-            value: _FileAction.open,
-            child: Text(label(ctx, 'Open', '열기')),
+            value: _FileAction.retry,
+            child: Text(label(ctx, 'Retry reading', '다시 읽기')),
           ),
-          PopupMenuItem(
-            value: _FileAction.move,
-            child: Text(label(ctx, 'Move to folder', '폴더로 이동')),
+        PopupMenuItem(
+          value: _FileAction.remove,
+          child: Text(
+            label(ctx, 'Remove', '삭제'),
+            style: TextStyle(color: Brand.of(ctx).danger),
           ),
-          if (failed)
-            PopupMenuItem(
-              value: _FileAction.retry,
-              child: Text(label(ctx, 'Retry reading', '다시 읽기')),
+        ),
+      ],
+    );
+  }
+
+  /// The lines under a file: why it failed, and the gap it was added for.
+  List<Widget> fileNotes(EvidenceFile f) {
+    final b = Brand.of(context);
+    return [
+      if (f.status == 'FAILED')
+        Text(failureText(f), style: TextStyle(fontSize: 12, color: b.danger)),
+      if (gaps?.filledBy(f.id) case final gap?)
+        Text(
+          label(context, 'Added for: ${gap.label}', '요청 자료: ${gap.label}'),
+          key: ValueKey('file-gap-${f.id}'),
+          style: TextStyle(fontSize: 12, color: b.accent),
+        ),
+    ];
+  }
+
+  /// A Feed post: the kind, title and day, the file itself, then the client's note.
+  Widget feedPost(EvidenceFile f) {
+    final b = Brand.of(context);
+    final kind = kindOfFile(f);
+    thumbs.want(f.id, null, f.name);
+    final meta = [
+      if (f.added case final at?) fileDay(context, at),
+      statusLabel(f.status),
+      ?f.folderName,
+    ].where((s) => s.isNotEmpty).join(' · ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Material(
+        color: b.panel,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: b.line),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('file-${f.id}'),
+          onTap: () => open(f),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 4, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: b.accent.withValues(alpha: .12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(kindIcon(kind), size: 18, color: b.accent),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            f.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: b.text,
+                            ),
+                          ),
+                          if (meta.isNotEmpty)
+                            Text(
+                              meta,
+                              style: TextStyle(fontSize: 12, color: b.muted),
+                            ),
+                        ],
+                      ),
+                    ),
+                    fileMenu(f),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: FeedMedia(file: f, thumb: thumbs.thumbOf(f.id)),
+                ),
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: FeedNote(file: f),
+                ),
+                ...fileNotes(f),
+              ],
             ),
-          PopupMenuItem(
-            value: _FileAction.remove,
-            child: Text(
-              label(ctx, 'Remove', '삭제'),
-              style: TextStyle(color: Brand.of(ctx).danger),
-            ),
           ),
-        ],
+        ),
+      ),
+    );
+  }
+
+  /// A Boxes square: the picture or the kind's icon, a green tick once it's explained.
+  Widget box(EvidenceFile f) {
+    final b = Brand.of(context);
+    thumbs.want(f.id, null, f.name);
+    final thumb = thumbs.thumbOf(f.id);
+    return Material(
+      color: b.panel,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: b.line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('file-${f.id}'),
+        onTap: () => open(f),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (thumb is PictureThumb)
+                    RawImage(image: thumb.image, fit: BoxFit.cover)
+                  else
+                    ColoredBox(
+                      color: b.accent.withValues(alpha: .08),
+                      child: Icon(
+                        kindIcon(kindOfFile(f)),
+                        size: 30,
+                        color: b.accent,
+                      ),
+                    ),
+                  if (explained(f))
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: CircleAvatar(
+                        key: ValueKey('box-explained-${f.id}'),
+                        radius: 10,
+                        backgroundColor: b.success,
+                        child: const Icon(
+                          Icons.check,
+                          size: 13,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+              child: Text(
+                f.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: b.text),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -802,14 +1037,11 @@ class _LibraryState extends State<_LibraryScreen> {
                       f.folder,
                     ].any((s) => (s ?? '').toLowerCase().contains(term)),
             )
+            .where((f) => showsFile(f, show, cited ?? const {}))
             .toList() ??
         [];
-    final recent = [...?data?.files]
-      ..sort(
-        (a, b) => (b.added?.millisecondsSinceEpoch ?? 0).compareTo(
-          a.added?.millisecondsSinceEpoch ?? 0,
-        ),
-      );
+    if (view == DocView.timeline && !eventsAsked) unawaited(loadEvents());
+    final b = Brand.of(context);
     final folders = level ?? const <CaseFolder>[];
     final casePath = '/cases/${Uri.encodeComponent(widget.caseId)}';
     final listName = !browsing
@@ -863,6 +1095,40 @@ class _LibraryState extends State<_LibraryScreen> {
                 ),
               ],
             ),
+      // The design's sticky dark Upload button, with what it takes.
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton.icon(
+                key: const ValueKey('documents-upload'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  backgroundColor: b.inverse,
+                  foregroundColor: b.onInverse,
+                ),
+                onPressed: picking ? null : uploadDocuments,
+                icon: const Icon(Icons.upload, size: 18),
+                label: Text(label(context, 'Upload documents', '서류 올리기')),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                label(
+                  context,
+                  'PDF, Word, Excel, photos, audio and video',
+                  'PDF, Word, Excel, 사진, 오디오, 동영상',
+                ),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: b.muted),
+              ),
+            ],
+          ),
+        ),
+      ),
       body: SafeArea(
         top: !widget.embedded,
         child: PopScope(
@@ -883,10 +1149,32 @@ class _LibraryState extends State<_LibraryScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                   sliver: SliverList.list(
                     children: [
-                      if (widget.inCaseWorkspace) ...[
-                        FolderCover(strings.documents),
-                        const SizedBox(height: 12),
-                      ],
+                      // The title with its count, then search and Filter.
+                      Row(
+                        key: const ValueKey('documents-title'),
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            strings.documents,
+                            style: display(26).copyWith(color: b.text),
+                          ),
+                          if (data != null) ...[
+                            const SizedBox(width: 8),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                '${data.files.length}',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: b.muted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
                           Expanded(
@@ -895,20 +1183,34 @@ class _LibraryState extends State<_LibraryScreen> {
                               decoration: InputDecoration(
                                 prefixIcon: const Icon(Icons.search),
                                 hintText: strings.docSearch,
-                                border: const OutlineInputBorder(
-                                  borderRadius: BorderRadius.all(
-                                    Radius.circular(14),
-                                  ),
+                                isDense: true,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                  borderSide: BorderSide(color: b.line),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                  borderSide: BorderSide(color: b.line),
                                 ),
                               ),
                               onChanged: (v) => setState(() => query = v),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          FilledButton.icon(
-                            onPressed: picking ? null : pick,
-                            icon: const Icon(Icons.upload, size: 18),
-                            label: Text(strings.docAdd),
+                          const SizedBox(width: 8),
+                          Badge(
+                            isLabelVisible: show != DocShow.all,
+                            backgroundColor: b.accent,
+                            smallSize: 9,
+                            child: OutlinedButton.icon(
+                              key: const ValueKey('documents-filter'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(48, 46),
+                                side: BorderSide(color: b.line),
+                              ),
+                              onPressed: filters,
+                              icon: const Icon(Icons.tune, size: 18),
+                              label: Text(label(context, 'Filter', '필터')),
+                            ),
                           ),
                         ],
                       ),
@@ -943,81 +1245,24 @@ class _LibraryState extends State<_LibraryScreen> {
                           ),
                         ),
                       ],
-                      if (data != null &&
-                          widget.inCaseWorkspace &&
-                          browsing &&
-                          folderId == null &&
-                          recent.isNotEmpty) ...[
-                        const SizedBox(height: 16),
-                        Text(
-                          label(context, 'Recent files', '최근 파일'),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              for (final f in recent.take(5))
-                                Card(
-                                  clipBehavior: Clip.antiAlias,
-                                  child: InkWell(
-                                    onTap: () => open(f),
-                                    child: SizedBox(
-                                      width: 140,
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          ColoredBox(
-                                            color: Brand.of(
-                                              context,
-                                            ).danger.withValues(alpha: .14),
-                                            child: Padding(
-                                              padding: EdgeInsets.all(20),
-                                              child: Icon(
-                                                Icons
-                                                    .insert_drive_file_outlined,
-                                                color: Brand.of(context).danger,
-                                              ),
-                                            ),
-                                          ),
-                                          Padding(
-                                            padding: const EdgeInsets.all(8),
-                                            child: Text(
-                                              f.name,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
                       if (browsing && folderId != null) ...[
                         const SizedBox(height: 8),
                         FolderBreadcrumbs(path: path, open: openFolder),
                       ],
                       if (browsing) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                label(context, 'Folders', '폴더'),
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                            ),
-                            TextButton.icon(
-                              key: const ValueKey('folder-create'),
-                              onPressed: addFolder,
-                              icon: const Icon(Icons.add),
-                              label: Text(strings.docCreateFolder),
-                            ),
-                          ],
+                        const SizedBox(height: 12),
+                        FolderChips(
+                          folders: folders,
+                          openId: folderId,
+                          onOpen: (f) => f == null
+                              ? openFolder(null)
+                              : openFolder(
+                                  f.id,
+                                  name: f.name,
+                                  parentId: f.parentId,
+                                ),
+                          onAction: folderAction,
+                          onCreate: addFolder,
                         ),
                         if (levelFailed)
                           Row(
@@ -1036,19 +1281,6 @@ class _LibraryState extends State<_LibraryScreen> {
                                 child: Text(strings.retry),
                               ),
                             ],
-                          ),
-                        for (final f in folders)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: FolderCard(
-                              folder: f,
-                              onOpen: () => openFolder(
-                                f.id,
-                                name: f.name,
-                                parentId: f.parentId,
-                              ),
-                              onAction: (action) => folderAction(f, action),
-                            ),
                           ),
                       ],
                       Padding(
@@ -1088,6 +1320,12 @@ class _LibraryState extends State<_LibraryScreen> {
                       child: Text(
                         !browsing
                             ? strings.docNoMatch
+                            : show != DocShow.all
+                            ? label(
+                                context,
+                                'Nothing matches this filter.',
+                                '이 필터에 맞는 파일이 없습니다.',
+                              )
                             : folderId != null
                             ? label(
                                 context,
@@ -1098,10 +1336,65 @@ class _LibraryState extends State<_LibraryScreen> {
                       ),
                     ),
                   ),
-                SliverList.builder(
-                  itemCount: files.length,
-                  itemBuilder: (_, i) => fileRow(files[i]),
-                ),
+                ...switch (view) {
+                  DocView.list => [
+                    SliverList.builder(
+                      itemCount: files.length,
+                      itemBuilder: (_, i) => fileRow(files[i]),
+                    ),
+                  ],
+                  DocView.feed => [
+                    SliverList.builder(
+                      itemCount: files.length,
+                      itemBuilder: (_, i) => feedPost(files[i]),
+                    ),
+                  ],
+                  DocView.boxes => [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      sliver: SliverGrid.builder(
+                        gridDelegate:
+                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 130,
+                              mainAxisSpacing: 10,
+                              crossAxisSpacing: 10,
+                              childAspectRatio: .8,
+                            ),
+                        itemCount: files.length,
+                        itemBuilder: (_, i) => box(files[i]),
+                      ),
+                    ),
+                  ],
+                  DocView.timeline => [
+                    if (events == null && files.isNotEmpty)
+                      const SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.all(16),
+                          child: LinearProgressIndicator(),
+                        ),
+                      )
+                    else
+                      for (final group in groupByDay(
+                        context,
+                        files,
+                        events ?? const [],
+                      )) ...[
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+                            child: Text(
+                              group.heading,
+                              style: eyebrowStyle(context),
+                            ),
+                          ),
+                        ),
+                        SliverList.builder(
+                          itemCount: group.files.length,
+                          itemBuilder: (_, i) => fileRow(group.files[i]),
+                        ),
+                      ],
+                  ],
+                },
                 if (browsing && folderId == null)
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),

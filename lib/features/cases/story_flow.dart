@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../design_system/orb.dart';
 import '../../core/network/api_client.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
@@ -125,8 +126,11 @@ class StoryHeading extends StatelessWidget {
 
 /// A spinner and what's being waited for: the sign that the AI is working.
 class WorkingStatus extends StatelessWidget {
-  const WorkingStatus(this.label, {super.key});
+  const WorkingStatus(this.label, {super.key, this.orb = false});
   final String label;
+
+  /// The 16 px orb in place of the spinner, where the AI is reading the client's words.
+  final bool orb;
   @override
   Widget build(BuildContext context) {
     final b = Brand.of(context);
@@ -134,10 +138,16 @@ class WorkingStatus extends StatelessWidget {
       liveRegion: true,
       child: Row(
         children: [
-          SizedBox.square(
-            dimension: 18,
-            child: CircularProgressIndicator(strokeWidth: 2.2, color: b.accent),
-          ),
+          if (orb)
+            const ExcludeSemantics(child: Orb(size: 16))
+          else
+            SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: b.accent,
+              ),
+            ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(

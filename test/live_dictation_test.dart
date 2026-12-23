@@ -202,7 +202,11 @@ void main() {
       expect(find.text('Listening…'), findsOneWidget);
       channel.fire('dictation:partial', {'text': 'The boiler has'});
       await t.pump();
-      expect(find.text('The boiler has'), findsOneWidget);
+      expect(
+        find.textContaining('The boiler has', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('live-caret')), findsOneWidget);
       await t.tap(find.byKey(const Key('voice-stop')));
       await t.pumpAndSettle();
       expect(

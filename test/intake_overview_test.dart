@@ -350,7 +350,7 @@ void main() {
     final seen = await show(tester, api);
     await tap(tester, find.text('From contract.pdf, p.2'));
     expect(seen.opened, ['d1 contract.pdf']);
-    await tap(tester, find.text('You said').first);
+    await tap(tester, find.widgetWithText(TextButton, 'You said').first);
     expect(seen.chats, [1]);
     await tap(tester, find.text('You said · +1 more'));
     await tap(tester, find.text('From payslip.pdf'));
@@ -470,7 +470,7 @@ void main() {
       await page(tester, 'UK', graphTabs: tabs);
       // Home shows the latest case's graph; the case page has no tab for it.
       expect(find.text('Graph'), findsNothing);
-      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.tap(find.byKey(const Key('case-menu')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('case-menu-graph')), findsOneWidget);
     });
@@ -490,7 +490,7 @@ void main() {
       await page(tester, 'UK', graphTabs: tabs);
       expect(find.text('Graph'), findsNothing);
       // The case menu then offers the graph, which draws the case map's own items.
-      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.tap(find.byKey(const Key('case-menu')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('case-menu-graph')), findsOneWidget);
     });

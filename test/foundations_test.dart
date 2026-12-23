@@ -96,6 +96,9 @@ void main() {
   });
 
   group('orb', () {
+    // Orbs hold still in other tests (flutter_test_config.dart); here their motion is the point.
+    setUp(() => Orb.moves = true);
+    tearDown(() => Orb.moves = false);
     testWidgets('breathes, and keeps the size it was given', (t) async {
       await t.pumpWidget(app(const Orb(size: 120)));
       expect(t.getSize(find.byType(Orb)), const Size.square(120));

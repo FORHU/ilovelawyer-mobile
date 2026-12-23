@@ -437,7 +437,7 @@ void main() {
     );
     await show(tester, api, locale: const Locale('ko'));
     expect(find.text('사건 연표'), findsOneWidget);
-    expect(find.text('사건 추가'), findsOneWidget);
+    expect(find.text('날짜 추가'), findsOneWidget);
     expect(find.textContaining('대략적인 날짜'), findsOneWidget);
     expect(find.text('검토 후 사건 저장'), findsOneWidget);
     await tap(tester, key('timeline-add'));

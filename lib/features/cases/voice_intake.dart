@@ -2,10 +2,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/network/api_client.dart';
+import '../../design_system/orb.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
 import 'voice_recorder.dart';
-import 'voice_level_indicator.dart';
 import '../voice/live_dictation.dart';
 export 'voice_recorder.dart';
 
@@ -340,10 +340,14 @@ class _VoiceIntakeState extends State<VoiceIntake> with WidgetsBindingObserver {
                   ],
                 ),
                 if (phase == _Phase.recording) ...[
-                  VoiceLevelIndicator(
-                    levels: recorder.inputLevels,
-                    korean: widget.korean,
+                  // The orb swells with the voice it hears.
+                  Center(
+                    child: ListeningOrb(
+                      levels: recorder.inputLevels,
+                      korean: widget.korean,
+                    ),
                   ),
+                  const SizedBox(height: 8),
                   Text(
                     '● ${t('Listening', '듣는 중')} · ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
                     key: const Key('voice-listening'),
@@ -494,16 +498,95 @@ class LiveTranscriptBox extends StatelessWidget {
             ),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Text(
-            words.isEmpty ? (korean ? '듣는 중…' : 'Listening…') : words,
-            maxLines: maxLines,
-            overflow: maxLines == null ? null : TextOverflow.ellipsis,
-            style: words.isEmpty
-                ? TextStyle(color: theme.hintColor)
-                : const TextStyle(fontSize: 15, height: 1.4),
-          ),
+          child: words.isEmpty
+              ? Text(
+                  korean ? '듣는 중…' : 'Listening…',
+                  style: TextStyle(color: theme.hintColor),
+                )
+              : Text.rich(
+                  TextSpan(
+                    text: words,
+                    children: [
+                      // The gold caret where the next words will land.
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: Container(
+                          key: const Key('live-caret'),
+                          margin: const EdgeInsets.only(left: 2),
+                          width: 2,
+                          height: 18,
+                          color: Brand.of(context).highlight,
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: maxLines,
+                  overflow: maxLines == null ? null : TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15, height: 1.4),
+                ),
         ),
       );
     },
   );
+}
+
+/// The recorder's orb: it swells with the microphone's level, with the line that says whether
+/// sound is coming through.
+class ListeningOrb extends StatefulWidget {
+  const ListeningOrb({super.key, required this.levels, required this.korean});
+  final Stream<double> levels;
+  final bool korean;
+  @override
+  State<ListeningOrb> createState() => _ListeningOrbState();
+}
+
+class _ListeningOrbState extends State<ListeningOrb> {
+  late final StreamSubscription<double> subscription;
+  final recent = List<double>.filled(6, 0);
+  double level = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    subscription = widget.levels.listen((value) {
+      if (!mounted) return;
+      setState(() {
+        recent.setRange(0, recent.length - 1, recent, 1);
+        recent.last = value;
+        // Eased toward the new level so the orb breathes rather than jumps.
+        level = level * .6 + value.clamp(0, 1) * .4;
+      });
+    }, onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    unawaited(subscription.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // A short peak hold keeps the status steady between syllables.
+    final hasSound = recent.any((l) => l >= 0.20);
+    final status = widget.korean
+        ? (hasSound ? '소리 감지됨' : '소리 기다리는 중')
+        : (hasSound ? 'Sound detected' : 'Listening for sound');
+    return Column(
+      key: const Key('voice-orb'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ExcludeSemantics(child: Orb(size: 150, level: level)),
+        const SizedBox(height: 6),
+        Text(
+          status,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: Brand.of(context).muted,
+          ),
+        ),
+      ],
+    );
+  }
 }

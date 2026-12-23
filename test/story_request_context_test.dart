@@ -124,8 +124,9 @@ void main() {
     router.push('/cases/new-case/evidence');
     await tester.pumpAndSettle();
     expect(find.text('screenshot.png'), findsOneWidget);
-    expect(find.text('Add the original email'), findsOneWidget);
-    await tester.tap(find.text('Skip for now, open my case'));
+    // A screenshot's card, open as the first to explain, offers to find the original email.
+    expect(find.text('Find the original email'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('proof-skip')));
     await tester.pumpAndSettle();
     expect(
       router.routerDelegate.currentConfiguration.uri.toString(),
@@ -153,7 +154,7 @@ void main() {
       tester.widget<LawyersPage>(find.byType(LawyersPage)).caseId,
       'new-case',
     );
-    final request = find.widgetWithText(FilledButton, 'Request');
+    final request = find.widgetWithText(FilledButton, 'Request a lawyer');
     await tester.ensureVisible(request);
     await tester.tap(request);
     await tester.pumpAndSettle();

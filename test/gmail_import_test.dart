@@ -4,6 +4,7 @@ import 'package:ilovelawyer_mobile/core/network/api_client.dart';
 import 'package:ilovelawyer_mobile/features/documents/case_documents.dart';
 import 'package:ilovelawyer_mobile/features/documents/proof_email_picker.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 final origin = Uri.parse('https://api.example.test/api');
 
@@ -35,6 +36,7 @@ class Gmail {
   final List<Map<String, dynamic>> matches;
   final int searched;
   final posts = <String, List<Map>>{};
+  final searches = <String>[];
   var suggestCalls = 0, caseLoads = 0;
 
   Future<dynamic> request(String method, String path, {Object? body}) async {
@@ -46,6 +48,7 @@ class Gmail {
       };
     }
     if (path.startsWith('/client/gmail/messages?')) {
+      searches.add(Uri.parse(path).queryParameters['q'] ?? '');
       if (!connected) {
         throw const ApiException(
           409,
@@ -190,6 +193,9 @@ bool enabled(WidgetTester tester, String key) =>
     null;
 
 void main() {
+  // The one-time explanation was seen, unless a test says otherwise.
+  setUp(() => SharedPreferences.setMockInitialValues({gmailConsentKey: true}));
+
   Future<void> openImport(
     WidgetTester tester,
     Gmail gmail, {
@@ -395,6 +401,141 @@ void main() {
       },
     ]);
     expect(gmail.posts['/client/cases/c1/gmail-imports'], isNull);
+    expect(find.text('result: true'), findsOneWidget);
+  });
+
+  testWidgets('the first time, the promises come before anything is read', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final gmail = Gmail();
+    await openImport(tester, gmail, tenant: 'PH');
+    expect(find.byKey(const ValueKey('gmail-consent-title')), findsOneWidget);
+    for (final promise in [
+      'Read-only. We never send, delete or change your email.',
+      'We search only when you ask.',
+      'Only the emails you pick go into your case.',
+      'You can disconnect Gmail at any time in Settings.',
+    ]) {
+      expect(find.text(promise), findsOneWidget);
+    }
+    expect(gmail.searches, isEmpty);
+    expect(find.byKey(const ValueKey('gmail-search')), findsNothing);
+
+    await tap(tester, find.byKey(const ValueKey('gmail-consent-continue')));
+    expect(gmail.searches, ['']);
+    expect(find.text('Payslip'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(gmailConsentKey), isTrue);
+  });
+
+  testWidgets('agreeing then finding Gmail unconnected does not repeat them', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await openImport(tester, Gmail(connected: false), tenant: 'PH');
+    await tap(tester, find.byKey(const ValueKey('gmail-consent-continue')));
+    expect(find.byKey(const ValueKey('gmail-connect-title')), findsOneWidget);
+    expect(find.text('We search only when you ask.'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Connect Gmail'), findsOneWidget);
+  });
+
+  testWidgets('quick filters search with Gmail operators', (tester) async {
+    final gmail = Gmail();
+    await openImport(tester, gmail, tenant: 'PH');
+    await tester.enterText(
+      find.byKey(const ValueKey('gmail-search')),
+      'payslip',
+    );
+    await tap(tester, find.byKey(const ValueKey('gmail-filter-attachments')));
+    expect(gmail.searches.last, 'payslip has:attachment');
+    await tap(tester, find.byKey(const ValueKey('gmail-filter-recent')));
+    await tap(tester, find.byKey(const ValueKey('gmail-filter-promotions')));
+    expect(
+      gmail.searches.last,
+      'payslip has:attachment newer_than:1y -category:promotions',
+    );
+    await tap(tester, find.byKey(const ValueKey('gmail-filter-attachments')));
+    expect(gmail.searches.last, 'payslip newer_than:1y -category:promotions');
+  });
+
+  testWidgets('suggested emails sit above the other emails', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final gmail = Gmail();
+    await openImport(tester, gmail);
+    expect(find.byKey(const ValueKey('gmail-suggested-section')), findsNothing);
+    await tap(tester, find.byKey(const ValueKey('gmail-suggest')));
+    await tap(tester, find.byKey(const ValueKey('gmail-back-to-search')));
+    final suggested = tester.getTopLeft(
+      find.byKey(const ValueKey('gmail-suggested-section')),
+    );
+    final first = tester.getTopLeft(find.byKey(const ValueKey('gmail-row-m1')));
+    final other = tester.getTopLeft(
+      find.byKey(const ValueKey('gmail-other-section')),
+    );
+    final last = tester.getTopLeft(find.byKey(const ValueKey('gmail-row-m9')));
+    expect(suggested.dy, lessThan(first.dy));
+    expect(first.dy, lessThan(other.dy));
+    expect(other.dy, lessThan(last.dy));
+    expect(find.text('Suggested for your case'.toUpperCase()), findsOneWidget);
+    expect(find.text('Other emails'.toUpperCase()), findsOneWidget);
+  });
+
+  testWidgets('ticked emails are added together, each with what it can take', (
+    tester,
+  ) async {
+    final gmail = Gmail();
+    await openImport(tester, gmail);
+    await tap(tester, find.byKey(const ValueKey('gmail-suggest')));
+    await tap(tester, find.byKey(const ValueKey('gmail-back-to-search')));
+    expect(find.byKey(const ValueKey('gmail-add-picked')), findsNothing);
+    await tap(tester, find.byKey(const ValueKey('gmail-tick-m1')));
+    await tap(tester, find.byKey(const ValueKey('gmail-tick-m9')));
+    // Ticking doesn't open the email.
+    expect(find.text('The email, as a PDF'), findsNothing);
+    expect(find.text('Add 2 emails to case'), findsOneWidget);
+    await tap(tester, find.byKey(const ValueKey('gmail-add-picked')));
+    expect(gmail.posts['/client/cases/c1/gmail-imports'], [
+      {
+        'messageId': 'm1',
+        'includeEmail': true,
+        'attachmentPartIds': ['p1'],
+      },
+      {
+        'messageId': 'm9',
+        'includeEmail': true,
+        'attachmentPartIds': ['q1'],
+      },
+    ]);
+    expect(find.text('Added 4 documents to this case'), findsOneWidget);
+  });
+
+  testWidgets('proof: ticked emails become drafts and close the page', (
+    tester,
+  ) async {
+    final gmail = Gmail();
+    await tester.pumpWidget(
+      app(
+        Opener(
+          (context) =>
+              pickProofEmail(context, gmail.repo, 'c1', null, tenant: 'PH'),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tap(tester, find.byKey(const ValueKey('gmail-tick-m9')));
+    expect(find.text('Add 1 email'), findsOneWidget);
+    await tap(tester, find.byKey(const ValueKey('gmail-add-picked')));
+    expect(gmail.posts['/client/cases/c1/evidence/drafts/gmail'], [
+      {
+        'messageId': 'm9',
+        'includeEmail': true,
+        'attachmentPartIds': ['q1'],
+      },
+    ]);
     expect(find.text('result: true'), findsOneWidget);
   });
 
