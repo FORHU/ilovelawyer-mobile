@@ -28,7 +28,10 @@ import '../features/documents/case_documents.dart';
 import '../features/graph/case_graph_page.dart';
 import '../features/graph/graph_repository.dart';
 import '../features/landing/landing.dart';
-import '../features/onboarding/mobile_onboarding.dart';
+import '../features/onboarding/get_started_sheet.dart';
+import '../features/onboarding/kr_terms_page.dart';
+import '../features/onboarding/welcome_page.dart';
+import '../features/session/signup_controller.dart';
 import '../features/session/session_controller.dart';
 import '../features/session/session_sign_in_page.dart';
 import '../features/notices/approval_alerts.dart';
@@ -132,6 +135,47 @@ class _ClientAppState extends State<ClientApp> {
     );
     return agreed == true;
   }
+
+  /// KR's agreement page at sign-up; true when every required item was agreed.
+  Future<bool> agreeKr() async {
+    draftMarket = 'KR';
+    return await router.push<bool>('/agree?market=KR') == true;
+  }
+
+  /// What the welcome's Get started sheet does.
+  GetStartedActions welcomeActions(BuildContext c) => GetStartedActions(
+    onLogIn: (market) => c.go(
+      Uri(path: '/signin', queryParameters: {'market': market.code}).toString(),
+    ),
+    // Google goes straight to the account chooser on the sign-up screen.
+    onGoogle: (market) => openAccount(
+      market.code,
+      Uri(path: '/signup', queryParameters: {'flow': 'start', 'google': '1'}),
+    ),
+    readTerms: (market) => reviewTerms(market.code),
+    agreeKr: (_) => agreeKr(),
+    createAccount:
+        (market, {required name, required email, required password}) {
+          draftMarket = market.code;
+          return createAccount(
+            session,
+            market.code,
+            name: name,
+            email: email,
+            password: password,
+          );
+        },
+    // The code goes out on arrival; sign-up goes on to the first case.
+    onCreated: (market, email) => openAccount(
+      market.code,
+      Uri(
+        path: '/verify-email',
+        queryParameters: {'email': email, 'from': 'signup', 'flow': 'start'},
+      ),
+    ),
+    onTerms: (market) => openAccount(market.code, Uri(path: '/terms')),
+    onPrivacy: (market) => openAccount(market.code, Uri(path: '/privacy')),
+  );
 
   /// Where a sign-in first lands: the new-client flow's step 2, which goes on to [next] for a
   /// client who already has a case (OnboardingPrivacyPage).
@@ -402,7 +446,7 @@ class _ClientAppState extends State<ClientApp> {
           builder: (c, s) => native
               ? ListenableBuilder(
                   listenable: nativePreferences,
-                  builder: (_, _) => MobileOnboarding(
+                  builder: (_, _) => WelcomePage(
                     initialMarket: Market.values
                         .where(
                           (m) =>
@@ -414,29 +458,7 @@ class _ClientAppState extends State<ClientApp> {
                       draftMarket = market.code;
                       nativePreferences.setMarket(market.code);
                     },
-                    onSignIn: (market) => c.go(
-                      Uri(
-                        path: '/signin',
-                        queryParameters: {'market': market.code},
-                      ).toString(),
-                    ),
-                    // Sign-up goes on to the first case, as "Start your case" did.
-                    onCreateAccount: (market) => openAccount(
-                      market.code,
-                      Uri(path: '/signup', queryParameters: {'flow': 'start'}),
-                    ),
-                    // Google goes straight to the account chooser on the sign-up screen.
-                    onGoogle: (market) => openAccount(
-                      market.code,
-                      Uri(
-                        path: '/signup',
-                        queryParameters: {'flow': 'start', 'google': '1'},
-                      ),
-                    ),
-                    onTerms: (market) =>
-                        openAccount(market.code, Uri(path: '/terms')),
-                    onPrivacy: (market) =>
-                        openAccount(market.code, Uri(path: '/privacy')),
+                    actions: welcomeActions(c),
                   ),
                 )
               : Landing(
@@ -510,6 +532,17 @@ class _ClientAppState extends State<ClientApp> {
               ),
             ),
           ),
+        GoRoute(
+          path: '/agree',
+          builder: (context, s) => Localizations.override(
+            context: context,
+            locale: nativePreferences.koreanLocale,
+            child: KrTermsPage(
+              readTerms: () => reviewTerms('KR'),
+              readPrivacy: () => openAccount('KR', Uri(path: '/privacy')),
+            ),
+          ),
+        ),
         GoRoute(
           path: onboardingPath,
           builder: (_, s) => OnboardingPrivacyPage(

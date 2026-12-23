@@ -31,8 +31,8 @@ void main() {
         await vault.clear();
         final record = await fixture(market.key);
         var session = SessionController.production();
-        // The first run's region page: "I already have an account".
-        final signIn = find.byKey(const Key('onboarding-sign-in'));
+        // The welcome's Get started, whose sheet has "Log in".
+        final signIn = find.byKey(const Key('welcome-get-started'));
         Finder key(String name) => find.byKey(Key(name));
         String tr(String en, String ko) => kr ? ko : en;
         Future<void> tap(Finder finder) async {
@@ -51,6 +51,7 @@ void main() {
         try {
           await t.pumpWidget(ClientApp(session: session));
           await tap(signIn);
+          await tap(key('get-started-login'));
           await tap(find.byType(DropdownButtonFormField<String>));
           await tap(find.text(market.value).last);
           expect(

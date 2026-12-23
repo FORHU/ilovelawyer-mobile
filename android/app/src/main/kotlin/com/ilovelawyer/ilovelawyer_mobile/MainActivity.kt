@@ -64,6 +64,22 @@ class MainActivity : FlutterActivity() {
                 )
             }
         }
+        // The phone's email app, on its inbox: where a code or a reset link arrives.
+        MethodChannel(messenger, "ilovelawyer/mail").setMethodCallHandler { call, result ->
+            if (call.method != "inbox") {
+                result.notImplemented()
+            } else {
+                try {
+                    startActivity(
+                        Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_EMAIL)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.success(false)
+                }
+            }
+        }
         // The system share sheet for a line of text, such as a lawyer invite link.
         MethodChannel(messenger, "ilovelawyer/share").setMethodCallHandler { call, result ->
             val text = call.argument<String>("text")

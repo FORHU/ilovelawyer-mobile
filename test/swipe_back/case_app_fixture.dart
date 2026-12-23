@@ -75,7 +75,9 @@ Future<GoRouter> pumpSignedInApp(
   );
   addTearDown(session.dispose);
   await tester.pumpWidget(ClientApp(session: session));
-  await tester.pumpAndSettle();
+  // Signed out it opens on the welcome, whose story loop never settles.
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
   await session.signIn(
     tenant: 'UK',
     email: 'qa@example.test',

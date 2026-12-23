@@ -4,9 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../design_system/auth_frame.dart';
 import '../../design_system/password_field.dart';
+import '../../design_system/toast.dart';
 import 'package:go_router/go_router.dart';
 import 'google_auth.dart';
 import 'session_controller.dart';
+
+/// "Email me a sign-in code instead" under the password. Off until the API can send and check a
+/// sign-in code (backend task B3); build with `--dart-define=EMAIL_CODE_SIGN_IN=true` to show it.
+const emailCodeSignIn = bool.fromEnvironment('EMAIL_CODE_SIGN_IN');
 
 class SessionSignInPage extends StatefulWidget {
   const SessionSignInPage({
@@ -349,9 +354,9 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
                   margin: const EdgeInsets.symmetric(vertical: 10),
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: b.danger.withValues(alpha: .1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: b.danger.withValues(alpha: .35)),
+                    color: b.dangerSoft,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: b.dangerLine),
                   ),
                   child: mismatch
                       ? Text.rich(
@@ -402,6 +407,22 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
               ),
               child: Text(busy ? strings.signingIn : tr('Log in', '로그인')),
             ),
+            if (emailCodeSignIn)
+              Center(
+                child: TextButton(
+                  key: const ValueKey('signin-email-code'),
+                  // Wired to the code screen once B3 adds the API calls.
+                  onPressed: busy
+                      ? null
+                      : () => showToast(
+                          context,
+                          tr('Coming soon', '곧 제공될 예정입니다'),
+                        ),
+                  child: Text(
+                    tr('Email me a sign-in code instead', '대신 로그인 코드를 이메일로 받기'),
+                  ),
+                ),
+              ),
             if (!kIsWeb)
               GoogleAuthSection(
                 ko: ko,

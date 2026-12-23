@@ -55,11 +55,14 @@ void main() {
         final session = SessionController.production();
         await t.pumpWidget(ClientApp(session: session));
         debugPrint('QA ${market.key}: waiting for landing');
-        // The first run's region page: "I already have an account".
-        final signIn = find.byKey(const Key('onboarding-sign-in'));
+        // The welcome's Get started, whose sheet has "Log in".
+        final signIn = find.byKey(const Key('welcome-get-started'));
         await visible(t, signIn);
         debugPrint('QA ${market.key}: opening credentials form');
         await t.tap(signIn.first);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+        await t.tap(find.byKey(const Key('get-started-login')));
         await t.pump();
         await t.pump(const Duration(milliseconds: 400));
         await t.tap(find.byType(DropdownButtonFormField<String>));
@@ -115,7 +118,7 @@ void main() {
         expect(restored.tenantCode, market.key);
         debugPrint('QA ${market.key}: signing out');
         await t.tap(find.byTooltip(market.key == 'KR' ? '로그아웃' : 'Sign out'));
-        await visible(t, find.byKey(const Key('onboarding-sign-in')));
+        await visible(t, find.byKey(const Key('welcome-get-started')));
         expect(restored.signedIn, false);
         expect(await vault.read(), isNull);
         await expectLater(

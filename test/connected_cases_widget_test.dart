@@ -359,7 +359,7 @@ void main() {
       );
       await act('account-sign-out');
       // Signed out, the app is back on its first run.
-      expect(find.byKey(const Key('onboarding-continue')), findsOneWidget);
+      expect(find.byKey(const Key('welcome-get-started')), findsOneWidget);
       expect(find.text('Tenant case'), findsNothing);
     },
   );

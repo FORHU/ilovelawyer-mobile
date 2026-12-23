@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -26,8 +28,25 @@ class CodeBoxes extends StatefulWidget {
   State<CodeBoxes> createState() => _CodeBoxesState();
 }
 
-class _CodeBoxesState extends State<CodeBoxes> {
+class _CodeBoxesState extends State<CodeBoxes>
+    with SingleTickerProviderStateMixin {
   final focus = FocusNode();
+
+  /// A short side-to-side shake when the code turns out wrong.
+  late final shake = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+  );
+
+  @override
+  void didUpdateWidget(CodeBoxes old) {
+    super.didUpdateWidget(old);
+    if (widget.hasError &&
+        !old.hasError &&
+        !(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+      shake.forward(from: 0);
+    }
+  }
 
   @override
   void initState() {
@@ -40,6 +59,7 @@ class _CodeBoxesState extends State<CodeBoxes> {
   void dispose() {
     widget.controller.removeListener(_changed);
     focus.dispose();
+    shake.dispose();
     super.dispose();
   }
 
@@ -89,23 +109,36 @@ class _CodeBoxesState extends State<CodeBoxes> {
             ),
             IgnorePointer(
               child: ExcludeSemantics(
-                child: Row(
-                  children: [
-                    for (var i = 0; i < widget.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      Expanded(
-                        child: _box(
-                          b,
-                          i < text.length ? text[i] : '',
-                          current:
-                              focus.hasFocus &&
-                              (i == text.length ||
-                                  (i == widget.length - 1 &&
-                                      text.length == widget.length)),
+                child: AnimatedBuilder(
+                  animation: shake,
+                  builder: (context, row) => Transform.translate(
+                    // Three swings that die away.
+                    offset: Offset(
+                      math.sin(shake.value * math.pi * 6) *
+                          10 *
+                          (1 - shake.value),
+                      0,
+                    ),
+                    child: row,
+                  ),
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < widget.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Expanded(
+                          child: _box(
+                            b,
+                            i < text.length ? text[i] : '',
+                            current:
+                                focus.hasFocus &&
+                                (i == text.length ||
+                                    (i == widget.length - 1 &&
+                                        text.length == widget.length)),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),

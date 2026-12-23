@@ -1,6 +1,5 @@
 import '../../design_system/theme.dart';
 import 'dart:async';
-import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -10,6 +9,7 @@ import '../../design_system/password_field.dart';
 import '../../design_system/private_pill.dart';
 import 'google_auth.dart';
 import 'session_controller.dart';
+import 'signup_controller.dart';
 
 enum _Step { signup, verify, forgot, sent, reset, update, done }
 
@@ -100,16 +100,23 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
         if (mounted) google();
       });
     }
-    // Sign In found the email unverified: send a new code straight away, as the web does.
+    // The welcome sheet's sign-up just made the account; Sign In found the email unverified.
+    // Either way a code goes out straight away, as the web does.
+    fromSignup = widget.path.queryParameters['from'] == 'signup';
     if (step == _Step.verify && validateEmail(address) == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           run(
             () => resend(
-              notice: t(
-                'Verify your email to finish signing in. We sent a new code to your inbox.',
-                '로그인을 마치려면 이메일을 인증하세요. 받은편지함으로 새 코드를 보냈습니다.',
-              ),
+              notice: fromSignup
+                  ? t(
+                      'We sent a six-digit code to $address.',
+                      '$address(으)로 6자리 코드를 보냈습니다.',
+                    )
+                  : t(
+                      'Verify your email to finish signing in. We sent a new code to your inbox.',
+                      '로그인을 마치려면 이메일을 인증하세요. 받은편지함으로 새 코드를 보냈습니다.',
+                    ),
             ),
           );
         }
@@ -130,19 +137,8 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
   Future<dynamic> api(String method, String path, {Object? body}) => widget
       .session
       .accountRequest(widget.tenant, method, '/auth/native/$path', body: body);
-  String? validateEmail(String? value) =>
-      RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value?.trim() ?? '')
-      ? null
-      : t('Enter a valid email address.', '이메일 주소를 확인해 주세요.');
-  final strong = RegExp(
-    r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^a-zA-Z0-9]).{10,}$',
-  );
-  String? validatePassword(String? value) => strong.hasMatch(value ?? '')
-      ? null
-      : t(
-          'Use at least 10 characters including upper and lower case, a number and a symbol.',
-          '영문 대소문자, 숫자, 특수문자를 포함하여 10자 이상 입력해 주세요.',
-        );
+  String? validateEmail(String? value) => checkEmail(value, kr: kr);
+  String? validatePassword(String? value) => checkNewPassword(value, kr: kr);
   String get token {
     final v = resetLink.text.trim();
     final uri = Uri.tryParse(v);
@@ -151,75 +147,16 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
         : v;
   }
 
-  /// What to tell the client when an account call fails, as the web's authErrorMessage does.
-  /// The app's ApiException carries a generic sentence per status; the API's own is in details.
-  String failure(ApiException e) {
-    final said = e.details?['message'];
-    final api = said is String ? said : '';
-    if (e.statusCode == 0) {
-      return t(
-        'Couldn’t reach ilovelawyer. Check your connection and try again.',
-        'ilovelawyer에 연결할 수 없습니다. 인터넷 연결을 확인하고 다시 시도하세요.',
-      );
-    }
-    if (e.statusCode >= 500) {
-      return t(
-        'Something went wrong on our side. Try again in a moment.',
-        '일시적인 오류가 발생했습니다. 잠시 후 다시 시도하세요.',
-      );
-    }
-    switch (e.code) {
-      case 'WRONG_SITE':
-        return t(
-          'This account belongs to another market.',
-          '다른 국가에서 가입한 계정입니다.',
-        );
-      case 'WRONG_APP':
-        return t(
-          'This is a lawyer account. Sign in from the ilovelawyer lawyer app.',
-          '변호사 계정입니다. ilovelawyer 변호사 앱에서 로그인하세요.',
-        );
-      case 'EMAIL_REGISTERED_AS_LAWYER':
-        return t(
-          'This email is registered as a lawyer account. Use another email, or sign in from the lawyer app.',
-          '이 이메일은 변호사 계정으로 등록되어 있습니다. 다른 이메일을 사용하거나 변호사 앱에서 로그인하세요.',
-        );
-      case 'AGE_CONFIRMATION_REQUIRED':
-        return t(
-          'Confirm that you are 18 or older to create an account.',
-          '계정을 만들려면 만 18세 이상임을 확인해 주세요.',
-        );
-    }
-    if (e.statusCode == 409 && step == _Step.signup) {
-      // The username is generated, so a clash is ours to retry, not theirs to fix.
-      if (RegExp('username', caseSensitive: false).hasMatch(api)) {
-        return t('That didn’t go through. Try again.', '처리되지 않았습니다. 다시 시도하세요.');
-      }
-      return t(
-        'An account with this email already exists. Sign in, or use “Forgot password?” if you forgot it.',
-        '이 이메일로 된 계정이 이미 있습니다. 로그인하거나, 비밀번호를 잊었다면 계정 찾기를 이용하세요.',
-      );
-    }
-    if (e.statusCode == 400 && step == _Step.verify) {
-      if (RegExp('too many', caseSensitive: false).hasMatch(api)) {
-        return t(
-          'Too many incorrect attempts. Request a new code.',
-          '잘못 입력한 횟수가 너무 많습니다. 새 코드를 요청하세요.',
-        );
-      }
-      if (RegExp('already verified', caseSensitive: false).hasMatch(api)) {
-        return t(
-          'This email is already verified. Sign in instead.',
-          '이미 인증된 이메일입니다. 로그인해 주세요.',
-        );
-      }
-      return t(
-        'That code is incorrect or has expired. Check it, or ask for a new one.',
-        '코드가 올바르지 않거나 만료되었습니다. 확인하거나 새 코드를 요청하세요.',
-      );
-    }
-    return kr ? '요청을 완료하지 못했습니다. 입력한 정보를 확인하고 다시 시도해 주세요.' : e.message;
-  }
+  /// What to tell the client when an account call fails (shared with the welcome's sheet).
+  String failure(ApiException e) => accountFailure(
+    e,
+    kr: kr,
+    stage: switch (step) {
+      _Step.signup => AccountStage.signup,
+      _Step.verify => AccountStage.verify,
+      _ => AccountStage.other,
+    },
+  );
 
   Future<void> run(Future<void> Function() op) async {
     if (busy) return;
@@ -392,24 +329,13 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
     await run(() async {
       switch (step) {
         case _Step.signup:
-          final base = name.text
-              .trim()
-              .toLowerCase()
-              .replaceAll(RegExp('[^a-z0-9]+'), '.')
-              .replaceAll(RegExp(r'^\.+|\.+$'), '');
-          await api(
-            'POST',
-            'signup',
-            body: {
-              'name': name.text.trim(),
-              'username':
-                  '${base.isEmpty ? 'user' : base}.${Random.secure().nextInt(0x7fffffff)}',
-              'email': address,
-              'password': password.text,
-              // Sent only after the Terms were read and agreed and the 18+ box ticked (above).
-              'acceptedTerms': true,
-              'confirmedAdult': true,
-            },
+          // Sent only after the Terms were read and agreed and the 18+ box ticked (above).
+          await createAccount(
+            widget.session,
+            widget.tenant,
+            name: name.text,
+            email: address,
+            password: password.text,
           );
           if (!mounted) return;
           password.clear();
@@ -525,10 +451,8 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
       'Keep your story, dates and documents in one private case folder.',
       '사건 이야기, 날짜, 서류를 비공개 사건 폴더에 모아 두세요.',
     ),
-    _Step.verify when validateEmail(address) == null => t(
-      'Enter the six-digit code sent to $address.',
-      '$address(으)로 보낸 6자리 코드를 입력해 주세요.',
-    ),
+    // Said under the envelope, with the address in bold (verifyHeader).
+    _Step.verify when validateEmail(address) == null => null,
     _Step.verify => t(
       'Enter the six-digit code we sent to your email.',
       '이메일로 보낸 6자리 코드를 입력해 주세요.',
@@ -593,6 +517,62 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
         : Text(hint, style: const TextStyle(fontSize: 12.5)),
   );
 
+  /// The code step's head: an envelope, then where the code went, the address in bold.
+  Widget verifyHeader(Brand b) => Padding(
+    padding: const EdgeInsets.only(bottom: 18),
+    child: Column(
+      children: [
+        Container(
+          key: const ValueKey('verify-envelope'),
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: b.accentSoft,
+          ),
+          child: Icon(Icons.mark_email_unread_outlined, color: b.accent),
+        ),
+        const SizedBox(height: 14),
+        Text.rich(
+          TextSpan(
+            style: TextStyle(fontSize: 15, height: 1.5, color: b.muted),
+            children: kr
+                ? [
+                    TextSpan(
+                      text: address,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: b.text,
+                      ),
+                    ),
+                    const TextSpan(text: '(으)로 보낸 6자리 코드를 입력해 주세요.'),
+                  ]
+                : [
+                    const TextSpan(text: 'Enter the six-digit code sent to '),
+                    TextSpan(
+                      text: address,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: b.text,
+                      ),
+                    ),
+                    const TextSpan(text: '.'),
+                  ],
+          ),
+          textAlign: TextAlign.center,
+        ),
+        if (!kIsWeb)
+          TextButton.icon(
+            key: const ValueKey('open-email-app'),
+            onPressed: openEmailApp,
+            style: TextButton.styleFrom(foregroundColor: b.accent),
+            icon: const Icon(Icons.open_in_new, size: 16),
+            label: Text(t('Open email app', '메일 앱 열기')),
+          ),
+      ],
+    ),
+  );
+
   /// "Check your email": the reset link is on its way. The link itself is still pasted in the
   /// next step until the app opens reset links directly.
   Widget sentView(Brand b) => Column(
@@ -619,6 +599,15 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
         style: TextStyle(fontSize: 15, height: 1.5, color: b.muted),
       ),
       const SizedBox(height: 20),
+      if (!kIsWeb) ...[
+        OutlinedButton.icon(
+          key: const ValueKey('open-email-app'),
+          onPressed: openEmailApp,
+          icon: const Icon(Icons.mail_outline, size: 18),
+          label: Text(t('Open email app', '메일 앱 열기')),
+        ),
+        const SizedBox(height: 10),
+      ],
       FilledButton(
         key: const ValueKey('paste-reset-link'),
         onPressed: busy ? null : () => advance(_Step.reset),
@@ -778,6 +767,8 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
                 validate: validateEmail,
                 keyboard: TextInputType.emailAddress,
               ),
+            if (step == _Step.verify && validateEmail(address) == null)
+              verifyHeader(b),
             if (step == _Step.verify)
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),
@@ -787,6 +778,8 @@ class _AccountFlowPageState extends State<AccountFlowPage> {
                   hasError: error != null,
                   autofocus: true,
                   onChanged: (_) => setState(() => error = null),
+                  // Six digits in: it checks by itself.
+                  onCompleted: (_) => submit(),
                 ),
               ),
             if (step == _Step.reset)

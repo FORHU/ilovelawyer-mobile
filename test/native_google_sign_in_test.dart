@@ -173,9 +173,10 @@ void main() {
       ),
     );
     await tap(tester, googleButton);
-    await tap(tester, find.widgetWithText(TextButton, '취소'));
+    // The 18+ check is a small sheet; its × declines.
+    await tap(tester, find.byKey(const Key('brand-sheet-close')));
     expect(session.googleCalls, hasLength(1));
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('한 단계만 더 남았습니다'), findsNothing);
   });
 
   testWidgets('Google needs a market first on the sign-in page', (

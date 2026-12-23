@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../design_system/brand_sheet.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../design_system/google_button.dart';
@@ -200,52 +201,60 @@ String googleFailure(ApiException e, {required bool ko}) {
 }
 
 /// Google's AGE_CONFIRMATION_REQUIRED step: a new KR account that came from a Google button
-/// with no 18+ box beside it. Continue stays off until the box is ticked.
+/// with no 18+ box beside it, asked in a small sheet. Continue stays off until the box is
+/// ticked; closing the sheet stops there, with nothing created.
 Future<bool?> confirmGoogleAge(BuildContext context, {required bool ko}) {
   String tr(String en, String kr) => ko ? kr : en;
-  var checked = false;
-  return showDialog<bool>(
-    context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: Text(tr('One more step', '한 단계만 더 남았습니다')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              tr(
-                'Confirm your age to finish creating your account.',
-                '계정 만들기를 마치려면 나이를 확인해 주세요.',
-              ),
-            ),
-            const SizedBox(height: 8),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: checked,
-              onChanged: (v) => setState(() => checked = v ?? false),
-              title: Text(
-                tr(
-                  'I confirm that I am 18 years of age or older.',
-                  '본인은 만 18세 이상임을 확인합니다.',
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(tr('Cancel', '취소')),
-          ),
-          FilledButton(
-            onPressed: checked ? () => Navigator.pop(context, true) : null,
-            child: Text(tr('Continue', '계속')),
-          ),
-        ],
-      ),
+  return showBrandSheet<bool>(
+    context,
+    page: SheetPage(
+      title: tr('One more step', '한 단계만 더 남았습니다'),
+      body: (_) => _AgeCheck(ko: ko),
     ),
+  );
+}
+
+class _AgeCheck extends StatefulWidget {
+  const _AgeCheck({required this.ko});
+  final bool ko;
+  @override
+  State<_AgeCheck> createState() => _AgeCheckState();
+}
+
+class _AgeCheckState extends State<_AgeCheck> {
+  bool checked = false;
+  String tr(String en, String kr) => widget.ko ? kr : en;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        tr(
+          'Confirm your age to finish creating your account.',
+          '계정 만들기를 마치려면 나이를 확인해 주세요.',
+        ),
+      ),
+      const SizedBox(height: 8),
+      CheckboxListTile(
+        key: const ValueKey('google-age-check'),
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: checked,
+        onChanged: (v) => setState(() => checked = v ?? false),
+        title: Text(
+          tr(
+            'I confirm that I am 18 years of age or older.',
+            '본인은 만 18세 이상임을 확인합니다.',
+          ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      FilledButton(
+        key: const ValueKey('google-age-continue'),
+        onPressed: checked ? () => Navigator.pop(context, true) : null,
+        child: Text(tr('Continue', '계속')),
+      ),
+    ],
   );
 }
 

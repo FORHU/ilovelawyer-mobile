@@ -138,12 +138,9 @@ void main() {
   ) async {
     final client = Client('UK', consentsFail: true);
     await pump(tester, client);
-    expect(
-      find.text(
-        'We couldn’t load this step. Check your connection and try again.',
-      ),
-      findsOneWidget,
-    );
+    // The shared red error box: what failed, then what to check.
+    expect(find.text('We couldn’t load this step.'), findsOneWidget);
+    expect(find.text('Check your connection and try again.'), findsOneWidget);
     client.consentsFail = false;
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
@@ -176,8 +173,9 @@ void main() {
         final law =
             'Protected under the Philippine Data Privacy Act of 2012 (RA 10173).';
         expect(find.text(law), findsOneWidget);
-        // Five ticks: the four promises and the law line.
-        expect(find.byIcon(Icons.check), findsNWidgets(5));
+        // Four green ticks for the promises; the law sits in its own line under them.
+        expect(find.byIcon(Icons.check), findsNWidgets(4));
+        expect(find.byKey(const ValueKey('privacy-law')), findsOneWidget);
         expect(find.byKey(const ValueKey('privacy-next-hint')), findsOneWidget);
         final context = tester.element(find.text('Before you start'));
         await tester.ensureVisible(find.byKey(const ValueKey('privacy-agree')));

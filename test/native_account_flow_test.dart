@@ -139,7 +139,8 @@ void main() {
         find.byKey(const ValueKey('code-input')),
         '123456',
       );
-      await tap(tester, submit);
+      // Six digits in: the code checks by itself.
+      await tester.pumpAndSettle();
       expect(api.verified.single, {
         'tenant': 'KR',
         'email': 'person@example.com',
@@ -277,7 +278,8 @@ void main() {
         find.byKey(const ValueKey('code-input')),
         '654321',
       );
-      await tap(tester, submit);
+      // Six digits in: the code checks by itself.
+      await tester.pumpAndSettle();
       expect(api.verified.single['remember'], false);
 
       await tap(tester, find.text('Back to sign in'));
@@ -306,7 +308,8 @@ void main() {
     await tester.pump();
     expect(find.text('Send a new code in 3:00'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('code-input')), '111111');
-    await tap(tester, submit);
+    // Six digits in: the code checks by itself.
+    await tester.pumpAndSettle();
     expect(
       find.text('Too many incorrect attempts. Request a new code.'),
       findsOneWidget,

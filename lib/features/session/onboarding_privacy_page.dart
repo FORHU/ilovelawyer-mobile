@@ -2,6 +2,7 @@ import '../../design_system/readable_width.dart';
 import 'package:flutter/material.dart';
 
 import '../../design_system/auth_frame.dart';
+import '../../design_system/load_states.dart';
 import '../../design_system/theme.dart';
 import '../cases/voice_consent.dart';
 import 'session_controller.dart';
@@ -161,34 +162,20 @@ class _OnboardingPrivacyPageState extends State<OnboardingPrivacyPage> {
             : null,
         children: switch (stage) {
           _Stage.checking => [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 48),
-              child: Center(
-                child: Semantics(
-                  label: t('Loading', '불러오는 중'),
-                  child: const CircularProgressIndicator(),
-                ),
-              ),
-            ),
+            LoadingNote(message: t('Loading', '불러오는 중')),
           ],
           _Stage.failed => [
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                t(
-                  'We couldn’t load this step. Check your connection and try again.',
-                  '이 단계를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',
-                ),
-                style: TextStyle(color: b.danger),
+            LoadError(
+              title: t(
+                'We couldn’t load this step.',
+                '이 단계를 불러오지 못했어요.',
               ),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: check,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(56),
+              hint: t(
+                'Check your connection and try again.',
+                '인터넷 연결을 확인하고 다시 시도해 주세요.',
               ),
-              child: Text(t('Try again', '다시 시도')),
+              retryLabel: t('Try again', '다시 시도'),
+              onRetry: check,
             ),
           ],
           _Stage.ask => askChildren(b),
@@ -198,21 +185,24 @@ class _OnboardingPrivacyPageState extends State<OnboardingPrivacyPage> {
   }
 
   List<Widget> askChildren(Brand b) => [
-    // The design's ticked promises: the short reading, then the law that protects this market.
-    for (final line in [
-      ..._inShort,
-      ?_protectedUnder[widget.session.tenantCode],
-    ])
+    // The design's green-ticked promises: the short reading, then the law for this market.
+    for (final line in _inShort)
       Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Icon(Icons.check, size: 18, color: b.success),
+            Container(
+              margin: const EdgeInsets.only(top: 1),
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: b.successSoft,
+              ),
+              child: Icon(Icons.check, size: 14, color: b.successInk),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
                 line,
@@ -220,6 +210,30 @@ class _OnboardingPrivacyPageState extends State<OnboardingPrivacyPage> {
               ),
             ),
           ],
+        ),
+      ),
+    if (_protectedUnder[widget.session.tenantCode] case final law?)
+      Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Container(
+          key: const ValueKey('privacy-law'),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: b.sunk,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.verified_user_outlined, size: 16, color: b.muted),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  law,
+                  style: TextStyle(fontSize: 13, height: 1.4, color: b.muted),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     Align(
@@ -305,10 +319,20 @@ class _OnboardingPrivacyPageState extends State<OnboardingPrivacyPage> {
         style: TextStyle(fontSize: 12.5, height: 1.45, color: b.muted),
       ),
     ),
-    TextButton(
-      key: const ValueKey('privacy-not-now'),
-      onPressed: saving ? null : () => widget.go(firstCaseFormPath),
-      child: const Text('Not now, I’ll fill in a form instead'),
+    // A small link, so the form stays a way out without competing with Continue.
+    Center(
+      child: TextButton(
+        key: const ValueKey('privacy-not-now'),
+        onPressed: saving ? null : () => widget.go(firstCaseFormPath),
+        style: TextButton.styleFrom(
+          foregroundColor: b.muted,
+          textStyle: const TextStyle(
+            fontSize: 13,
+            decoration: TextDecoration.underline,
+          ),
+        ),
+        child: const Text('Not now, I’ll fill in a form instead'),
+      ),
     ),
   ];
 }

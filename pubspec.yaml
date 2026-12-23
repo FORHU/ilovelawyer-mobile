@@ -82,6 +82,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
+    - assets/orbit/
     - assets/fonts/Pretendard-OFL.txt
     - assets/fonts/OFL-Inter.txt
     - assets/fonts/OFL-LibreCaslonText.txt
