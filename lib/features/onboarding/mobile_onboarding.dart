@@ -256,7 +256,7 @@ ButtonStyle _primary(Brand b, {bool wide = true}) => FilledButton.styleFrom(
 
 Color _tint(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
-    ? nightRaised
+    ? Brand.dark.raised
     : const Color(0xfff1ece1);
 
 /// A region's name and what it's in, as the picker shows them.

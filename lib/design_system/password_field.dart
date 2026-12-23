@@ -161,7 +161,7 @@ class _Check extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final b = Brand.of(context);
-    final colour = met ? b.success : b.muted;
+    final colour = met ? b.successInk : b.muted;
     return Semantics(
       label: '$label, ${met ? 'met' : 'not met'}',
       excludeSemantics: true,

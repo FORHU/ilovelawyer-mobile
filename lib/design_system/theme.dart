@@ -16,7 +16,13 @@ const rule = Color(0xffe8e8e8);
 const surface = Colors.white;
 const fileName = 'Payment receipt.jpg';
 
-// Midnight Chambers (dark) palette.
+// Talk & Snap light tokens: the white ground and the shades on it.
+const card = Color(0xfffafaf8);
+const sunk = Color(0xfff2f1ec);
+const inputRule = Color(0xffd8d8d8);
+const highlight = Color(0xffd9a94c);
+
+// Midnight Chambers (dark) palette, still used by the web landing story.
 const night = Color(0xff0b0c0b);
 const nightPanel = Color(0xff161814);
 const nightRaised = Color(0xff1c1f1a);
@@ -45,36 +51,79 @@ class Brand extends ThemeExtension<Brand> {
     required this.success,
     required this.notice,
     required this.danger,
+    required this.paper,
+    required this.sunk,
+    required this.inputLine,
+    required this.highlight,
+    required this.accentSoft,
+    required this.successSoft,
+    required this.successInk,
+    required this.dangerSoft,
+    required this.dangerLine,
+    required this.noticeSoft,
   });
 
   final Color canvas, panel, raised, text, muted, faint, accent, onAccent;
   final Color line, inverse, onInverse, success, notice, danger;
+
+  /// The warm ground of Home and the welcome, where the orb sits.
+  final Color paper;
+
+  /// A pressed-in shade for tracks, shimmer and neutral tags.
+  final Color sunk;
+
+  /// The border of text fields and outlined buttons, a step darker than [line].
+  final Color inputLine;
+
+  /// The bright gold of the orb and of highlights, never used for text.
+  final Color highlight;
+
+  /// Soft tints behind gold, green, red and amber content.
+  final Color accentSoft, successSoft, dangerSoft, noticeSoft;
+
+  /// Readable green text on [successSoft].
+  final Color successInk;
+
+  /// The border of an error box.
+  final Color dangerLine;
 
   /// Text and accents drawn on a [raised] folder, which is dark in both modes.
   Color get onRaised => ivory;
   Color get onRaisedMuted => const Color(0xffc9c4b9);
   Color get onRaisedLabel => brassSoft;
 
+  /// The warm dark palette of the Talk & Snap design.
   static const dark = Brand(
-    canvas: night,
-    panel: nightPanel,
-    raised: nightRaised,
-    text: ivory,
-    muted: ivoryMuted,
-    faint: ivoryFaint,
-    accent: brass,
-    onAccent: night,
-    line: Color(0x1ff3efe6),
-    inverse: ivory,
-    onInverse: night,
-    success: Color(0xff8fc79a),
-    notice: brassSoft,
-    danger: Color(0xffe8a48f),
+    canvas: Color(0xff15130f),
+    panel: Color(0xff1d1a15),
+    raised: Color(0xff1f1c17),
+    text: Color(0xffece8df),
+    muted: Color(0xffa8a296),
+    faint: Color(0xff8a8478),
+    accent: Color(0xffe0b45a),
+    onAccent: Color(0xff15130f),
+    line: Color(0xff322e26),
+    inverse: Color(0xffece8df),
+    onInverse: Color(0xff15130f),
+    success: Color(0xff6cc08f),
+    notice: Color(0xffe5c27a),
+    danger: Color(0xffef7d73),
+    paper: Color(0xff15130f),
+    sunk: Color(0xff24211b),
+    inputLine: Color(0xff433d33),
+    highlight: Color(0xffe0b45a),
+    accentSoft: Color(0xff2c2416),
+    successSoft: Color(0xff15241b),
+    successInk: Color(0xff8fd3a9),
+    dangerSoft: Color(0xff2a1714),
+    dangerLine: Color(0xff5a2a25),
+    noticeSoft: Color(0xff2c2416),
   );
 
+  /// The Talk & Snap light palette: white ground, near-white cards.
   static const light = Brand(
-    canvas: paper,
-    panel: surface,
+    canvas: surface,
+    panel: card,
     raised: folderInk,
     text: ink,
     muted: Color(0xff6b6b6b),
@@ -84,9 +133,19 @@ class Brand extends ThemeExtension<Brand> {
     line: rule,
     inverse: folderInk,
     onInverse: Colors.white,
-    success: Color(0xff2f7a44),
-    notice: Color(0xff7a5a12),
-    danger: Color(0xffa8432b),
+    success: Color(0xff2e8b57),
+    notice: Color(0xff6d4d00),
+    danger: Color(0xffb3261e),
+    paper: Color(0xffecebe6),
+    sunk: Color(0xfff2f1ec),
+    inputLine: inputRule,
+    highlight: Color(0xffd9a94c),
+    accentSoft: sand,
+    successSoft: Color(0xfff3f8f4),
+    successInk: Color(0xff1f6b42),
+    dangerSoft: Color(0xfffdf3f2),
+    dangerLine: Color(0xffe8b4b0),
+    noticeSoft: Color(0xfffbf5e6),
   );
 
   static Brand of(BuildContext context) =>
@@ -135,13 +194,11 @@ ThemeData brandTheme({Brightness brightness = Brightness.light}) {
         surfaceContainerLowest: b.canvas,
         surfaceContainerLow: b.panel,
         surfaceContainer: b.panel,
-        surfaceContainerHigh: dark ? nightRaised : const Color(0xfff3f1ec),
-        surfaceContainerHighest: dark
-            ? const Color(0xff22251f)
-            : const Color(0xffecebe5),
-        primaryContainer: dark ? const Color(0xff3a3222) : sand,
+        surfaceContainerHigh: b.sunk,
+        surfaceContainerHighest: dark ? const Color(0xff2a261f) : paper,
+        primaryContainer: b.accentSoft,
         onPrimaryContainer: b.text,
-        outline: dark ? const Color(0x47f3efe6) : const Color(0xff8c8b84),
+        outline: dark ? const Color(0xff5a5346) : const Color(0xff8c8b84),
         outlineVariant: b.line,
         error: b.danger,
       );
@@ -154,7 +211,7 @@ ThemeData brandTheme({Brightness brightness = Brightness.light}) {
   );
   TextStyle title(double size) => display(size).copyWith(color: b.text);
   const pill = StadiumBorder();
-  final field = BorderRadius.circular(16);
+  final field = BorderRadius.circular(14);
   return base.copyWith(
     extensions: [b],
     scaffoldBackgroundColor: b.canvas,
@@ -204,7 +261,7 @@ ThemeData brandTheme({Brightness brightness = Brightness.light}) {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: b.line),
       ),
     ),
@@ -217,7 +274,9 @@ ThemeData brandTheme({Brightness brightness = Brightness.light}) {
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: b.panel,
       surfaceTintColor: Colors.transparent,
-      dragHandleColor: b.muted.withValues(alpha: .5),
+      dragHandleColor: dark ? b.inputLine : const Color(0xffd9d9d9),
+      dragHandleSize: const Size(38, 5),
+      showDragHandle: false,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -225,7 +284,7 @@ ThemeData brandTheme({Brightness brightness = Brightness.light}) {
     dialogTheme: DialogThemeData(
       backgroundColor: b.panel,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       titleTextStyle: title(24),
     ),
     chipTheme: base.chipTheme.copyWith(
@@ -245,18 +304,18 @@ ThemeData brandTheme({Brightness brightness = Brightness.light}) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: b.panel,
+      fillColor: dark ? b.panel : surface,
       labelStyle: TextStyle(color: b.muted),
       floatingLabelStyle: TextStyle(color: b.accent),
       hintStyle: TextStyle(color: b.faint),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: OutlineInputBorder(
         borderRadius: field,
-        borderSide: BorderSide(color: b.line),
+        borderSide: BorderSide(color: b.inputLine),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: field,
-        borderSide: BorderSide(color: b.line),
+        borderSide: BorderSide(color: b.inputLine),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: field,
@@ -275,14 +334,12 @@ ThemeData brandTheme({Brightness brightness = Brightness.light}) {
       style: FilledButton.styleFrom(
         backgroundColor: b.accent,
         foregroundColor: b.onAccent,
-        disabledBackgroundColor: dark
-            ? const Color(0xff2a2c27)
-            : const Color(0xffe4e2dc),
+        disabledBackgroundColor: b.sunk,
         disabledForegroundColor: b.faint,
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-        minimumSize: const Size(48, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+        minimumSize: const Size(48, 48),
         shape: pill,
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
@@ -290,25 +347,26 @@ ThemeData brandTheme({Brightness brightness = Brightness.light}) {
         backgroundColor: b.inverse,
         foregroundColor: b.onInverse,
         elevation: 0,
-        minimumSize: const Size(48, 52),
+        minimumSize: const Size(48, 48),
         shape: pill,
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: b.text,
-        minimumSize: const Size(48, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        side: BorderSide(color: dark ? const Color(0x38f3efe6) : rule),
+        backgroundColor: dark ? Colors.transparent : surface,
+        minimumSize: const Size(48, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+        side: BorderSide(color: b.inputLine),
         shape: pill,
         textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: b.accent,
-        minimumSize: const Size(48, 48),
+        foregroundColor: b.muted,
+        minimumSize: const Size(48, 44),
         shape: pill,
         textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
@@ -359,9 +417,9 @@ ThemeData brandTheme({Brightness brightness = Brightness.light}) {
     snackBarTheme: SnackBarThemeData(
       backgroundColor: b.inverse,
       contentTextStyle: TextStyle(color: b.onInverse),
-      actionTextColor: dark ? gold : brass,
+      actionTextColor: dark ? gold : highlight,
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: b.canvas,
@@ -676,7 +734,7 @@ class BrandPanel extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: color ?? b.panel,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: b.line),
       ),
       child: child,

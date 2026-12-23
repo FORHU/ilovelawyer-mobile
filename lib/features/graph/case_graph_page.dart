@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../design_system/orb.dart';
 import '../../design_system/theme.dart';
 import '../cases/conversation_repository.dart';
 import '../documents/add_proof_sheet.dart';
@@ -1666,36 +1667,8 @@ class GraphBuilding extends StatelessWidget {
 
 /// The opening "Reading your case" circle, as the web client's opening orb: it holds while the
 /// first load and layout run, so the graph never shows half drawn.
-class GraphOpeningOrb extends StatefulWidget {
+class GraphOpeningOrb extends StatelessWidget {
   const GraphOpeningOrb({super.key});
-  @override
-  State<GraphOpeningOrb> createState() => _GraphOpeningOrbState();
-}
-
-class _GraphOpeningOrbState extends State<GraphOpeningOrb>
-    with SingleTickerProviderStateMixin {
-  late final _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1600),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (still) {
-      _pulse.stop();
-      _pulse.value = 0.5;
-    } else if (!_pulse.isAnimating) {
-      _pulse.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1714,41 +1687,9 @@ class _GraphOpeningOrbState extends State<GraphOpeningOrb>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              AnimatedBuilder(
-                animation: _pulse,
-                builder: (context, _) {
-                  final t = Curves.easeInOut.transform(_pulse.value);
-                  final size = 96 + 16 * t;
-                  return SizedBox(
-                    width: 120,
-                    height: 120,
-                    child: Center(
-                      child: Container(
-                        width: size,
-                        height: size,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: RadialGradient(
-                            colors: [
-                              b.accent.withValues(alpha: 0.55 + 0.25 * t),
-                              b.accent.withValues(alpha: 0.08),
-                            ],
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: b.accent.withValues(alpha: 0.2 * t),
-                              blurRadius: 24,
-                              spreadRadius: math.max(0, 4 * t),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 16),
-              Text(title, style: TextStyle(fontSize: 15, color: b.text)),
+              const Orb(size: 112),
+              const SizedBox(height: 18),
+              Text(title, style: display(18).copyWith(color: b.text)),
             ],
           ),
         ),

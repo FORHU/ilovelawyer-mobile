@@ -111,7 +111,9 @@ void main() {
   }
 
   test('light palette matches the Talk & Snap design', () {
-    expect(Brand.light.canvas, const Color(0xffecebe6));
+    expect(Brand.light.canvas, const Color(0xffffffff));
+    expect(Brand.light.panel, const Color(0xfffafaf8));
+    expect(Brand.light.paper, const Color(0xffecebe6));
     expect(Brand.light.text, const Color(0xff252525));
     expect(Brand.light.muted, const Color(0xff6b6b6b));
     expect(Brand.light.line, const Color(0xffe8e8e8));

@@ -24,7 +24,7 @@ class PreviewPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final tint = dark ? nightRaised : const Color(0xfff1ece1);
+    final tint = dark ? Brand.dark.raised : const Color(0xfff1ece1);
     // A picture, not text to read: it keeps its drawing when the reader enlarges text.
     return ExcludeSemantics(
       child: MediaQuery.withNoTextScaling(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/network/api_client.dart';
+import '../../design_system/status_tag.dart';
 import '../../design_system/theme.dart';
 import 'documents_repository.dart';
 
@@ -453,28 +454,13 @@ class _EmailState extends State<GmailEmailPage> {
                 spacing: 8,
                 runSpacing: 4,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: m['relevance'] == 'high'
-                          ? b.success.withValues(alpha: .15)
-                          : b.line.withValues(alpha: .5),
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                    child: Text(
-                      m['relevance'] == 'high'
-                          ? t('Likely related', '관련 가능성 높음')
-                          : t('Possibly related', '관련 가능성 있음'),
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: m['relevance'] == 'high' ? b.success : b.muted,
-                      ),
-                    ),
-                  ),
+                  if (m['relevance'] == 'high')
+                    StatusTag(
+                      t('Likely related', '관련 가능성 높음'),
+                      tone: TagTone.ok,
+                    )
+                  else
+                    StatusTag(t('Possibly related', '관련 가능성 있음')),
                   if (m['reason'] case final String reason)
                     Text(
                       reason,

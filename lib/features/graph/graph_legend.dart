@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../design_system/brand_sheet.dart';
 import '../../design_system/theme.dart';
 import 'case_map.dart';
 import 'graph_labels.dart';
@@ -179,29 +180,20 @@ class GraphLegend extends StatelessWidget {
       key: const Key('graph-legend'),
       tooltip: tip,
       icon: const Icon(Icons.info_outline, size: 18),
-      onPressed: () => showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        builder: (sheet) => GraphLanguage(
-          filipino: GraphLanguage.filipinoOf(context),
-          child: Builder(
-            builder: (context) => SafeArea(
-              child: Padding(
-                key: const Key('graph-legend-sheet'),
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                child: Column(
+      onPressed: () {
+        final filipino = GraphLanguage.filipinoOf(context);
+        showBrandSheet<void>(
+          context,
+          page: SheetPage(
+            title: tip,
+            body: (_) => GraphLanguage(
+              filipino: filipino,
+              child: Builder(
+                builder: (context) => Column(
+                  key: const Key('graph-legend-sheet'),
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      tip,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: b.text,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
                     for (final e in _entries(context))
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -212,8 +204,8 @@ class GraphLegend extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

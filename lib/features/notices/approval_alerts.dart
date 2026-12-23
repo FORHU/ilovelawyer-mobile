@@ -189,8 +189,8 @@ class ApprovalBell extends StatelessWidget {
                 key: const Key('approval-bell-dot'),
                 width: 8,
                 height: 8,
-                decoration: const BoxDecoration(
-                  color: gold,
+                decoration: BoxDecoration(
+                  color: Brand.of(context).accent,
                   shape: BoxShape.circle,
                 ),
               ),

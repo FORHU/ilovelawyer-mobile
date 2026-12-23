@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
 import '../../core/network/api_client.dart';
 import '../../design_system/theme.dart';
+import '../../design_system/toast.dart';
 import 'documents_repository.dart';
 import 'proof_email_picker.dart';
 
@@ -382,11 +383,7 @@ class _AddProofState extends State<AddProofSheet> {
         dates.remove(id);
       });
     }
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(t('Saved to case', '사건에 저장했습니다'))));
-    }
+    if (mounted) showToast(context, t('Saved to case', '사건에 저장했습니다'));
   }
 
   @override

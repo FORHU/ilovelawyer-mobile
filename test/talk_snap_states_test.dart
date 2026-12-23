@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ilovelawyer_mobile/design_system/load_states.dart';
 import 'package:ilovelawyer_mobile/design_system/theme.dart';
 import 'package:ilovelawyer_mobile/features/cases/case_pages.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
@@ -16,7 +17,7 @@ void main() {
   );
 
   for (final brightness in Brightness.values) {
-    testWidgets('loading shows a gold spinner and a short line '
+    testWidgets('loading shows shimmering rows and a short line '
         '(${brightness.name})', (t) async {
       final never = Completer<String>();
       await t.pumpWidget(
@@ -26,11 +27,9 @@ void main() {
         ),
       );
       await t.pump();
-      final spinner = t.widget<CircularProgressIndicator>(
-        find.byType(CircularProgressIndicator),
-      );
-      final b = Brand.of(t.element(find.byKey(const Key('loading-note'))));
-      expect(spinner.color, b.accent);
+      expect(find.byType(Shimmer), findsOneWidget);
+      expect(find.byType(ShimmerBlock), findsNWidgets(3));
+      expect(find.byKey(const Key('loading-note')), findsOneWidget);
       expect(find.text('Loading…'), findsOneWidget);
     });
 
@@ -58,6 +57,15 @@ void main() {
       final icon = t.widget<Icon>(find.byIcon(Icons.cloud_off_outlined));
       final b = Brand.of(t.element(find.byKey(const Key('load-error'))));
       expect(icon.color, b.danger);
+      final box = t.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find.byKey(const Key('load-error')),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      expect((box.decoration as BoxDecoration).color, b.dangerSoft);
 
       await t.tap(find.byKey(const Key('load-retry')));
       await t.pumpAndSettle();
