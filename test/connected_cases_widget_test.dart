@@ -117,7 +117,11 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      final router = GoRouter.of(tester.element(find.text('Your cases')));
+      // Sign-in lands on Home, the latest case's graph, inside the four tabs.
+      expect(find.byKey(const Key('home-bar')), findsOneWidget);
+      final router = GoRouter.of(
+        tester.element(find.byKey(const Key('client-tabs'))),
+      );
       for (final path in ['/cases/uk1', '/cases/uk1?tab=chat']) {
         router.go(path);
         await tester.pumpAndSettle();
@@ -133,9 +137,10 @@ void main() {
       // As on the web, the case opens on its tabbed page: the header and tabs stay, and the
       // Interview holds the case chat.
       expect(find.byKey(const Key('case-back')), findsOneWidget);
-      for (final tab in ['Interview', 'Overview', 'Documents 0', 'Graph']) {
+      for (final tab in ['Interview', 'Overview', 'Documents 0']) {
         expect(find.text(tab), findsOneWidget, reason: tab);
       }
+      expect(find.text('Graph'), findsNothing);
       const correction = 'It was York. What subject should I use?';
       await tester.enterText(find.byKey(const Key('chat-input')), correction);
       await tester.pumpAndSettle();
@@ -278,8 +283,9 @@ void main() {
         remember: false,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Your cases'), findsOneWidget);
-      await tester.tap(find.text('New case'));
+      // No case yet: Home asks for the story.
+      expect(find.byKey(const Key('home-empty')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('new-case-button')));
       await tester.pumpAndSettle();
       // PH starts on the story, as the web does; this case is made from the form.
       final form = find.text('Prefer a form? Fill it in instead');
@@ -330,12 +336,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Your cases'), findsOneWidget);
       expect(find.text('Tenant case'), findsOneWidget);
-      await tester.tap(find.text('Settings'));
+      // Every site has Find a lawyer; PH's says it's coming soon.
+      expect(find.text('Find a lawyer'), findsOneWidget);
+      await tester.tap(find.text('Account'));
       await tester.pumpAndSettle();
+      final account = find
+          .descendant(
+            of: find.byKey(const Key('account-page')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('Complaint or privacy request'),
+        200,
+        scrollable: account,
+      );
       expect(find.text('Complaint or privacy request'), findsOneWidget);
-      expect(find.text('Find a lawyer'), findsNothing);
-      await tester.tap(find.byTooltip('Sign out'));
-      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('account-sign-out')),
+        200,
+        scrollable: account,
+      );
+      await act('account-sign-out');
       // Signed out, the app is back on its first run.
       expect(find.byKey(const Key('onboarding-continue')), findsOneWidget);
       expect(find.text('Tenant case'), findsNothing);

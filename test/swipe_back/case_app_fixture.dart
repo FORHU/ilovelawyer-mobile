@@ -20,7 +20,7 @@ class _Vault implements SessionVault {
 }
 
 /// The whole app, signed in to UK with one case, uk1, and its Interview (the case chat).
-/// Returns the app's router once My Cases is on screen.
+/// Sign-in lands on Home; this goes on to Cases and returns the app's router.
 /// Wide enough for Documents' header buttons in the tests' block-letter font.
 Future<GoRouter> pumpSignedInApp(
   WidgetTester tester, {
@@ -83,7 +83,13 @@ Future<GoRouter> pumpSignedInApp(
     remember: false,
   );
   await tester.pumpAndSettle();
-  return GoRouter.of(tester.element(find.text('Your cases')));
+  final router = GoRouter.of(
+    tester.element(find.byKey(const Key('client-tabs'))),
+  );
+  router.go('/cases');
+  await tester.pumpAndSettle();
+  expect(find.text('Your cases'), findsOneWidget);
+  return router;
 }
 
 /// A drag in from the screen's left edge, as a thumb does on an iPhone.

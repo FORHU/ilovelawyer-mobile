@@ -205,9 +205,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
             ),
             const SizedBox(height: 6),
             ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: noticeListHeight(context),
-              ),
+              constraints: BoxConstraints(maxHeight: noticeListHeight(context)),
               child: Scrollbar(
                 child: SingleChildScrollView(
                   key: const Key('unreadable-files-list'),

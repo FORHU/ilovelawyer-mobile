@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ilovelawyer_mobile/design_system/theme.dart';
-import 'package:ilovelawyer_mobile/features/cases/client_shell.dart';
+import 'package:ilovelawyer_mobile/features/settings/account_page.dart';
 
 void main() {
   testWidgets(
@@ -11,14 +11,14 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: brandTheme(brightness: Brightness.dark),
-          home: ClientSettings(
+          home: AccountPage(
             tenant: 'UK',
             signOut: () {},
             openClient: (_) async => false,
           ),
         ),
       );
-      final settings = find.byType(ClientSettings);
+      final settings = find.byType(AccountPage);
       final scaffold = tester.widget<Scaffold>(
         find.descendant(of: settings, matching: find.byType(Scaffold)),
       );

@@ -148,10 +148,7 @@ class SupportApi extends Fake implements SessionController {
       };
     }
     if (path == '/client/support/actions/deletion-check') {
-      return {
-        'blocking': blocking,
-        'hasPassword': hasPassword,
-      };
+      return {'blocking': blocking, 'hasPassword': hasPassword};
     }
     return {};
   }

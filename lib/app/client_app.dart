@@ -38,6 +38,10 @@ import '../features/tour/client_tour.dart';
 import '../core/app_socket.dart';
 import '../features/voice/live_dictation.dart';
 import '../features/support/support_page.dart';
+import '../features/home/home_page.dart';
+import '../features/notices/answer_alerts.dart';
+import '../features/notices/offline_bar.dart';
+import '../features/settings/account_page.dart';
 
 class ClientApp extends StatefulWidget {
   const ClientApp({super.key, this.session, this.connectAccount});
@@ -61,6 +65,15 @@ class _ClientAppState extends State<ClientApp> {
 
   /// Live events from the API for the signed-in account (null where the app runs without them).
   AppSocket? live;
+
+  /// Case chat answers that arrived while their Interview wasn't open.
+  late final AnswerAlerts answerAlerts;
+
+  /// Whether the phone has a network; never offline where the app can't tell (tests, the web).
+  late final Stream<bool> online;
+
+  /// The case Home shows, once Home has loaded.
+  String? homeCaseId;
 
   IntakeDraft draft = const IntakeDraft();
   String? previousAccount, draftMarket;
@@ -164,6 +177,13 @@ class _ClientAppState extends State<ClientApp> {
   }
 
   void checkAccount() {
+    final account = session.signedIn
+        ? '${session.tenantCode}/${session.userId}'
+        : null;
+    if (account != previousAccount) {
+      answerAlerts.clear();
+      homeCaseId = null;
+    }
     approvalAlerts.sync(
       session.signedIn ? '${session.tenantCode}/${session.userId}' : null,
       kr: session.tenantCode == 'KR',
@@ -232,6 +252,7 @@ class _ClientAppState extends State<ClientApp> {
   bool protected(String path) =>
       casePath.hasMatch(path) ||
       conversationsPath.hasMatch(path) ||
+      path == '/home' ||
       path == '/settings' ||
       path == '/support' ||
       RegExp(r'^/lawyers(?:/[A-Za-z0-9_-]+)?$').hasMatch(path);
@@ -242,7 +263,7 @@ class _ClientAppState extends State<ClientApp> {
         uri.hasScheme ||
         uri.hasFragment ||
         !protected(uri.path)) {
-      return '/cases';
+      return '/home';
     }
     return uri.toString();
   }
@@ -253,6 +274,12 @@ class _ClientAppState extends State<ClientApp> {
     session = widget.session ?? SessionController.production();
     nativePreferences.restore();
     approvalAlerts = ApprovalAlerts(session.request);
+    answerAlerts = AnswerAlerts(
+      isOpen: answersOpen,
+      titleOf: (id) async =>
+          (await cases.list()).where((c) => c.id == id).firstOrNull?.title,
+    );
+    online = native && !kIsWeb ? phoneOnline() : const Stream.empty();
     session.addListener(checkAccount);
     checkAccount();
     evidence = EvidenceRepository(session);
@@ -277,6 +304,7 @@ class _ClientAppState extends State<ClientApp> {
         refresh: () => session.request('GET', '/users/me'),
       );
       session.addListener(live!.sync);
+      answerAlerts.listen(live!.events);
     }
     tours = TourProgress(
       session.request,
@@ -347,7 +375,7 @@ class _ClientAppState extends State<ClientApp> {
           return null;
         }
         if (path == '/restore') {
-          return next == '/cases'
+          return next == '/home'
               ? '/'
               : Uri(
                   path: '/signin',
@@ -588,6 +616,48 @@ class _ClientAppState extends State<ClientApp> {
           ],
         ),
         GoRoute(
+          path: '/home',
+          builder: (_, s) => HomePage(
+            key: ValueKey('home/${session.tenantCode}/${session.userId}'),
+            repo: cases,
+            tenant: session.tenantCode!,
+            openClient: openDestination,
+            onHomeCase: (id) => homeCaseId = id,
+            graph: (c) => CaseGraphPage(
+              key: ValueKey('home-graph/${c.id}'),
+              caseId: c.id,
+              graphs: graphs,
+              documents: documents,
+              tenant: session.tenantCode!,
+              availability: graphTabs,
+              filipino: replyLanguage == 'tl',
+              homeTitle: c.title,
+              homeActions: [
+                Builder(
+                  builder: (context) => IconButton(
+                    key: const Key('home-open-case'),
+                    tooltip: label(context, 'Open the case', '사건 열기'),
+                    icon: const Icon(Icons.folder_open_outlined),
+                    onPressed: () =>
+                        router.push('/cases/${Uri.encodeComponent(c.id)}'),
+                  ),
+                ),
+                const ApprovalBell(),
+              ],
+              loadName: () async {
+                final me = await session.request('GET', '/users/me');
+                final name = me is Map ? me['name'] : null;
+                return name is String ? name : null;
+              },
+              onConfirmDate: () => router.push(
+                '/cases/${Uri.encodeComponent(c.id)}?tab=overview',
+              ),
+              conversations: conversations,
+              confirmConsent: (ctx) => ensureConversationConsent(ctx, session),
+            ),
+          ),
+        ),
+        GoRoute(
           path: '/settings',
           builder: (_, s) => s.uri.queryParameters['section'] != null
               ? NativeSettingsPage(
@@ -595,8 +665,10 @@ class _ClientAppState extends State<ClientApp> {
                   section: s.uri.queryParameters['section']!,
                   session: session,
                 )
-              : ClientSettings(
+              : AccountPage(
+                  key: ValueKey('account/${session.userId}'),
                   tenant: session.tenantCode!,
+                  session: session,
                   openClient: openDestination,
                   signOut: leaveAccount,
                 ),
@@ -795,10 +867,36 @@ class _ClientAppState extends State<ClientApp> {
         ),
       ],
     );
+    router.routerDelegate.addListener(routeChanged);
+  }
+
+  /// The address on screen now.
+  Uri get here => router.routerDelegate.currentConfiguration.uri;
+
+  /// Whether [caseId]'s answers are on screen: its Interview, its graph, or Home showing it.
+  bool answersOpen(String caseId) {
+    final uri = here;
+    final page = '/cases/$caseId';
+    if (uri.path == page) {
+      return (uri.queryParameters['tab'] ?? 'chat') == 'chat';
+    }
+    return uri.path == '$page/graph' ||
+        (uri.path == '/home' && homeCaseId == caseId);
+  }
+
+  /// Opening a case's answers clears its answer-ready card and red dot.
+  void routeChanged() {
+    final uri = here;
+    final id = uri.path == '/home'
+        ? homeCaseId
+        : RegExp(r'^/cases/([^/]+)(?:/graph)?$').firstMatch(uri.path)?.group(1);
+    if (id != null && id != 'new' && answersOpen(id)) answerAlerts.opened(id);
   }
 
   @override
   void dispose() {
+    router.routerDelegate.removeListener(routeChanged);
+    answerAlerts.dispose();
     clearIntake();
     session.removeListener(checkAccount);
     approvalAlerts.dispose();
@@ -840,12 +938,33 @@ class _ClientAppState extends State<ClientApp> {
               final notices = ClientNotices(
                 session: session,
                 openPath: (path) => router.push(path),
-                child: child ?? const SizedBox.shrink(),
+                child: Stack(
+                  children: [
+                    child ?? const SizedBox.shrink(),
+                    // The answer-ready card, over whatever screen is open.
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: SafeArea(
+                        bottom: false,
+                        child: AnswerReadyCard(
+                          open: (id) =>
+                              router.go('/cases/${Uri.encodeComponent(id)}'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               );
               final socket = live;
+              final app = AnswerAlertsScope(
+                alerts: answerAlerts,
+                child: OfflineBar(online: online, child: notices),
+              );
               return socket == null
-                  ? notices
-                  : LiveUpdates(socket: socket, child: notices);
+                  ? app
+                  : LiveUpdates(socket: socket, child: app);
             },
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,

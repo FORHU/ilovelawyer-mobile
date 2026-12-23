@@ -109,7 +109,7 @@ void main() {
     );
     await tester.pumpWidget(ClientApp(session: session));
     await tester.pumpAndSettle();
-    final router = GoRouter.of(tester.element(find.text('Your cases')));
+    final router = GoRouter.of(tester.element(find.byType(Scaffold).first));
     router.go('/cases/new-case/story');
     await tester.pumpAndSettle();
     expect(find.text('Here’s your story so far'), findsOneWidget);

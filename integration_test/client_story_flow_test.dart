@@ -60,9 +60,13 @@ void main() {
       try {
         final before = await ids();
         await tester.pumpWidget(ClientApp(session: session));
-        await waitFor(() => find.byIcon(Icons.add).evaluate().isNotEmpty, 'case list');
-        GoRouter.of(tester.element(find.byIcon(Icons.add).first)).go(
-          market == 'PH' ? '/cases/new?mode=form' : '/cases/new?mode=story');
+        await waitFor(
+          () => find.byIcon(Icons.add).evaluate().isNotEmpty,
+          'case list',
+        );
+        GoRouter.of(
+          tester.element(find.byIcon(Icons.add).first),
+        ).go(market == 'PH' ? '/cases/new?mode=form' : '/cases/new?mode=story');
         await tester.pump();
         if (market == 'PH') {
           await waitFor(
@@ -317,7 +321,10 @@ void main() {
           await tap(evidence);
           final manualProof = label('Add proof', '증거 더하기');
           await waitFor(
-            () => label('Suggested for your case', '내 사건에 도움이 될 자료').evaluate().isNotEmpty,
+            () => label(
+              'Suggested for your case',
+              '내 사건에 도움이 될 자료',
+            ).evaluate().isNotEmpty,
             'evidence loaded',
           );
           if (manualProof.evaluate().isEmpty) {

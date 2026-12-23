@@ -147,14 +147,7 @@ void main() {
     expect(ids('UK'), ['composer', 'tab-overview', 'tab-docs', 'get-lawyer']);
     expect(ids('KR'), ['composer', 'tab-overview', 'tab-docs', 'get-lawyer']);
     expect(ids('PH'), ['tab-overview', 'tab-docs']);
-    expect(
-      caseTourSteps(
-        ko: true,
-        ai: true,
-        lawyers: true,
-      ).first.title,
-      '인터뷰',
-    );
+    expect(caseTourSteps(ko: true, ai: true, lawyers: true).first.title, '인터뷰');
   });
 
   testWidgets(

@@ -29,9 +29,10 @@ void main() {
             remember: false,
           );
           await tester.pumpWidget(ClientApp(session: session));
-          final list = find.text('Your cases');
-          await visible(tester, list);
-          final router = GoRouter.of(tester.element(list));
+          // Signed in, the app opens on Home inside the four tabs.
+          final tabs = find.byKey(const Key('client-tabs'));
+          await visible(tester, tabs);
+          final router = GoRouter.of(tester.element(tabs));
           final path =
               '/cases/${Uri.encodeComponent(record['caseId'] as String)}';
           router.go('$path/questions');
@@ -48,7 +49,7 @@ void main() {
           await tester.tap(find.byKey(const Key('conversation-send')));
           await visible(tester, find.text(prompt, findRichText: true));
           router.go('/cases');
-          await visible(tester, list);
+          await visible(tester, find.text('Your cases'));
           router.go('$path?tab=chat');
           await visible(tester, find.text(prompt, findRichText: true));
           final rows = await session.request('GET', '/client/conversations');

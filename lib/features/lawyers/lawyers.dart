@@ -845,8 +845,7 @@ class _LawyersPageState extends State<LawyersPage> {
       ),
       bottomNavigationBar: ClientTabs(
         tenant: widget.tenant,
-        settings: false,
-        lawyers: !ph,
+        current: ClientTab.lawyers,
         openClient: widget.openClient,
       ),
     );

@@ -455,7 +455,7 @@ void main() {
       expect(api.calls, isNot(contains('GET $intakePath')));
       expect(find.byKey(const ValueKey('case-timeline')), findsOneWidget);
     });
-    testWidgets('shows the Graph tab once the case has a graph', (
+    testWidgets('has no Graph tab even with a graph: the case menu opens it', (
       tester,
     ) async {
       final tabs = GraphAvailability(
@@ -468,11 +468,11 @@ void main() {
         ),
       );
       await page(tester, 'UK', graphTabs: tabs);
-      expect(find.text('Graph'), findsOneWidget);
-      // With the tab showing, the case menu doesn't offer the graph a second time.
+      // Home shows the latest case's graph; the case page has no tab for it.
+      expect(find.text('Graph'), findsNothing);
       await tester.tap(find.byType(PopupMenuButton<String>));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('case-menu-graph')), findsNothing);
+      expect(find.byKey(const ValueKey('case-menu-graph')), findsOneWidget);
     });
 
     testWidgets('hides the Graph tab when the graph is switched off', (

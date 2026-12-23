@@ -24,176 +24,181 @@ class ClientHeader extends StatelessWidget implements PreferredSizeWidget {
   );
 }
 
+/// The four places at the bottom of the signed-in app, in the order they show.
+enum ClientTab {
+  home('/home'),
+  cases('/cases'),
+  lawyers('/lawyers'),
+  account('/settings');
+
+  const ClientTab(this.path);
+
+  /// Where the tab goes.
+  final String path;
+}
+
+/// Home · Cases · Find a lawyer · Account, on every site. The open tab is told by its gold
+/// icon and label and a gold dot under the label, as the design draws it.
 class ClientTabs extends StatelessWidget {
   const ClientTabs({
     super.key,
     required this.tenant,
-    required this.settings,
-    this.lawyers = false,
-    required this.openClient,
+    required this.current,
+    this.openClient,
   });
   final String tenant;
-  final bool settings, lawyers;
-  final Future<bool> Function(Uri) openClient;
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      border: Border(top: BorderSide(color: Brand.of(context).line)),
-    ),
-    child: _tabs(context),
-  );
 
-  Widget _tabs(BuildContext context) => NavigationBar(
-    height: 66,
-    selectedIndex: settings
-        ? (tenant == 'PH' ? 1 : 2)
-        : lawyers && tenant != 'PH'
-        ? 1
-        : 0,
-    onDestinationSelected: (index) {
-      if (index == 0) {
-        context.go('/cases');
-      } else if (tenant != 'PH' && index == 1) {
-        context.go('/lawyers');
-      } else {
-        context.go('/settings');
-      }
-    },
-    destinations: [
-      NavigationDestination(
-        icon: const Icon(Icons.folder_outlined),
-        label: label(context, 'Cases', '사건'),
-      ),
-      if (tenant != 'PH')
-        NavigationDestination(
-          icon: const Icon(Icons.search),
-          label: label(context, 'Find a lawyer', '변호사 찾기'),
-        ),
-      NavigationDestination(
-        icon: const Icon(Icons.settings_outlined),
-        label: label(context, 'Settings', '설정'),
-      ),
-    ],
-  );
-}
+  /// The open tab; null on a screen that sits under the tabs without being one of them.
+  final ClientTab? current;
+  final Future<bool> Function(Uri)? openClient;
 
-class ClientSettings extends StatelessWidget {
-  const ClientSettings({
-    super.key,
-    required this.tenant,
-    required this.openClient,
-    required this.signOut,
-  });
-  final String tenant;
-  final Future<bool> Function(Uri) openClient;
-  final VoidCallback signOut;
   @override
   Widget build(BuildContext context) {
-    final groups = <String, List<(String, String, IconData)>>{
-      label(context, 'Preferences', '환경 설정'): [
-        ('profile', label(context, 'Profile', '프로필'), Icons.person_outline),
-        if (tenant == 'KR')
-          ('language', label(context, 'Language', '언어'), Icons.language),
-        (
-          'appearance',
-          label(context, 'Appearance', '화면 설정'),
-          Icons.desktop_windows_outlined,
-        ),
-      ],
-      label(context, 'Privacy & terms', '개인정보 및 약관'): [
-        ('ai-use', label(context, 'AI use', 'AI 이용'), Icons.shield_outlined),
-        (
-          tenant == 'KR' ? 'terms' : 'legal',
-          label(context, 'Terms & privacy', '약관 및 개인정보'),
-          Icons.description_outlined,
-        ),
-        if (tenant != 'KR')
-          (
-            'terms',
-            tenant == 'PH'
-                ? 'Complaint or privacy request'
-                : 'Make a data protection complaint',
-            Icons.edit_outlined,
-          ),
-      ],
-      label(context, 'Account access', '계정 관리'): [
-        if (tenant != 'KR')
-          ('connected-accounts', 'Connected accounts', Icons.link),
-        ('account', label(context, 'Account', '계정'), Icons.key_outlined),
-      ],
-      label(context, 'Help', '도움말'): [
-        (
-          'support',
-          label(context, 'Help and support', '도움말 및 고객지원'),
-          Icons.support_agent,
-        ),
-      ],
-    };
-    return Scaffold(
-      appBar: ClientHeader(
-        actions: [
-          IconButton(
-            onPressed: signOut,
-            tooltip: label(context, 'Sign out', '로그아웃'),
-            icon: const Icon(Icons.logout),
-          ),
-        ],
+    final b = Brand.of(context);
+    final selected = current?.index;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: b.line)),
       ),
-      bottomNavigationBar: ClientTabs(
-        tenant: tenant,
-        settings: true,
-        openClient: openClient,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
+      child: Stack(
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              label(context, 'Settings', '설정'),
-              style: display(40).copyWith(color: Brand.of(context).text),
-            ),
+          NavigationBar(
+            key: const Key('client-tabs'),
+            height: 66,
+            // NavigationBar needs a selection; with none, nothing is drawn as chosen.
+            selectedIndex: selected ?? 0,
+            onDestinationSelected: (i) => context.go(ClientTab.values[i].path),
+            destinations: [
+              for (final tab in ClientTab.values)
+                NavigationDestination(
+                  key: Key('tab-${tab.name}'),
+                  icon: Icon(
+                    _icon(tab),
+                    color: selected == null ? b.muted : null,
+                  ),
+                  selectedIcon: Icon(
+                    _icon(tab, filled: selected != null),
+                    color: selected == null ? b.muted : null,
+                  ),
+                  label: _label(context, tab),
+                ),
+            ],
           ),
-          const SizedBox(height: 10),
-          for (final group in groups.entries) ...[
-            Eyebrow(
-              group.key,
-              padding: const EdgeInsets.fromLTRB(2, 18, 0, 10),
-            ),
-            BrandPanel(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Material(
-                type: MaterialType.transparency,
-                child: Column(
-                  children: [
-                    for (final (i, item) in group.value.indexed) ...[
-                      if (i > 0) const Divider(height: 1, indent: 52),
-                      ListTile(
-                        minTileHeight: 56,
-                        leading: Icon(item.$3, size: 20),
-                        title: Text(
-                          item.$2,
-                          style: const TextStyle(fontSize: 15),
-                        ),
-                        trailing: Icon(
-                          Icons.chevron_right,
-                          size: 18,
-                          color: Brand.of(context).muted,
-                        ),
-                        onTap: () => context.push(
-                          item.$1 == 'support'
-                              ? '/support?from=/settings'
-                              : '/settings?section=${item.$1}',
-                        ),
+          if (selected != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Align(
+                  alignment: Alignment(
+                    -1 + (2 * selected + 1) / ClientTab.values.length,
+                    1,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 5),
+                    child: Container(
+                      key: const Key('client-tab-dot'),
+                      width: 4,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: b.accent,
+                        shape: BoxShape.circle,
                       ),
-                    ],
-                  ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ],
         ],
       ),
     );
   }
+
+  static IconData _icon(ClientTab tab, {bool filled = false}) => switch (tab) {
+    ClientTab.home => filled ? Icons.home : Icons.home_outlined,
+    ClientTab.cases => filled ? Icons.folder : Icons.folder_outlined,
+    ClientTab.lawyers => filled ? Icons.person_search : Icons.search,
+    ClientTab.account => filled ? Icons.person : Icons.person_outline,
+  };
+
+  static String _label(BuildContext context, ClientTab tab) => switch (tab) {
+    ClientTab.home => label(context, 'Home', '홈'),
+    ClientTab.cases => label(context, 'Cases', '사건'),
+    ClientTab.lawyers => label(context, 'Find a lawyer', '변호사 찾기'),
+    ClientTab.account => label(context, 'Account', '계정'),
+  };
+}
+
+/// The round gold “+” that starts a new case, story first. Shown on Home and Cases.
+class NewCaseButton extends StatelessWidget {
+  const NewCaseButton({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    return SizedBox.square(
+      dimension: 54,
+      child: FloatingActionButton(
+        key: const Key('new-case-button'),
+        heroTag: 'new-case',
+        tooltip: label(context, 'New case', '새 사건'),
+        onPressed: () => context.push('/cases/new'),
+        backgroundColor: b.highlight,
+        foregroundColor: const Color(0xff15130f),
+        elevation: 2,
+        highlightElevation: 4,
+        shape: const CircleBorder(),
+        child: const Icon(Icons.add, size: 28),
+      ),
+    );
+  }
+}
+
+/// The signed-in app's frame: the four tabs at the bottom and the new-case button on Home and
+/// Cases.
+class ClientShell extends StatelessWidget {
+  const ClientShell({
+    super.key,
+    required this.tenant,
+    required this.current,
+    required this.body,
+    this.appBar,
+    this.openClient,
+    this.backgroundColor,
+    this.fabLift = 0,
+  });
+  final String tenant;
+  final ClientTab? current;
+  final Widget body;
+  final PreferredSizeWidget? appBar;
+  final Future<bool> Function(Uri)? openClient;
+  final Color? backgroundColor;
+
+  /// How far above its usual place the new-case button sits, to clear a chat bar.
+  final double fabLift;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: backgroundColor,
+    appBar: appBar,
+    floatingActionButtonLocation: fabLift == 0 ? null : _LiftedFab(fabLift),
+    floatingActionButton:
+        current == ClientTab.home || current == ClientTab.cases
+        ? const NewCaseButton()
+        : null,
+    bottomNavigationBar: ClientTabs(
+      tenant: tenant,
+      current: current,
+      openClient: openClient,
+    ),
+    body: body,
+  );
+}
+
+class _LiftedFab extends StandardFabLocation
+    with FabEndOffsetX, FabFloatOffsetY {
+  const _LiftedFab(this.lift);
+  final double lift;
+  @override
+  double getOffsetY(
+    ScaffoldPrelayoutGeometry scaffoldGeometry,
+    double adjustment,
+  ) => super.getOffsetY(scaffoldGeometry, adjustment) - lift;
 }

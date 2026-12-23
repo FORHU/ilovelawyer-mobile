@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'story_attachments.dart';
 import '../../design_system/theme.dart';
+import '../notices/answer_alerts.dart';
 import '../../design_system/load_states.dart';
 import 'client_shell.dart';
 import '../lawyers/chosen_lawyer.dart';
@@ -605,9 +606,10 @@ class _MyCasesState extends State<MyCases> {
           ),
         ],
       ),
+      floatingActionButton: const NewCaseButton(),
       bottomNavigationBar: ClientTabs(
         tenant: widget.tenant,
-        settings: false,
+        current: ClientTab.cases,
         openClient: widget.openClient,
       ),
       body: ReadableWidth(
@@ -1028,14 +1030,13 @@ class CaseDetails extends StatelessWidget {
                           }
                         },
                         itemBuilder: (_) => [
-                          // The graph, for a case whose Graph tab is hidden; as on the web, the
-                          // tab itself is the way in where it shows.
-                          if (!(graphTabs?.shows(id) ?? false))
-                            PopupMenuItem(
-                              key: const ValueKey('case-menu-graph'),
-                              value: 'graph',
-                              child: Text(ko ? '관계도' : 'Graph'),
-                            ),
+                          // The graph has no tab on the case page: Home shows the latest
+                          // case's, and this opens any case's.
+                          PopupMenuItem(
+                            key: const ValueKey('case-menu-graph'),
+                            value: 'graph',
+                            child: Text(ko ? '관계도' : 'Graph'),
+                          ),
                           PopupMenuItem(
                             value: 'evidence',
                             child: Text(ko ? '증거 추가' : 'Add proof'),
@@ -1080,14 +1081,20 @@ class CaseDetails extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                // The web's case tabs: Interview, Overview, Documents (with a count), Graph, and
-                // Lawyer once the case has a lawyer request.
+                // The case tabs: Interview, Overview, Documents (with a count), and Lawyer once the
+                // case has a lawyer request. The graph is Home's, not a tab.
                 ListenableBuilder(
                   listenable: graphTabs ?? const _NoGraphTabs(),
                   builder: (context, _) => _LawyerTabGate(
                     request: tenant == 'PH' ? null : repo.request,
                     caseId: id,
                     builder: (hasRequest) => _CaseTabs(
+                      dots: {
+                        if (tab != 'chat' &&
+                            (AnswerAlertsScope.maybeOf(context)?.unread(id) ??
+                                false))
+                          0,
+                      },
                       keys: [
                         host?.keyFor('tab-chat'),
                         host?.keyFor('tab-overview'),
@@ -1107,8 +1114,6 @@ class CaseDetails extends StatelessWidget {
                           tab == 'docs',
                           '$path?tab=docs',
                         ),
-                        if (graphTabs?.shows(id) ?? false)
-                          (ko ? '관계도' : 'Graph', false, '$path/graph'),
                         if (showLawyer || hasRequest)
                           (
                             ko ? '변호사' : 'Lawyer',
@@ -1413,8 +1418,15 @@ class _NoGraphTabs implements Listenable {
 
 /// Text tabs with a brass underline under the current one.
 class _CaseTabs extends StatelessWidget {
-  const _CaseTabs({required this.items, this.keys = const []});
+  const _CaseTabs({
+    required this.items,
+    this.keys = const [],
+    this.dots = const {},
+  });
   final List<(String, bool, String)> items;
+
+  /// The positions of tabs with a red dot (an answer that hasn't been read).
+  final Set<int> dots;
 
   /// Each tab's key, by position, for the guided tour to find it.
   final List<Key?> keys;
@@ -1449,15 +1461,38 @@ class _CaseTabs extends StatelessWidget {
                           ),
                         ),
                       ),
-                      child: Text(
-                        item.$1,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: item.$2
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: item.$2 ? b.text : b.muted,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            item.$1,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: item.$2
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: item.$2 ? b.text : b.muted,
+                            ),
+                          ),
+                          if (dots.contains(i))
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                start: 5,
+                              ),
+                              child: Semantics(
+                                label: korean(context) ? '새 답변' : 'New answer',
+                                child: Container(
+                                  key: Key('case-tab-dot-$i'),
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(
+                                    color: b.danger,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),

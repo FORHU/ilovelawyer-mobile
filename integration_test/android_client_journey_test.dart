@@ -68,10 +68,11 @@ void main() {
           );
           await tap(find.byType(CheckboxListTile));
           await tap(find.byType(FilledButton).last);
-          await visible(t, find.text(tr('Your cases', '내 사건')));
+          // Sign-in lands on Home, inside the four tabs.
+          await visible(t, key('client-tabs'));
           expect(session.tenantCode, market.key);
           mark('sign-in');
-          await tap(find.byIcon(Icons.add));
+          await tap(key('new-case-button'));
           await tap(
             find.text(
               tr('Prefer a form? Fill it in instead', '양식이 편하신가요? 양식으로 작성하기'),
@@ -116,6 +117,8 @@ void main() {
           session.dispose();
           session = SessionController.production();
           await t.pumpWidget(ClientApp(session: session));
+          await visible(t, key('client-tabs'));
+          await tap(key('tab-cases'));
           await visible(t, find.text(tr('Your cases', '내 사건')));
           expect(session.tenantCode, market.key);
           final search = find.byType(TextField).first;

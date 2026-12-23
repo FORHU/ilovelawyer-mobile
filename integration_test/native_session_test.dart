@@ -85,8 +85,11 @@ void main() {
         await t.ensureVisible(submit);
         await t.tap(submit);
         debugPrint('QA ${market.key}: submitted');
-        await visible(t, find.text(record['caseName'] as String));
+        // Signed in, Home shows the account's latest case inside the four tabs.
+        await visible(t, find.byKey(const Key('client-tabs')));
         expect(session.tenantCode, market.key);
+        await t.tap(find.byKey(const Key('tab-cases')));
+        await visible(t, find.text(record['caseName'] as String));
         expect(
           find.text(market.key == 'KR' ? '내 사건' : 'Your cases'),
           findsOneWidget,

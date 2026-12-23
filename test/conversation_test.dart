@@ -65,7 +65,7 @@ void main() {
     final session = _Session();
     addTearDown(session.dispose);
     await open(t, session);
-    await t.tap(find.text('New case'));
+    await t.tap(find.byKey(const Key('new-case-button')));
     await t.pumpAndSettle();
     expect(find.text('Type it instead'), findsOneWidget);
     expect(find.text('Prefer a form? Fill it in instead'), findsOneWidget);
@@ -77,6 +77,8 @@ void main() {
       final session = _Session();
       addTearDown(session.dispose);
       await open(t, session);
+      routerOf(t).go('/cases');
+      await t.pumpAndSettle();
       expect(find.text('Your cases'), findsOneWidget);
       expect(find.text('My conversations'), findsNothing);
       for (final path in [

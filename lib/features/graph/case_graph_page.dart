@@ -103,7 +103,14 @@ class CaseGraphPage extends StatefulWidget {
     this.conversations,
     this.confirmConsent,
     this.packStore,
+    this.homeTitle,
+    this.homeActions = const [],
   });
+
+  /// Shown as Home: the case's name as the title, no back button, and [homeActions] in the
+  /// bar. Null on the case's own graph screen.
+  final String? homeTitle;
+  final List<Widget> homeActions;
   final String caseId;
   final GraphRepository graphs;
   final DocumentsRepository documents;
@@ -1017,22 +1024,39 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   Widget _page(BuildContext context, Brand b, String path) {
     return Scaffold(
       backgroundColor: b.canvas,
-      appBar: AppBar(
-        backgroundColor: b.canvas,
-        foregroundColor: b.text,
-        elevation: 0,
-        leading: IconButton(
-          tooltip: words(
-            context,
-            'Back to the case',
-            '사건으로 돌아가기',
-            'Bumalik sa kaso',
-          ),
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.canPop() ? context.pop() : context.go(path),
-        ),
-        title: Text(words(context, 'Graph', '관계도', 'Graph')),
-      ),
+      appBar: widget.homeTitle != null
+          ? AppBar(
+              key: const Key('home-bar'),
+              backgroundColor: b.canvas,
+              foregroundColor: b.text,
+              elevation: 0,
+              automaticallyImplyLeading: false,
+              titleSpacing: 18,
+              title: Text(
+                widget.homeTitle!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: display(22).copyWith(color: b.text),
+              ),
+              actions: [...widget.homeActions, const SizedBox(width: 6)],
+            )
+          : AppBar(
+              backgroundColor: b.canvas,
+              foregroundColor: b.text,
+              elevation: 0,
+              leading: IconButton(
+                tooltip: words(
+                  context,
+                  'Back to the case',
+                  '사건으로 돌아가기',
+                  'Bumalik sa kaso',
+                ),
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () =>
+                    context.canPop() ? context.pop() : context.go(path),
+              ),
+              title: Text(words(context, 'Graph', '관계도', 'Graph')),
+            ),
       body: SafeArea(
         child: Stack(
           key: _stage,
