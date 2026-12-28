@@ -117,6 +117,9 @@ class CaseIntake {
       leftToday = json['updates'] is Map && json['updates']['leftToday'] is int
           ? json['updates']['leftToday'] as int
           : 0,
+      budgetReached = json['updates'] is Map
+          ? json['updates']['budgetReached'] == true
+          : false,
       summary = (json['summary'] as String?)?.trim(),
       people = [for (final p in _rows(json['people'])) IntakePerson.from(p)],
       timeline = [for (final e in _rows(json['timeline'])) IntakeEvent.from(e)],
@@ -153,6 +156,10 @@ class CaseIntake {
   final DateTime? generatedAt;
   final bool updatesAllowed;
   final int leftToday;
+
+  /// The case has used its AI budget: the API refuses Update (402) and starts no automatic
+  /// re-read (client#443). False from an API older than that.
+  final bool budgetReached;
   final String? summary;
   final List<IntakePerson> people;
   final List<IntakeEvent> timeline;
@@ -1300,8 +1307,6 @@ class ReadinessBanner extends StatelessWidget {
     final left = total - met;
     // KR has no daily limit on updates, so there's no count to show or run out of.
     final unlimited = tenant == 'KR';
-    final canUpdate =
-        intake.updatesAllowed && (unlimited || intake.leftToday > 0);
     String name(Criterion c) =>
         fromApi || !ko ? c.label : _basicsKo[c.label] ?? c.label;
 
@@ -1431,7 +1436,6 @@ class ReadinessBanner extends StatelessWidget {
             const SizedBox(height: 16),
             _Freshness(
               intake: intake,
-              canUpdate: canUpdate,
               unlimited: unlimited,
               updating: updating,
               onUpdate: onUpdate,
@@ -1452,16 +1456,44 @@ class ReadinessBanner extends StatelessWidget {
   }
 }
 
+/// What the Update button beside a stale overview says (client#443, as the web's updateControl).
+enum IntakeUpdateLabel { updating, update, count, noneLeft, budgetReached }
+
+/// "No updates left today" only when today's count is really used up: a run already going
+/// (`updatesAllowed` false) disables the button without claiming the client ran out. A case past
+/// its AI budget says so, since the API would refuse the press and starts no update by itself.
+/// KR has neither a daily count nor a budget.
+({bool enabled, IntakeUpdateLabel label}) intakeUpdateControl(
+  CaseIntake intake, {
+  required bool unlimited,
+  required bool updating,
+}) {
+  final budgetReached = !unlimited && intake.budgetReached;
+  final noneLeft = !unlimited && intake.leftToday <= 0;
+  final label = updating
+      ? IntakeUpdateLabel.updating
+      : unlimited
+      ? IntakeUpdateLabel.update
+      : budgetReached
+      ? IntakeUpdateLabel.budgetReached
+      : noneLeft
+      ? IntakeUpdateLabel.noneLeft
+      : IntakeUpdateLabel.count;
+  return (
+    enabled: !updating && intake.updatesAllowed && !noneLeft && !budgetReached,
+    label: label,
+  );
+}
+
 class _Freshness extends StatelessWidget {
   const _Freshness({
     required this.intake,
-    required this.canUpdate,
     required this.unlimited,
     required this.updating,
     required this.onUpdate,
   });
   final CaseIntake intake;
-  final bool canUpdate, unlimited, updating;
+  final bool unlimited, updating;
   final VoidCallback onUpdate;
   @override
   Widget build(BuildContext context) {
@@ -1494,6 +1526,11 @@ class _Freshness extends StatelessWidget {
           ),
         );
       case 'STALE':
+        final control = intakeUpdateControl(
+          intake,
+          unlimited: unlimited,
+          updating: updating,
+        );
         return Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
@@ -1515,19 +1552,23 @@ class _Freshness extends StatelessWidget {
             ),
             OutlinedButton(
               key: const ValueKey('intake-update'),
-              onPressed: updating || !canUpdate ? null : onUpdate,
-              child: Text(
-                updating
-                    ? t('Updating…', '업데이트 중…')
-                    : unlimited
-                    ? t('Update', '업데이트')
-                    : canUpdate
-                    ? t(
-                        'Update · ${intake.leftToday} left today',
-                        '업데이트 · 오늘 ${intake.leftToday}회 남음',
-                      )
-                    : t('No updates left today', '오늘 이용 가능한 업데이트를 모두 사용했습니다.'),
-              ),
+              onPressed: control.enabled ? onUpdate : null,
+              child: Text(switch (control.label) {
+                IntakeUpdateLabel.updating => t('Updating…', '업데이트 중…'),
+                IntakeUpdateLabel.update => t('Update', '업데이트'),
+                IntakeUpdateLabel.budgetReached => t(
+                  'This case’s AI limit is used up',
+                  '이 사건의 AI 사용 한도를 모두 사용했습니다.',
+                ),
+                IntakeUpdateLabel.noneLeft => t(
+                  'No updates left today',
+                  '오늘 이용 가능한 업데이트를 모두 사용했습니다.',
+                ),
+                IntakeUpdateLabel.count => t(
+                  'Update · ${intake.leftToday} left today',
+                  '업데이트 · 오늘 ${intake.leftToday}회 남음',
+                ),
+              }),
             ),
           ],
         );

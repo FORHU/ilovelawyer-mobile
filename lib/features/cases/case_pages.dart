@@ -33,6 +33,13 @@ import 'lawyer_invite.dart';
 import 'timeline_events.dart';
 import 'case_repository.dart';
 
+/// The intake overview (readiness, the AI's sections, Update) is read from the interview, so it
+/// shows wherever the site's interview is open: every site today, PH included, as on the web
+/// (sites.ts `intakeChat`, overview.desktop/mobile, readiness-banner.tsx; client#443). It used to
+/// follow the web's `additionalAi`, which PH doesn't have, and left PH with no overview at all.
+bool intakeOverviewOpen(String tenant) =>
+    const {'UK', 'PH', 'KR'}.contains(tenant);
+
 /// A case's date as the design writes it: "5 Dec 2026", or "2026년 12월 5일" in Korean.
 String caseDate(BuildContext context, DateTime at) {
   final locale = Localizations.localeOf(context).languageCode;
@@ -920,8 +927,7 @@ class CaseDetails extends StatelessWidget {
             final place = c.placeLabel(korean: ko);
             final b = Brand.of(context);
             final path = '/cases/${Uri.encodeComponent(id)}';
-            // The intake overview is the AI's work: not where the AI isn't open (PH today).
-            final aiOpen = tenant != 'PH';
+            final aiOpen = intakeOverviewOpen(tenant);
             final host = CaseTourHost.maybeOf(context);
             List<TourStep> tourSteps() =>
                 caseTourSteps(ko: ko, ai: aiOpen, lawyers: tenant != 'PH');
@@ -1205,8 +1211,7 @@ class _OverviewTabState extends State<_OverviewTab> {
     final tenant = widget.tenant;
     final ko = korean(context);
     final path = '/cases/${Uri.encodeComponent(id)}';
-    // The intake overview is the AI's work: not where the AI isn't open (PH today).
-    final aiOpen = tenant != 'PH';
+    final aiOpen = intakeOverviewOpen(tenant);
     final session = widget.session;
     final details = CaseDetailsCard(
       item: c,
