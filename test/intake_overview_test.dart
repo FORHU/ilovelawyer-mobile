@@ -55,13 +55,18 @@ Json intake({
   String? summary = 'You were dismissed after raising a pay complaint.',
   bool allowed = true,
   int leftToday = 2,
+  bool budgetReached = false,
 }) => {
   'status': status,
   'generatedAt': DateTime.now()
       .subtract(const Duration(minutes: 5))
       .toUtc()
       .toIso8601String(),
-  'updates': {'allowed': allowed, 'leftToday': leftToday},
+  'updates': {
+    'allowed': allowed,
+    'leftToday': leftToday,
+    'budgetReached': budgetReached,
+  },
   'summary': summary,
   'people': [
     {
@@ -330,6 +335,48 @@ void main() {
     expect(find.text('Update'), findsOneWidget);
   });
 
+  testWidgets(
+    'a run already going disables Update without saying none are left (client#443)',
+    (tester) async {
+      await show(
+        tester,
+        Api({'GET $intakePath': intake(status: 'STALE', allowed: false)}),
+      );
+      expect(find.text('No updates left today'), findsNothing);
+      expect(find.text('Update · 2 left today'), findsOneWidget);
+      expect(
+        tester
+            .widget<OutlinedButton>(find.byKey(const ValueKey('intake-update')))
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
+  testWidgets('a case past its AI budget says so instead of offering Update', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      Api({'GET $intakePath': intake(status: 'STALE', budgetReached: true)}),
+    );
+    expect(find.text('This case’s AI limit is used up'), findsOneWidget);
+    expect(
+      tester
+          .widget<OutlinedButton>(find.byKey(const ValueKey('intake-update')))
+          .onPressed,
+      isNull,
+    );
+
+    // KR has no budget.
+    await show(
+      tester,
+      Api({'GET $intakePath': intake(status: 'STALE', budgetReached: true)}),
+      tenant: 'KR',
+    );
+    expect(find.text('Update'), findsOneWidget);
+  });
+
   testWidgets('while the overview is written, empty sections wait for it', (
     tester,
   ) async {
@@ -446,15 +493,18 @@ void main() {
       expect(find.textContaining('It isn’t legal advice.'), findsOneWidget);
     });
 
-    testWidgets('PH, where the AI is not open, shows none of it', (
-      tester,
-    ) async {
-      final api = await page(tester, 'PH');
-      expect(find.byKey(const ValueKey('intake-overview')), findsNothing);
-      expect(find.byKey(const ValueKey('intake-readiness')), findsNothing);
-      expect(api.calls, isNot(contains('GET $intakePath')));
-      expect(find.byKey(const ValueKey('case-timeline')), findsOneWidget);
-    });
+    testWidgets(
+      'PH shows readiness, the sections and the timeline, as on the web (client#443)',
+      (tester) async {
+        final api = await page(tester, 'PH');
+        expect(find.byKey(const ValueKey('intake-overview')), findsOneWidget);
+        expect(find.byKey(const ValueKey('intake-readiness')), findsOneWidget);
+        expect(api.calls, contains('GET $intakePath'));
+        expect(find.text('Case draft'), findsOneWidget);
+        expect(find.byKey(const ValueKey('case-timeline')), findsOneWidget);
+        expect(find.byKey(const ValueKey('intake-continue')), findsOneWidget);
+      },
+    );
     testWidgets('shows the Graph tab once the case has a graph', (
       tester,
     ) async {
@@ -575,15 +625,14 @@ void main() {
       },
     );
 
-    testWidgets('PH opens its case details and says it isn’t legal advice', (
+    testWidgets('PH says the overview isn’t legal advice, as UK does', (
       tester,
     ) async {
       await page(tester, 'PH');
-      expect(find.text('Your side'), findsOneWidget);
       expect(find.text('Part of the UK'), findsNothing);
       expect(
         find.text(
-          'This is what you’ve told us about your case so far. It isn’t legal advice.',
+          'This is what we’ve gathered from you so far, to help a lawyer get up to speed quickly. It isn’t legal advice.',
         ),
         findsOneWidget,
       );
