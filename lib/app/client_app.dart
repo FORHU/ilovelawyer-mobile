@@ -813,7 +813,8 @@ class _ClientAppState extends State<ClientApp> {
     final registrar = PushRegistrar(
       messaging: messaging,
       request: session.request,
-      account: () => session.signedIn &&
+      account: () =>
+          session.signedIn &&
               session.tenantCode != null &&
               session.userId != null
           ? (session.tenantCode!, session.userId!)

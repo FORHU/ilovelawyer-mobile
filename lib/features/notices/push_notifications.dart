@@ -110,6 +110,11 @@ class FirebasePushMessaging implements PushMessaging {
 
   FirebaseMessaging get _fcm => FirebaseMessaging.instance;
 
+  // The token calls below are deprecated in favour of registering by Firebase Installation ID
+  // (register, onRegistered, unregister). The API's PushSvc sends to FCM registration tokens, and
+  // turning on FID registration turns the token calls off, so the app stays on tokens until the
+  // API sends by FID.
+
   static PushData _data(RemoteMessage m) => {
     for (final e in m.data.entries)
       if (e.value != null) e.key: '${e.value}',
@@ -123,8 +128,10 @@ class FirebasePushMessaging implements PushMessaging {
   }
 
   @override
+  // ignore: deprecated_member_use
   Future<String?> token() => _fcm.getToken();
   @override
+  // ignore: deprecated_member_use
   Stream<String> get tokenRefresh => _fcm.onTokenRefresh;
   @override
   Stream<PushData> get foreground => FirebaseMessaging.onMessage.map(_data);
@@ -142,6 +149,7 @@ class FirebasePushMessaging implements PushMessaging {
   @override
   Future<void> unsubscribe(String topic) => _fcm.unsubscribeFromTopic(topic);
   @override
+  // ignore: deprecated_member_use
   Future<void> deleteToken() => _fcm.deleteToken();
 }
 
