@@ -34,7 +34,7 @@ class Chat {
       });
       return {'messageId': 'u'};
     }
-    if (path.endsWith('/messages')) {
+    if (path.endsWith('/messages?account=true')) {
       return {'replying': false, 'messages': messages};
     }
     if (path.endsWith('/intake')) {
