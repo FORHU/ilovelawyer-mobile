@@ -58,8 +58,21 @@ AttachmentStatus statusOf(Object? status) => switch (status) {
 /// The file types the app offers for a case, as the web's DOCUMENT_ACCEPT: the API may take
 /// fewer (GET /client/limits), never more.
 const offeredExtensions = [
-  'pdf', 'doc', 'docx', 'xlsx', 'txt', 'jpg', 'jpeg', 'png', 'webp', 'heic',
-  'mp3', 'm4a', 'wav', 'mp4', 'webm',
+  'pdf',
+  'doc',
+  'docx',
+  'xlsx',
+  'txt',
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'heic',
+  'mp3',
+  'm4a',
+  'wav',
+  'mp4',
+  'webm',
 ];
 
 String _extensionOf(String name) {
@@ -129,23 +142,26 @@ class ChatAttachments extends ChangeNotifier {
 
   /// The types this case takes: the app's, as far as the API accepts them. Read once; when the
   /// API can't say, the app's own (the API still checks).
-  Future<List<String>> types() => _types ??= request('GET', '/client/limits').then(
-    (v) {
-      final list = v is Map && v['upload'] is Map
-          ? v['upload']['extensions']
-          : null;
-      if (list is! List) return offeredExtensions;
-      final taken = {...list.whereType<String>().map((e) => e.toLowerCase())};
-      return [
-        for (final e in offeredExtensions)
-          if (taken.contains(e)) e,
-      ];
-    },
-    onError: (_) {
-      _types = null;
-      return offeredExtensions;
-    },
-  );
+  Future<List<String>> types() =>
+      _types ??= request('GET', '/client/limits').then(
+        (v) {
+          final list = v is Map && v['upload'] is Map
+              ? v['upload']['extensions']
+              : null;
+          if (list is! List) return offeredExtensions;
+          final taken = {
+            ...list.whereType<String>().map((e) => e.toLowerCase()),
+          };
+          return [
+            for (final e in offeredExtensions)
+              if (taken.contains(e)) e,
+          ];
+        },
+        onError: (_) {
+          _types = null;
+          return offeredExtensions;
+        },
+      );
 
   /// Splits picked files into those the case takes and the names of those it won't, so a file
   /// is turned away before it uploads, as the Documents tab and the web's Interview do.
@@ -154,16 +170,11 @@ class ChatAttachments extends ChangeNotifier {
   ) async {
     final allowed = await types();
     final accepted = <XFile>[];
-    final refused = <String>[];
+    final refused = <XFile>[];
     for (final f in files) {
-      (allowed.contains(_extensionOf(f.name)) ? accepted : refused).add(
-        f,
-      );
+      (allowed.contains(_extensionOf(f.name)) ? accepted : refused).add(f);
     }
-    return (
-      accepted: accepted,
-      refused: [for (final f in refused) f.name],
-    );
+    return (accepted: accepted, refused: [for (final f in refused) f.name]);
   }
 
   /// Uploads [files] (as many as there's room for); returns how many were left out.
