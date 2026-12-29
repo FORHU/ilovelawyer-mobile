@@ -737,6 +737,8 @@ class _MyCasesState extends State<MyCases> {
                           c.title,
                           c.notes,
                           ...c.areas,
+                          // The other side, entered or named by the overview (#928).
+                          ...c.otherPartyNames,
                         ].any((value) => value.toLowerCase().contains(query)),
                       )
                       .toList();
