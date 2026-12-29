@@ -28,15 +28,12 @@ void main() {
   });
 
   test('confirms every ticked date as events', () {
-    expect(
-      proofDateConfirmation(suggestedProofDates(draft), draft),
-      {
-        'events': [
-          {'date': '2026-04-07', 'purpose': 'Deposit paid'},
-          {'date': '2026-05-01', 'purpose': 'Tenancy ended'},
-        ],
-      },
-    );
+    expect(proofDateConfirmation(suggestedProofDates(draft), draft), {
+      'events': [
+        {'date': '2026-04-07', 'purpose': 'Deposit paid'},
+        {'date': '2026-05-01', 'purpose': 'Tenancy ended'},
+      ],
+    });
     expect(proofDateConfirmation(const [], draft), {'eventDate': null});
     expect(
       proofDateConfirmation([(date: '2020-01-01', purpose: 'Gone')], draft),

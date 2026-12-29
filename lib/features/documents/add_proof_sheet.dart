@@ -164,7 +164,9 @@ class _AddProofState extends State<AddProofSheet> {
       // Only the ticks the files still offer stay.
       for (final id in [...dates.keys]) {
         final draft = drafts.where((d) => d['id'] == id).firstOrNull;
-        final kept = draft == null ? const <ProofDate>[] : stillOffered(dates[id], draft);
+        final kept = draft == null
+            ? const <ProofDate>[]
+            : stillOffered(dates[id], draft);
         if (kept.isEmpty) {
           dates.remove(id);
         } else {
