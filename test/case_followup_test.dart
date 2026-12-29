@@ -564,6 +564,9 @@ void main() {
         if (path.endsWith('/evidence-suggestions')) return {'suggestions': []};
         if (path.endsWith('/confirm')) {
           expect(body, {
+            'events': [
+              {'date': '2025-12-04', 'purpose': 'Letter received'},
+            ],
             'eventDate': '2025-12-04',
             'eventPurpose': 'Letter received',
           });

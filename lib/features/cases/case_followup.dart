@@ -932,7 +932,7 @@ class CaseProof extends StatefulWidget {
 
 class _ProofState extends State<CaseProof> {
   List<Json> docs = [], drafts = [], suggestions = [];
-  final dates = <String, ProofDate?>{};
+  final dates = <String, List<ProofDate>>{};
   bool busy = false, loaded = false, finished = false;
   bool suggestionsFailed = false, loadingSuggestions = false;
   int suggestionGeneration = 0;
@@ -1122,7 +1122,7 @@ class _ProofState extends State<CaseProof> {
             (seen) =>
                 seen['id'] == d['id'] &&
                 seen['note'] == d['note'] &&
-                suggestedProofDate(seen) == suggestedProofDate(d),
+                sameProofDates(seen, d),
           ),
         )) {
       await refresh();
@@ -1643,7 +1643,8 @@ class _ProofState extends State<CaseProof> {
     final kr = widget.tenant == 'KR';
     final b = Brand.of(context);
     if (finished) {
-      final missing = suggestions.where((s) => s['state'] != 'ADDED').length;
+      // Only what the client said they don't have: one they just haven't added says nothing (api#930).
+      final missing = suggestions.where((s) => s['state'] == 'DISMISSED').length;
       final proof = docs.length + drafts.length;
       return _FollowupFrame(
         id: widget.caseId,

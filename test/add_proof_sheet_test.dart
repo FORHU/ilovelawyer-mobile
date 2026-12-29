@@ -227,7 +227,13 @@ void main() {
       expect(
         confirmed,
         select
-            ? {'eventDate': '2026-04-07', 'eventPurpose': 'Deposit paid'}
+            ? {
+                'events': [
+                  {'date': '2026-04-07', 'purpose': 'Deposit paid'},
+                ],
+                'eventDate': '2026-04-07',
+                'eventPurpose': 'Deposit paid',
+              }
             : {'eventDate': null},
       );
       expect(find.text('Receipt.pdf'), findsNothing);
