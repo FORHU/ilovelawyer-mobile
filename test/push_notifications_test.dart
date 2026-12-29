@@ -64,20 +64,23 @@ void main() {
     arrived = 0;
   });
 
-  test('registers the phone for the signed-in client and their market', () async {
-    final r = registrar();
-    await r.start();
-    expect(calls, ['PUT /client/push-devices']);
-    expect(bodies.single, {
-      'installationId': '7f0c2a1e-6d1b-4c55-9d2e-3c7a3e2b1f00',
-      'token': 'fcm-token-0123456789-abcdef',
-      'platform': 'ANDROID',
-      'locale': 'ko',
-    });
-    expect(messaging.topics, {'kr-clients'});
-    await r.sync();
-    expect(calls.length, 1);
-  });
+  test(
+    'registers the phone for the signed-in client and their market',
+    () async {
+      final r = registrar();
+      await r.start();
+      expect(calls, ['PUT /client/push-devices']);
+      expect(bodies.single, {
+        'installationId': '7f0c2a1e-6d1b-4c55-9d2e-3c7a3e2b1f00',
+        'token': 'fcm-token-0123456789-abcdef',
+        'platform': 'ANDROID',
+        'locale': 'ko',
+      });
+      expect(messaging.topics, {'kr-clients'});
+      await r.sync();
+      expect(calls.length, 1);
+    },
+  );
 
   test('registers nothing when the client turns notifications down', () async {
     messaging.allow = false;
@@ -90,8 +93,10 @@ void main() {
     final r = registrar();
     await r.start();
     await r.signOut();
-    expect(calls.last,
-        'DELETE /client/push-devices/7f0c2a1e-6d1b-4c55-9d2e-3c7a3e2b1f00');
+    expect(
+      calls.last,
+      'DELETE /client/push-devices/7f0c2a1e-6d1b-4c55-9d2e-3c7a3e2b1f00',
+    );
     expect(messaging.topics, isEmpty);
     expect(messaging.deleted, isTrue);
   });
@@ -99,23 +104,50 @@ void main() {
   test('a tap opens only an app page, and only for this client', () async {
     final r = registrar();
     await r.start();
-    messaging.openedEvents.add({'link': '/cases/c1?tab=lawyer', 'tenant': 'KR', 'userId': 'u1'});
-    messaging.openedEvents.add({'link': 'https://evil.example', 'tenant': 'KR', 'userId': 'u1'});
-    messaging.openedEvents.add({'link': '/cases/c2', 'tenant': 'KR', 'userId': 'someone-else'});
+    messaging.openedEvents.add({
+      'link': '/cases/c1?tab=lawyer',
+      'tenant': 'KR',
+      'userId': 'u1',
+    });
+    messaging.openedEvents.add({
+      'link': 'https://evil.example',
+      'tenant': 'KR',
+      'userId': 'u1',
+    });
+    messaging.openedEvents.add({
+      'link': '/cases/c2',
+      'tenant': 'KR',
+      'userId': 'someone-else',
+    });
     await Future<void>.delayed(Duration.zero);
     expect(opened, ['/cases/c1?tab=lawyer', '/cases']);
   });
 
-  test('a notices broadcast asks for the notices again; a notice rings the bell', () async {
-    final r = registrar();
-    await r.start();
-    messaging.foregroundEvents.add({'type': 'notices-changed', 'kind': 'privacy', 'tenant': 'KR'});
-    messaging.foregroundEvents.add({'type': 'notices-changed', 'kind': 'ai', 'tenant': 'PH'});
-    messaging.foregroundEvents.add({'type': 'KR_CONSULTATION_APPROVED', 'tenant': 'KR', 'userId': 'u1'});
-    await Future<void>.delayed(Duration.zero);
-    expect(notices, ['privacy']);
-    expect(arrived, 1);
-  });
+  test(
+    'a notices broadcast asks for the notices again; a notice rings the bell',
+    () async {
+      final r = registrar();
+      await r.start();
+      messaging.foregroundEvents.add({
+        'type': 'notices-changed',
+        'kind': 'privacy',
+        'tenant': 'KR',
+      });
+      messaging.foregroundEvents.add({
+        'type': 'notices-changed',
+        'kind': 'ai',
+        'tenant': 'PH',
+      });
+      messaging.foregroundEvents.add({
+        'type': 'KR_CONSULTATION_APPROVED',
+        'tenant': 'KR',
+        'userId': 'u1',
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(notices, ['privacy']);
+      expect(arrived, 1);
+    },
+  );
 
   test('the notification that started the app opens its page', () async {
     messaging.first = {'link': '/settings', 'tenant': 'KR', 'userId': 'u1'};
