@@ -195,8 +195,13 @@ class CaseDrafts extends ChangeNotifier {
 
   SavedCaseDraft? byId(String? id) => id == null ? null : _drafts[id];
 
+  /// Every path here is joined with the platform's own separator: a folder's listing gives its
+  /// entries that way, and a copy's name is read from the last part of its path (a backslash
+  /// apart on Windows, a slash on a phone).
+  static final _sep = Platform.pathSeparator;
+
   Future<Directory> _root() async =>
-      Directory('${(await _folder()).path}/case_drafts');
+      Directory('${(await _folder()).path}${_sep}case_drafts');
 
   /// Follows the session: signing out, or another account, deletes the last account's drafts.
   Future<void> sync(String? account) async {
@@ -267,7 +272,7 @@ class CaseDrafts extends ChangeNotifier {
     final run = _writes.then((_) async {
       if (generation != _generation) return;
       try {
-        final folder = Directory('${(await _root()).path}/${draft.id}');
+        final folder = Directory('${(await _root()).path}$_sep${draft.id}');
         await folder.create(recursive: true);
         final kept = <(String, String)>[];
         final used = <String>{};
@@ -282,14 +287,14 @@ class CaseDrafts extends ChangeNotifier {
         for (final file in picked) {
           var path = file.path;
           if (!isCopy(file)) {
-            while (taken.contains('${folder.path}/$slotNo')) {
+            while (taken.contains('${folder.path}$_sep$slotNo')) {
               slotNo++;
             }
-            final slot = Directory('${folder.path}/$slotNo');
+            final slot = Directory('${folder.path}$_sep$slotNo');
             taken.add(slot.path);
             await slot.create();
             final safe = file.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-            path = '${slot.path}/${safe.isEmpty ? 'file' : safe}';
+            path = '${slot.path}$_sep${safe.isEmpty ? 'file' : safe}';
             final sink = File(path).openWrite();
             try {
               await sink.addStream(file.openRead());
@@ -356,7 +361,7 @@ class CaseDrafts extends ChangeNotifier {
     final had = _drafts.remove(id) != null;
     if (had) notifyListeners();
     try {
-      final folder = Directory('${(await _root()).path}/$id');
+      final folder = Directory('${(await _root()).path}$_sep$id');
       if (await folder.exists()) await folder.delete(recursive: true);
       final account = _account;
       if (had && account != null) await _persist(account);

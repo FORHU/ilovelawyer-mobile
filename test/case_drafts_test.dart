@@ -54,9 +54,11 @@ void main() {
   });
 
   CaseDrafts store() => CaseDrafts(folder: () async => temp);
-  Directory root() => Directory('${temp.path}/case_drafts');
+  // Joined as the drafts join them: a file's name is read from the last part of its path.
+  final sep = Platform.pathSeparator;
+  Directory root() => Directory('${temp.path}${sep}case_drafts');
   Future<XFile> pick(String name, String text) async {
-    final f = File('${picks.path}/$name');
+    final f = File('${picks.path}$sep$name');
     await f.writeAsString(text);
     return XFile(f.path, name: name);
   }
@@ -94,12 +96,12 @@ void main() {
       expect(back.people, [('Mr Lee', 'Opposing party')]);
       expect(back.region, 'England');
       expect(back.files.single.$2, 'receipt.pdf');
-      expect(back.files.single.$1, startsWith('${root().path}/d1/'));
+      expect(back.files.single.$1, startsWith('${root().path}${sep}d1$sep'));
       expect(await File(back.files.single.$1).readAsString(), 'paid 900');
 
       await again.delete('d1');
       expect(again.all, isEmpty);
-      expect(await Directory('${root().path}/d1').exists(), isFalse);
+      expect(await Directory('${root().path}${sep}d1').exists(), isFalse);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString(CaseDrafts.storageKey), isNull);
     },
@@ -114,7 +116,7 @@ void main() {
     // New case passes back the copies it was given, minus the one taken out.
     await drafts.save(draft('d1'), [kept.first]);
     final files = await Directory(
-      '${root().path}/d1',
+      '${root().path}${sep}d1',
     ).list(recursive: true).where((e) => e is File).toList();
     expect(files, hasLength(1));
     expect(drafts.byId('d1')!.files.single.$2, 'a.pdf');
@@ -140,7 +142,7 @@ void main() {
       [],
     );
     expect(drafts.all, isEmpty);
-    expect(await Directory('${root().path}/d1').exists(), isFalse);
+    expect(await Directory('${root().path}${sep}d1').exists(), isFalse);
   });
 
   test('another account never sees a draft', () async {
@@ -194,7 +196,7 @@ void main() {
       final next = store();
       await next.sync('UK/1');
       expect(next.all.map((d) => d.id), ['d2']);
-      expect(await Directory('${root().path}/d1').exists(), isFalse);
+      expect(await Directory('${root().path}${sep}d1').exists(), isFalse);
     },
   );
 

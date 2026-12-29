@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -98,7 +99,10 @@ void main() {
               XFile.fromData(
                 Uint8List.fromList([1, 2, 3]),
                 name: 'may.pdf',
-                path: '/files/may.pdf',
+                // XFile.fromData names a file from its path, split on the platform's own
+                // separator.
+                path:
+                    '${Platform.pathSeparator}files${Platform.pathSeparator}may.pdf',
                 mimeType: 'application/pdf',
               ),
             ],

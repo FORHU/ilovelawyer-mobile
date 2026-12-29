@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -11,10 +12,15 @@ import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
 
 final origin = Uri.parse('https://api.example.test/api');
 
+/// A picked file's path. On a phone or a desktop, XFile.fromData takes its name from the path's
+/// last part, split on the platform's own separator, and leaves out the name it was given.
+String pickedPath(String name) =>
+    '${Platform.pathSeparator}files${Platform.pathSeparator}$name';
+
 XFile tenBytes([String name = 'video.mp4']) => XFile.fromData(
   Uint8List.fromList(List.generate(10, (i) => i)),
   name: name,
-  path: '/files/$name',
+  path: pickedPath(name),
   mimeType: 'video/mp4',
 );
 
@@ -281,7 +287,7 @@ void main() {
             XFile.fromData(
               Uint8List.fromList([1, 2]),
               name: 'note.txt',
-              path: '/files/note.txt',
+              path: pickedPath('note.txt'),
               mimeType: 'text/plain',
             ),
           ],
