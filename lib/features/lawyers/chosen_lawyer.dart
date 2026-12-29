@@ -350,7 +350,9 @@ class _ChosenLawyerCardState extends State<ChosenLawyerCard> {
       kept: widget.kept,
     );
     if (step == ChosenLawyerHandOver.forget) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => lawyers?.forget(caseId));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => lawyers?.forget(caseId),
+      );
       return;
     }
     final choose = widget.choose;
@@ -364,7 +366,8 @@ class _ChosenLawyerCardState extends State<ChosenLawyerCard> {
       choose(held!.id).then(
         (_) => lawyers?.forget(caseId),
         onError: (Object e) {
-          if (e is ApiException && (e.statusCode == 404 || e.statusCode == 409)) {
+          if (e is ApiException &&
+              (e.statusCode == 404 || e.statusCode == 409)) {
             lawyers?.forget(caseId);
           }
         },
