@@ -33,6 +33,7 @@ import '../features/session/session_controller.dart';
 import '../features/session/session_sign_in_page.dart';
 import '../features/notices/approval_alerts.dart';
 import '../features/notices/client_notices.dart';
+import '../features/notices/push_notifications.dart';
 import '../features/support/support_engine.dart';
 import '../features/tour/client_tour.dart';
 import '../core/app_socket.dart';
@@ -214,6 +215,8 @@ class _ClientAppState extends State<ClientApp> {
   }
 
   Future<void> leaveAccount() async {
+    // While the session can still ask: this phone stops getting this client's notifications.
+    await push?.signOut();
     final cleanup = session.signOut();
     router.go('/');
     await cleanup;
@@ -291,6 +294,7 @@ class _ClientAppState extends State<ClientApp> {
     );
     graphs = GraphRepository(session.request);
     graphTabs = GraphAvailability(graphs);
+    if (native && !kIsWeb) unawaited(startPush());
     if (native) session.restore();
     live?.sync();
     router = GoRouter(
@@ -797,8 +801,44 @@ class _ClientAppState extends State<ClientApp> {
     );
   }
 
+  /// Push notifications, when this build has Firebase (see push_notifications.dart).
+  PushRegistrar? push;
+
+  /// Bumped when a push says the market's notices changed.
+  final noticesChanged = ValueNotifier(0);
+
+  Future<void> startPush() async {
+    final messaging = await FirebasePushMessaging.start();
+    if (messaging == null || !mounted) return;
+    final registrar = PushRegistrar(
+      messaging: messaging,
+      request: session.request,
+      account: () => session.signedIn &&
+              session.tenantCode != null &&
+              session.userId != null
+          ? (session.tenantCode!, session.userId!)
+          : null,
+      locale: () => session.tenantCode == 'KR'
+          ? nativePreferences.koreanLocale.languageCode
+          : 'en',
+      // The app has no notifications page: the bell is on the cases.
+      onOpen: (link) =>
+          router.go(link.startsWith('/notifications') ? '/cases' : link),
+      onNoticesChanged: (_) => noticesChanged.value++,
+      onNotification: () => unawaited(approvalAlerts.refresh()),
+    );
+    push = registrar;
+    session.addListener(registrar.sync);
+    await registrar.start();
+  }
+
   @override
   void dispose() {
+    if (push case final registrar?) {
+      session.removeListener(registrar.sync);
+      registrar.dispose();
+    }
+    noticesChanged.dispose();
     clearIntake();
     session.removeListener(checkAccount);
     approvalAlerts.dispose();
@@ -839,6 +879,7 @@ class _ClientAppState extends State<ClientApp> {
             builder: (context, child) {
               final notices = ClientNotices(
                 session: session,
+                recheck: noticesChanged,
                 openPath: (path) => router.push(path),
                 child: child ?? const SizedBox.shrink(),
               );

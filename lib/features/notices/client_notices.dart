@@ -69,6 +69,7 @@ class ClientNotices extends StatefulWidget {
     required this.openPath,
     this.privacyVersion = bundledPrivacyVersion,
     this.pollEvery = const Duration(seconds: 30),
+    this.recheck,
   });
   final SessionController session;
   final Widget child;
@@ -79,6 +80,10 @@ class ClientNotices extends StatefulWidget {
 
   /// How often a PH client's AI provider notices are checked for a change.
   final Duration pollEvery;
+
+  /// Fires when the API says the market's notices changed (a push to its topic): both are
+  /// checked again at once.
+  final Listenable? recheck;
   @override
   State<ClientNotices> createState() => _ClientNoticesState();
 }
@@ -98,13 +103,31 @@ class _ClientNoticesState extends State<ClientNotices>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.session.addListener(changed);
+    widget.recheck?.addListener(checkAgain);
     WidgetsBinding.instance.addPostFrameCallback((_) => changed());
+  }
+
+  @override
+  void didUpdateWidget(ClientNotices old) {
+    super.didUpdateWidget(old);
+    if (old.recheck != widget.recheck) {
+      old.recheck?.removeListener(checkAgain);
+      widget.recheck?.addListener(checkAgain);
+    }
+  }
+
+  void checkAgain() {
+    final now = account;
+    if (!mounted || now == null) return;
+    checkPrivacy(now);
+    if (widget.session.tenantCode == 'PH') checkAi();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.session.removeListener(changed);
+    widget.recheck?.removeListener(checkAgain);
     poll?.cancel();
     super.dispose();
   }
