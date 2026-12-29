@@ -28,52 +28,60 @@ void main() {
     expect(sent, ['en', 'ko', 'en']);
   });
 
-  Widget overview(CaseRepository repo, Locale locale, {VoidCallback? onTranslated}) =>
-      MaterialApp(
-        locale: locale,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: ListView(
-            children: [
-              IntakeOverview(
-                repo: repo,
-                caseId: 'c1',
-                tenant: 'KR',
-                pollEvery: const Duration(milliseconds: 50),
-                onOpenChat: () {},
-                onOpenDocument: (_, _) {},
-                onTranslated: onTranslated,
-              ),
-            ],
+  Widget overview(
+    CaseRepository repo,
+    Locale locale, {
+    VoidCallback? onTranslated,
+  }) => MaterialApp(
+    locale: locale,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(
+      body: ListView(
+        children: [
+          IntakeOverview(
+            repo: repo,
+            caseId: 'c1',
+            tenant: 'KR',
+            pollEvery: const Duration(milliseconds: 50),
+            onOpenChat: () {},
+            onOpenDocument: (_, _) {},
+            onTranslated: onTranslated,
           ),
-        ),
+        ],
+      ),
+    ),
+  );
+
+  testWidgets(
+    'says the Overview is being translated and reads it again until it is',
+    (tester) async {
+      var reads = 0, translated = 0;
+      final repo = CaseRepository((method, path, {body}) async {
+        reads++;
+        return {
+          'status': 'READY',
+          'summary': 'Deposit kept',
+          if (reads < 3) 'translation': 'PENDING',
+        };
+      });
+      await tester.pumpWidget(
+        overview(repo, const Locale('en'), onTranslated: () => translated++),
       );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Translating your overview…'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('intake-translation')), findsNothing);
+      expect(translated, 1);
+    },
+  );
 
-  testWidgets('says the Overview is being translated and reads it again until it is', (tester) async {
-    var reads = 0, translated = 0;
-    final repo = CaseRepository((method, path, {body}) async {
-      reads++;
-      return {
-        'status': 'READY',
-        'summary': 'Deposit kept',
-        if (reads < 3) 'translation': 'PENDING',
-      };
-    });
-    await tester.pumpWidget(
-      overview(repo, const Locale('en'), onTranslated: () => translated++),
-    );
-    await tester.pump();
-    await tester.pump();
-    expect(find.text('Translating your overview…'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('intake-translation')), findsNothing);
-    expect(translated, 1);
-  });
-
-  testWidgets('reads the Overview again after a language switch', (tester) async {
+  testWidgets('reads the Overview again after a language switch', (
+    tester,
+  ) async {
     final calls = <String>[];
     final repo = CaseRepository((method, path, {body}) async {
       calls.add('$method $path');
@@ -84,6 +92,9 @@ void main() {
     expect(calls.length, 1);
     await tester.pumpWidget(overview(repo, const Locale('en')));
     await tester.pumpAndSettle();
-    expect(calls, ['GET /client/cases/c1/intake', 'GET /client/cases/c1/intake']);
+    expect(calls, [
+      'GET /client/cases/c1/intake',
+      'GET /client/cases/c1/intake',
+    ]);
   });
 }
