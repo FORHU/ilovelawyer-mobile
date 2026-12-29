@@ -56,10 +56,16 @@ class _CaseTimelineState extends State<CaseTimeline> {
         ? Future.value(const <IntakeEvent>[])
         : widget.api
               .suggestions(widget.caseId)
-              .then<List<IntakeEvent>>((v) => v, onError: (_) => const []);
+              .then<List<IntakeEvent>>(
+                (v) => v,
+                onError: (_) => const <IntakeEvent>[],
+              );
     final evidence = widget.api
         .evidence(widget.caseId)
-        .then<List<EvidenceChoice>>((v) => v, onError: (_) => const []);
+        .then<List<EvidenceChoice>>(
+          (v) => v,
+          onError: (_) => const <EvidenceChoice>[],
+        );
     try {
       final events = await widget.api.events(widget.caseId);
       final results = (await suggestions, await evidence);

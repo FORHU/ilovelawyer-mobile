@@ -215,11 +215,18 @@ class _FolderPickerState extends State<_FolderPicker> {
     if (start == null) {
       load();
     } else {
-      widget.repo.folderPath(widget.caseId, start).then((path) {
-        if (!mounted) return;
-        trail = path;
-        load();
-      }, onError: (_) => load());
+      widget.repo
+          .folderPath(widget.caseId, start)
+          .then(
+            (path) {
+              if (!mounted) return;
+              trail = path;
+              load();
+            },
+            onError: (_) {
+              load();
+            },
+          );
     }
   }
 

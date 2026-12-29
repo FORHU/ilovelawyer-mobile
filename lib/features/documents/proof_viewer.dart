@@ -192,7 +192,10 @@ class _ProofViewerState extends State<ProofViewer> {
       final path = await widget.item.localPath!.call();
       final next = createProofPlayer(path);
       await next.initialize();
-      if (!mounted) return next.dispose();
+      if (!mounted) {
+        await next.dispose();
+        return;
+      }
       setState(() => player = next);
     } catch (e) {
       if (mounted) setState(() => failure = e);

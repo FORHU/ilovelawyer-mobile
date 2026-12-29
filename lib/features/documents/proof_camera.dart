@@ -71,7 +71,10 @@ class _ProofCameraState extends State<ProofCamera> with WidgetsBindingObserver {
         enableAudio: false,
       );
       await next.initialize();
-      if (!mounted) return next.dispose();
+      if (!mounted) {
+        await next.dispose();
+        return;
+      }
       setState(() => camera = next);
     } catch (_) {
       if (mounted) setState(() => unavailable = true);
