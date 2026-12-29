@@ -95,7 +95,6 @@ class FirebasePushMessaging implements PushMessaging {
             appId: config.appId,
             messagingSenderId: config.senderId,
             projectId: config.projectId,
-            iosBundleId: 'com.forhu.ilovelawyer',
           ),
         );
       }

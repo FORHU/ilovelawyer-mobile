@@ -257,6 +257,9 @@ class _ClientAppState extends State<ClientApp> {
     session = widget.session ?? SessionController.production();
     ApiClient.appLanguage = (tenant) =>
         tenant == 'KR' ? nativePreferences.koreanLocale.languageCode : 'en';
+    // Taken before the saved language is read back, so a KR client who chose English gets the
+    // cases read again once it is (the first ones may have gone out in Korean).
+    askedLanguage = nativePreferences.koreanLocale.languageCode;
     nativePreferences.restore();
     nativePreferences.addListener(languageSwitched);
     approvalAlerts = ApprovalAlerts(session.request);
@@ -806,7 +809,7 @@ class _ClientAppState extends State<ClientApp> {
   }
 
   /// The language last asked of the API, so a theme change doesn't reload the cases.
-  late String askedLanguage = nativePreferences.koreanLocale.languageCode;
+  late String askedLanguage;
 
   /// After the language switch (KR): the case list, case page and Overview are read again, since
   /// the API answers them in the app's language.

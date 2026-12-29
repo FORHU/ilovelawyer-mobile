@@ -35,7 +35,7 @@ The `android-signing` environment supplies `ANDROID_KEYSTORE_BASE64`, the three 
 
 ### Push notifications
 
-Pushes come from the API's `PushSvc` (FCM) through one Firebase project per tier, the same project as the API's `FIREBASE_SERVICE_ACCOUNT_BASE64`. Pass its values with `--dart-define=FIREBASE_API_KEY=…`, `FIREBASE_PROJECT_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_ANDROID_APP_ID` and `FIREBASE_IOS_APP_ID` (Project settings → Your apps; the Android app is `com.forhu.ilovelawyer`, the iOS bundle `com.forhu.ilovelawyer`). Without them push stays off, which is the case for tests and local runs. A signed-in phone registers at `PUT /client/push-devices` and subscribes to its market's topic (`kr-clients`, `uk-clients`, `ph-clients`); signing out removes it. iOS also needs the APNs key uploaded to the Firebase project and the Push Notifications capability on the App ID.
+Pushes come from the API's `PushSvc` (FCM) through one Firebase project per tier, the same project as the API's `FIREBASE_SERVICE_ACCOUNT_BASE64`. Pass its values with `--dart-define=FIREBASE_API_KEY=…`, `FIREBASE_PROJECT_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_ANDROID_APP_ID` and `FIREBASE_IOS_APP_ID` (Project settings → Your apps; the Android app is `com.forhu.ilovelawyer`, the iOS app is the Runner target's bundle ID, `com.ilovelawyer.ilovelawyerMobile` today). Without them push stays off, which is the case for tests and local runs. A signed-in phone registers at `PUT /client/push-devices` and subscribes to its market's topic (`kr-clients`, `uk-clients`, `ph-clients`); signing out removes it. iOS also needs the APNs key uploaded to the Firebase project and the Push Notifications capability on the App ID.
 
 ### Crash reporting
 
