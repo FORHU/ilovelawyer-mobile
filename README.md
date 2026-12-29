@@ -33,6 +33,10 @@ The output is `build/app/outputs/bundle/release/app-release.aab`. Compare its ce
 
 The `android-signing` environment supplies `ANDROID_KEYSTORE_BASE64`, the three `ANDROID_UPLOAD_*` password and alias secrets, the secret `MOBILE_GOOGLE_SERVER_CLIENT_ID` (the API's Web OAuth client ID, the same value as its `GOOGLE_CLIENT_ID`), and the variables `MOBILE_API_ORIGIN`, `CLIENT_WEB_TIER`, `MOBILE_TURNSTILE_SITE_KEY` (the client website's Turnstile site key), `SENTRY_DSN` (optional, the Sentry project's DSN for crash reporting) and `ANDROID_UPLOAD_CERT_SHA256` (uppercase hexadecimal fingerprint from the Play upload certificate). The `play-internal` environment supplies `PLAY_SERVICE_ACCOUNT_JSON` for a publisher authorized for this app. Restrict both environments to `main`. Signed artifacts expire after 14 days.
 
+### Push notifications
+
+Pushes come from the API's `PushSvc` (FCM) through one Firebase project per tier, the same project as the API's `FIREBASE_SERVICE_ACCOUNT_BASE64`. Pass its values with `--dart-define=FIREBASE_API_KEY=…`, `FIREBASE_PROJECT_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_ANDROID_APP_ID` and `FIREBASE_IOS_APP_ID` (Project settings → Your apps; the Android app is `com.forhu.ilovelawyer`, the iOS bundle `com.forhu.ilovelawyer`). Without them push stays off, which is the case for tests and local runs. A signed-in phone registers at `PUT /client/push-devices` and subscribes to its market's topic (`kr-clients`, `uk-clients`, `ph-clients`); signing out removes it. iOS also needs the APNs key uploaded to the Firebase project and the Push Notifications capability on the App ID.
+
 ### Crash reporting
 
 Pass `--dart-define=SENTRY_DSN=<dsn>` to report crashes and unhandled errors to Sentry, tagged with the `CLIENT_WEB_TIER` environment. Without it Sentry stays off, which is the case for tests and local runs. Reports carry no PII, screenshots, view hierarchy or request bodies.
