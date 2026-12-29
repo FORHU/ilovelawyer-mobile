@@ -18,6 +18,7 @@ import 'card_cluster.dart';
 import 'case_map.dart';
 import 'case_map_repository.dart';
 import 'chat_items.dart';
+import 'date_layout.dart';
 import 'document_card.dart';
 import 'document_graph.dart';
 import 'graph_labels.dart';
@@ -105,12 +106,16 @@ class CaseGraphPage extends StatefulWidget {
     this.packStore,
     this.homeTitle,
     this.homeActions = const [],
+    this.onHomeTitle,
   });
 
   /// Shown as Home: the case's name as the title, no back button, and [homeActions] in the
   /// bar. Null on the case's own graph screen.
   final String? homeTitle;
   final List<Widget> homeActions;
+
+  /// On Home with more than one active case: the title opens the case switcher.
+  final VoidCallback? onHomeTitle;
   final String caseId;
   final GraphRepository graphs;
   final DocumentsRepository documents;
@@ -201,6 +206,10 @@ class CaseGraphPageState extends State<CaseGraphPage> {
 
   /// The groups spaced for the room the canvas had when they were last arranged.
   ({Size room, double nodeSize, _Arranged arranged})? _arranged;
+
+  /// Whether the next arrangement opens By date's timeline on this week, as the prototype's map
+  /// opens with today in view. Set again whenever the dots move.
+  bool _focusToday = true;
 
   GraphPrefs get _prefs => widget.prefs ?? graphPrefs;
 
@@ -654,7 +663,30 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   Map<String, Offset>? _drawnPositions;
 
   void _setMapFilters(MapFilters filters) {
+    final framing = filters.today && !_mapFilters.today;
     setState(() => _mapFilters = filters);
+    if (framing) _frameToday();
+  }
+
+  /// Turning Today on takes the map to this week, as the prototype's Today does: By date's
+  /// timeline frames this week's group; any other grouping frames what's dated this week.
+  void _frameToday() {
+    final track = _arranged?.arranged.timeline;
+    if (track != null) {
+      _viewport.frame(track.focus, maxZoom: todayZoom);
+      return;
+    }
+    final map = _map, drawn = _drawnPositions;
+    if (map == null || drawn == null) return;
+    final out = applyMapFilters(map.items, const MapFilters(today: true), _now);
+    final week = <String, Offset>{
+      for (final item in map.items)
+        if (!out.contains(nodeKeyOf(item)) && drawn[nodeKeyOf(item)] != null)
+          nodeKeyOf(item): drawn[nodeKeyOf(item)]!,
+    };
+    if (week.isEmpty) return;
+    final pitch = _arranged?.arranged.pitch ?? 1;
+    _viewport.frame(graphBounds(week).inflate(pitch * 2), maxZoom: todayZoom);
   }
 
   /// Lays the graph out again only when its dots, links, grouping or forces have changed since the
@@ -716,6 +748,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
         if (moved) {
           _grouped = signature;
           _arranged = null;
+          _focusToday = true;
           _viewport.refit();
         }
         _matches = searchMatches(canvas.nodes, _search.text, _names);
@@ -803,20 +836,30 @@ class CaseGraphPageState extends State<CaseGraphPage> {
           minDotRadius,
           (r, n) => math.max(r, dotRadius(n.size, 1, nodeScale: nodeSize)),
         );
-    final arrangement = arrangeGroups(
-      [for (final g in groups) (key: g.key, documentIds: g.documentIds)],
-      RowRoom(
-        width: stepped.width - _fitMargin * 2,
-        height: stepped.height - _fitMargin * 2,
-        labelWidths: {
-          for (final e in labels.entries)
-            e.key: _pillSize(context, e.value).width,
-        },
-        labelHeight: size.height + _pillLift,
-        gap: dotGap,
-        dotReach: reach,
-      ),
+    // By date runs as one timeline, oldest on the left; the other groupings wrap to fit.
+    final timeline = _mode == GroupMode.date;
+    final rowRoom = RowRoom(
+      width: stepped.width - _fitMargin * 2,
+      height: stepped.height - _fitMargin * 2,
+      labelWidths: {
+        for (final e in labels.entries)
+          e.key: _pillSize(context, e.value).width,
+      },
+      labelHeight: size.height + _pillLift,
+      gap: dotGap,
+      dotReach: reach,
     );
+    final arrangement = arrangeGroups([
+      for (final g in groups) (key: g.key, documentIds: g.documentIds),
+    ], timeline ? timelineRoom(rowRoom, groups.length) : rowRoom);
+    final track = timeline ? timelineOf(arrangement.boxes) : null;
+    if (_focusToday) {
+      _focusToday = false;
+      // A timeline longer than the screen opens on this week; the canvas fits after this build.
+      if (track != null && timelineScrolls(groups.length)) {
+        _viewport.refit(focus: track.focus, maxZoom: todayZoom);
+      }
+    }
     final positions = <String, Offset>{
       for (final e in arrangement.positions.entries)
         e.key: Offset(e.value.x, e.value.y),
@@ -842,8 +885,9 @@ class CaseGraphPageState extends State<CaseGraphPage> {
           GraphGroupLabel(
             key: box.key,
             label: labels[box.key] ?? '',
-            color:
-                groupColor(colorOf[box.key] ?? -1) ?? Brand.of(context).muted,
+            color: timeline && box.key == thisWeekKey
+                ? Brand.of(context).highlight
+                : groupColor(colorOf[box.key] ?? -1) ?? Brand.of(context).muted,
             x: box.x,
             y: box.y,
             width: box.width,
@@ -867,6 +911,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
               width: arrangement.frame!.width,
               height: arrangement.frame!.height,
             ),
+      timeline: track,
     );
     _arranged = (room: stepped, nodeSize: nodeSize, arranged: arranged);
     return arranged;
@@ -942,11 +987,35 @@ class CaseGraphPageState extends State<CaseGraphPage> {
           onUpload: _addProof,
           onConfirmDate: widget.onConfirmDate,
           onAsk: _chat == null ? null : () => _ask(key),
+          linked: _linkedTo(key),
+          onGoTo: _goTo,
         ),
       );
       return;
     }
     _openSheet(graph, key);
+  }
+
+  /// The items linked to [key] on the canvas, by key and title, for the sheet's Go to chips.
+  List<({String key, String title})> _linkedTo(String key) {
+    final canvas = _canvas;
+    if (canvas == null) return const [];
+    final seen = <String>{};
+    return [
+      for (final e in canvas.edges)
+        if (e.source == key || e.target == key)
+          if (e.source == key ? e.target : e.source case final other
+              when seen.add(other))
+            if (_askTargetOf(other) case final target?)
+              (key: other, title: target.title),
+    ];
+  }
+
+  /// Goes to a linked item: the map moves to it and its own sheet opens.
+  void _goTo(String key) {
+    final at = _drawnPositions?[key];
+    if (at != null) _viewport.centerOn(at, zoom: 1.5);
+    _tapDot(key);
   }
 
   void _openSheet(DocumentGraph graph, String documentId) {
@@ -1032,12 +1101,7 @@ class CaseGraphPageState extends State<CaseGraphPage> {
               elevation: 0,
               automaticallyImplyLeading: false,
               titleSpacing: 18,
-              title: Text(
-                widget.homeTitle!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: display(22).copyWith(color: b.text),
-              ),
+              title: _homeTitle(context, b),
               actions: [...widget.homeActions, const SizedBox(width: 6)],
             )
           : AppBar(
@@ -1070,6 +1134,43 @@ class CaseGraphPageState extends State<CaseGraphPage> {
   }
 
   final _stage = GlobalKey();
+
+  /// Home's title: the case's name, and with more than one active case a way to switch.
+  Widget _homeTitle(BuildContext context, Brand b) {
+    final text = Text(
+      widget.homeTitle!,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: display(22).copyWith(color: b.text),
+    );
+    final onTap = widget.onHomeTitle;
+    if (onTap == null) return text;
+    return Semantics(
+      button: true,
+      hint: words(
+        context,
+        'Switch to another case',
+        '다른 사건으로 전환',
+        'Lumipat sa ibang kaso',
+      ),
+      child: InkWell(
+        key: const Key('home-switch-case'),
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: text),
+              const SizedBox(width: 4),
+              Icon(Icons.expand_more, color: b.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   /// The item under the finger while it is dragged from the map to the chat box.
   Widget? _dragChip(BuildContext context) {
@@ -1281,6 +1382,8 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                       onChanged: _setMapFilters,
                     ),
                   ],
+                  const SizedBox(width: 4),
+                  MapZoomBar(viewport: _viewport),
                 ],
               ),
             ),
@@ -1338,6 +1441,13 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                                 cards: _cardsFor(context, shown),
                                 thumbs: _thumbs,
                                 cardGroups: arranged.cardGroups,
+                                timeline: arranged.timeline,
+                                todayLabel: words(
+                                  context,
+                                  'Today',
+                                  '오늘',
+                                  'Ngayon',
+                                ),
                                 semanticLabel: graphCanvasLabel(context, shown),
                               );
                             },
@@ -1798,9 +1908,13 @@ class _Arranged {
     this.cardGroups = const [],
     this.pitch,
     this.frame,
+    this.timeline,
   });
   final Map<String, Offset> positions;
   final List<GraphGroupLabel> labels;
+
+  /// By date's timeline under the groups; null for the other groupings.
+  final Timeline? timeline;
 
   /// Each group's documents and centre, for its cards' cluster.
   final List<CardGroup> cardGroups;

@@ -526,9 +526,14 @@ class RowRoom {
     required this.labelHeight,
     required this.gap,
     required this.dotReach,
+    this.rows,
   });
   final double width, height, labelHeight, gap, dotReach;
   final Map<String, double> labelWidths;
+
+  /// How many rows the groups go in; null picks the number that draws them biggest. By date's
+  /// timeline keeps them in one.
+  final int? rows;
 }
 
 /// Neighbouring dots in a group sit at least this far apart on screen: a dot across, both ways,
@@ -703,7 +708,10 @@ Arrangement _arrangeForRoom(List<_Disc> discs, RowRoom room) {
   // When no number of rows fits every name, the one that overflows the room least.
   var overflow = double.infinity;
   const tiny = 1e-6;
-  for (var count = 1; count <= discs.length; count++) {
+  final counts = room.rows != null
+      ? [room.rows!.clamp(1, discs.length)]
+      : [for (var count = 1; count <= discs.length; count++) count];
+  for (final count in counts) {
     final candidate = _splitRows(discs, count);
     if (!fits(candidate, tiny)) {
       final over = math.max(

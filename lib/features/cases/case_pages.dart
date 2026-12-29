@@ -36,7 +36,7 @@ import 'lawyer_invite.dart';
 import 'lawyer_tab.dart';
 import 'timeline_events.dart';
 import 'case_repository.dart';
-import '../home/home_page.dart' show homeCase;
+import '../home/home_page.dart' show homeCase, homeChoice;
 
 /// A case's date as the design writes it: "5 Dec 2026", or "2026년 12월 5일" in Korean.
 String caseDate(BuildContext context, DateTime at) {
@@ -715,8 +715,11 @@ class _MyCasesState extends State<MyCases> {
                       ),
                     );
                   }
-                  // The case Home shows wears the gold ring: the active case changed last.
-                  final shown = archived ? null : homeCase(cases)?.id;
+                  // The case Home shows wears the gold ring: the one picked for Home, else the
+                  // active case changed last.
+                  final shown = archived
+                      ? null
+                      : homeCase(cases, chosen: homeChoice.id)?.id;
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

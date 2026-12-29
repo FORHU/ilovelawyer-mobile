@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../design_system/theme.dart';
 import 'card_cluster.dart';
 import 'case_map.dart';
+import 'date_layout.dart';
 import 'document_card.dart';
 import 'graph_legend.dart';
 import 'graph_palette.dart';
@@ -114,26 +115,86 @@ class GraphViewport extends ChangeNotifier {
   double get fitScale => _fitScale;
   bool get fitted => _fitted;
 
-  /// Fit again on the next layout, as after the dots have moved.
-  void refit() => _fitted = false;
+  /// What the next fit frames in place of the whole graph, and how far in it may zoom for it.
+  Rect? _focus;
+  double _focusZoom = 1;
+
+  /// What the last fit showed whole, in graph units.
+  Rect? _bounds;
+
+  /// Fit again on the next layout, as after the dots have moved. With [focus] (graph units), the
+  /// fit still sets the zoom's range from the whole graph but frames [focus], zooming in at most
+  /// [maxZoom]: By date opens on this week.
+  void refit({Rect? focus, double maxZoom = 1}) {
+    _fitted = false;
+    _focus = focus;
+    _focusZoom = maxZoom;
+  }
 
   Offset toScreen(double x, double y) =>
       Offset(x * _scale + _offset.dx, y * _scale + _offset.dy);
   Offset toGraph(Offset screen) => (screen - _offset) / _scale;
 
-  /// Shows all of [bounds] (graph units) inside [size], with [margin] pixels round it.
-  void fit(Rect bounds, Size size, {double margin = 24}) {
-    if (size.isEmpty) return;
+  /// The scale that shows all of [bounds] inside [size], with [margin] pixels round it.
+  static double _scaleFor(Rect bounds, Size size, double margin) {
     final w = math.max(bounds.width, 1e-6), h = math.max(bounds.height, 1e-6);
-    final s = math.min(
+    return math.min(
       (size.width - margin * 2).clamp(1.0, double.infinity) / w,
       (size.height - margin * 2).clamp(1.0, double.infinity) / h,
     );
+  }
+
+  /// Shows all of [bounds] (graph units) inside [size], with [margin] pixels round it; or, after
+  /// [refit] with a focus, that focus.
+  void fit(Rect bounds, Size size, {double margin = 24}) {
+    if (size.isEmpty) return;
+    final s = _scaleFor(bounds, size, margin);
     _fitScale = s;
+    _bounds = bounds;
+    _fitted = true;
+    final focus = _focus;
+    _focus = null;
+    if (focus != null) {
+      _show(focus, size, margin, _focusZoom);
+      return;
+    }
     _scale = s;
     _offset = Offset(size.width / 2, size.height / 2) - bounds.center * s;
-    _fitted = true;
     notifyListeners();
+  }
+
+  /// Frames [focus] in [size], zoomed between the whole graph's fit and [maxZoom] times it.
+  void _show(Rect focus, Size size, double margin, double maxZoom) {
+    final want = _scaleFor(focus, size, margin);
+    _scale = want.clamp(
+      _fitScale,
+      _fitScale * math.min(maxZoom, GraphViewport.maxZoomLimit),
+    );
+    _offset = Offset(size.width / 2, size.height / 2) - focus.center * _scale;
+    notifyListeners();
+  }
+
+  /// The furthest a frame zooms in: the canvas's own limit.
+  static const maxZoomLimit = maxZoom;
+
+  /// Frames [focus] (graph units) now, zooming in at most [maxZoom] times the whole graph's fit.
+  void frame(Rect focus, {double maxZoom = 2.6, double margin = 24}) {
+    if (room.isEmpty || !_fitted) return;
+    _show(focus, room, margin, maxZoom);
+  }
+
+  /// Shows the whole graph again, as the last fit did.
+  void fitWhole() {
+    final bounds = _bounds;
+    if (bounds == null || room.isEmpty) return;
+    _focus = null;
+    fit(bounds, room);
+  }
+
+  /// Zooms by [factor] about the middle of the canvas: the zoom buttons.
+  void zoomStep(double factor) {
+    if (room.isEmpty) return;
+    zoomBy(factor, Offset(room.width / 2, room.height / 2));
   }
 
   /// Zooms by [factor] about the screen point [focal], within [minZoom] to [maxZoom].
@@ -276,6 +337,8 @@ class GraphCanvas extends StatefulWidget {
     this.cards,
     this.thumbs,
     this.cardGroups,
+    this.timeline,
+    this.todayLabel,
     this.onTapDot,
     this.onHoldDot,
     this.onHoldMove,
@@ -329,6 +392,12 @@ class GraphCanvas extends StatefulWidget {
 
   /// When grouped, each group's documents and centre (graph units): its cards cluster there.
   final List<CardGroup>? cardGroups;
+
+  /// By date's timeline: a line through the date groups and a gold Today mark, under the dots.
+  final Timeline? timeline;
+
+  /// The words under the Today mark.
+  final String? todayLabel;
 
   /// A tap on a dot gives its key; a tap on empty canvas gives null.
   final ValueChanged<String?>? onTapDot;
@@ -537,6 +606,8 @@ class _GraphCanvasState extends State<GraphCanvas> {
                     cards: widget.cards,
                     thumbs: widget.thumbs,
                     cardLayout: _cards,
+                    timeline: widget.timeline,
+                    todayLabel: widget.todayLabel,
                     brand: brand,
                     textDirection: Directionality.of(context),
                   ),
@@ -568,6 +639,8 @@ class GraphPainter extends CustomPainter {
     this.cards,
     this.thumbs,
     this.cardLayout,
+    this.timeline,
+    this.todayLabel,
     required this.brand,
     required this.textDirection,
   }) : super(repaint: Listenable.merge([viewport, ?thumbs]));
@@ -590,6 +663,8 @@ class GraphPainter extends CustomPainter {
   final Map<String, CardInfo>? cards;
   final ThumbCache? thumbs;
   final CardLayout? Function()? cardLayout;
+  final Timeline? timeline;
+  final String? todayLabel;
   final Brand brand;
   final TextDirection textDirection;
 
@@ -631,6 +706,10 @@ class GraphPainter extends CustomPainter {
         for (final e in layout.at.entries)
           e.key: viewport.toScreen(e.value.dx, e.value.dy),
     };
+
+    // By date: the timeline and the Today mark, under everything else.
+    final track = timeline;
+    if (track != null) _timeline(canvas, track);
 
     // Links first, under the dots.
     final line = Paint()..style = PaintingStyle.stroke;
@@ -804,6 +883,41 @@ class GraphPainter extends CustomPainter {
     );
   }
 
+  /// A dashed line through the date groups, and a gold line where today is with its words under
+  /// the row.
+  void _timeline(Canvas canvas, Timeline t) {
+    final from = viewport.toScreen(t.start, t.y);
+    final to = viewport.toScreen(t.end, t.y);
+    final dash = Paint()
+      ..color = brand.line
+      ..strokeWidth = 1;
+    const on = 4.0, off = 4.0;
+    for (var x = from.dx; x < to.dx; x += on + off) {
+      canvas.drawLine(
+        Offset(x, from.dy),
+        Offset(math.min(x + on, to.dx), from.dy),
+        dash,
+      );
+    }
+    final top = viewport.toScreen(t.today, t.top);
+    final bottom = viewport.toScreen(t.today, t.bottom);
+    canvas.drawLine(
+      Offset(top.dx, top.dy - 6),
+      Offset(bottom.dx, bottom.dy + 6),
+      Paint()
+        ..color = brand.highlight
+        ..strokeWidth = 2,
+    );
+    final words = todayLabel;
+    if (words != null && words.isNotEmpty) {
+      final painter = _layout(words, brand.accent, 11, 120, FontWeight.w700);
+      painter.paint(
+        canvas,
+        Offset(bottom.dx - painter.width / 2, bottom.dy + 10),
+      );
+    }
+  }
+
   void _linkLabel(Canvas canvas, String text, Offset centre) {
     final painter = _layout(text, brand.muted, 10, 120, FontWeight.w500);
     final rect = RRect.fromRectAndRadius(
@@ -887,5 +1001,7 @@ class GraphPainter extends CustomPainter {
       old.packed != packed ||
       old.cards != cards ||
       old.thumbs != thumbs ||
+      old.timeline != timeline ||
+      old.todayLabel != todayLabel ||
       old.brand != brand;
 }

@@ -25,6 +25,8 @@ Future<void> showMapItemSheet(
   VoidCallback? onUpload,
   VoidCallback? onConfirmDate,
   VoidCallback? onAsk,
+  List<({String key, String title})> linked = const [],
+  ValueChanged<String>? onGoTo,
 }) {
   final filipino = GraphLanguage.filipinoOf(context);
   return showModalBottomSheet<void>(
@@ -40,6 +42,8 @@ Future<void> showMapItemSheet(
           onUpload: onUpload,
           onConfirmDate: onConfirmDate,
           onAsk: onAsk,
+          linked: linked,
+          onGoTo: onGoTo,
         ),
       ),
     ),
@@ -53,10 +57,16 @@ class _MapItemSheet extends StatelessWidget {
     this.onUpload,
     this.onConfirmDate,
     this.onAsk,
+    this.linked = const [],
+    this.onGoTo,
   });
   final CaseMapItem item;
   final DateTime now;
   final VoidCallback? onUpload, onConfirmDate;
+
+  /// What the item is linked to on the map: a chip each, that goes there.
+  final List<({String key, String title})> linked;
+  final ValueChanged<String>? onGoTo;
 
   /// Puts the item in the chat box, for a question about it; no button when null.
   final VoidCallback? onAsk;
@@ -123,6 +133,32 @@ class _MapItemSheet extends StatelessWidget {
                   '“$quote”',
                   style: TextStyle(fontSize: 14, color: b.text),
                 ),
+              ),
+            ],
+            if (linked.isNotEmpty && onGoTo != null) ...[
+              const SizedBox(height: 14),
+              Text(
+                words(context, 'Go to', '바로 가기', 'Pumunta sa'),
+                style: TextStyle(fontSize: 12, color: b.muted),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final l in linked)
+                    ActionChip(
+                      key: Key('map-item-go-${l.key}'),
+                      label: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 220),
+                        child: Text(l.title, overflow: TextOverflow.ellipsis),
+                      ),
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        onGoTo!(l.key);
+                      },
+                    ),
+                ],
               ),
             ],
             if (missing && onUpload != null) ...[

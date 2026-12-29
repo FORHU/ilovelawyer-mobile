@@ -163,7 +163,7 @@ void main() {
           repo: repo,
           tenant: 'UK',
           onHomeCase: (id) => told = id,
-          graph: (c) => Scaffold(body: Text('graph:${c.title}')),
+          graph: (c, _) => Scaffold(body: Text('graph:${c.title}')),
         ),
       });
       expect(find.text('graph:Wages'), findsOneWidget);
@@ -180,7 +180,7 @@ void main() {
         '/home': (_) => HomePage(
           repo: repo,
           tenant: 'UK',
-          graph: (c) => const Text('graph'),
+          graph: (c, _) => const Text('graph'),
         ),
         '/cases/new': (_) => const Scaffold(body: Text('New case page')),
       });
@@ -200,7 +200,7 @@ void main() {
         '/home': (_) => HomePage(
           repo: repo,
           tenant: 'UK',
-          graph: (c) => const Text('graph'),
+          graph: (c, _) => const Text('graph'),
         ),
       });
       expect(find.byKey(const Key('load-error')), findsOneWidget);

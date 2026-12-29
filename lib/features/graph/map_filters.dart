@@ -2,7 +2,58 @@ import 'package:flutter/material.dart';
 
 import '../../design_system/theme.dart';
 import 'case_map.dart';
+import 'graph_canvas.dart';
 import 'graph_labels.dart';
+
+/// Zoom out, zoom in and the whole case, as the prototype's map bar: for a client who can't or
+/// doesn't pinch. Each step is the prototype's 1.8 times.
+class MapZoomBar extends StatelessWidget {
+  const MapZoomBar({super.key, required this.viewport});
+  final GraphViewport viewport;
+
+  static const step = 1.8;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Brand.of(context);
+    Widget button(Key key, IconData icon, String tip, VoidCallback onTap) =>
+        IconButton(
+          key: key,
+          tooltip: tip,
+          onPressed: onTap,
+          icon: Icon(icon, size: 20, color: b.text),
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        button(
+          const Key('map-zoom-out'),
+          Icons.remove,
+          words(context, 'Zoom out', '축소', 'Mag-zoom out'),
+          () => viewport.zoomStep(1 / step),
+        ),
+        button(
+          const Key('map-zoom-in'),
+          Icons.add,
+          words(context, 'Zoom in', '확대', 'Mag-zoom in'),
+          () => viewport.zoomStep(step),
+        ),
+        button(
+          const Key('map-zoom-whole'),
+          Icons.fit_screen_outlined,
+          words(
+            context,
+            'Show the whole case',
+            '사건 전체 보기',
+            'Ipakita ang buong kaso',
+          ),
+          viewport.fitWhole,
+        ),
+      ],
+    );
+  }
+}
 
 // Needs you and Today, as the web client's map-filters.tsx: each sets back what it leaves out. Both on,
 // an item stays only if it passes both.

@@ -656,8 +656,9 @@ class _ClientAppState extends State<ClientApp> {
             tenant: session.tenantCode!,
             openClient: openDestination,
             onHomeCase: (id) => homeCaseId = id,
-            graph: (c) => CaseGraphPage(
+            graph: (c, switchCase) => CaseGraphPage(
               key: ValueKey('home-graph/${c.id}'),
+              onHomeTitle: switchCase,
               caseId: c.id,
               graphs: graphs,
               documents: documents,
