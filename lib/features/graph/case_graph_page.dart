@@ -1452,8 +1452,10 @@ class CaseGraphPageState extends State<CaseGraphPage> {
                               );
                             },
                           )
-                        : Builder(
-                            builder: (context) {
+                        // A LayoutBuilder like the grouped map's, so the canvas keeps its state
+                        // between All together and a grouping and its dots slide across.
+                        : LayoutBuilder(
+                            builder: (context, _) {
                               _drawnPositions = positions;
                               return GraphCanvas(
                                 graph: canvas!,

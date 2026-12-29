@@ -29,6 +29,52 @@ const tapReach = 24.0;
 /// How far the graph zooms in and out, against the scale that fits it on the screen.
 const minZoom = 0.2, maxZoom = 6.0;
 
+/// How long the dots take to slide to their places in another grouping, and how they ease there
+/// (the prototype's map: 0.85 s on cubic-bezier(.2,.8,.2,1)).
+const regroupDuration = Duration(milliseconds: 850);
+const regroupCurve = Cubic(0.2, 0.8, 0.2, 1);
+
+/// One beat of the moving dots: a need dot's ring spreads and fades, a new dot's glow breathes.
+const pulsePeriod = Duration(milliseconds: 2400);
+
+/// The dots that stay bright: the picked one and its neighbours, or the search matches; null when
+/// they all do.
+Set<String>? litDots(
+  CanvasGraph graph,
+  String? selected,
+  Set<String>? matches,
+) {
+  if (selected != null) {
+    return {
+      selected,
+      for (final e in graph.edges)
+        if (e.source == selected)
+          e.target
+        else if (e.target == selected)
+          e.source,
+    };
+  }
+  return matches;
+}
+
+/// The dots on their way to another grouping: where each was on screen when it set off, and how
+/// far along it is (0 to 1, eased).
+class GraphSlide {
+  GraphSlide(this.from, this.progress);
+  final Map<String, Offset> from;
+  final Animation<double> progress;
+
+  /// How far along, 1 once arrived.
+  double get t => progress.value;
+
+  /// Where [key] is drawn now, on its way to [to] (screen).
+  Offset at(String key, Offset to) {
+    final start = from[key];
+    final done = t;
+    return start == null || done >= 1 ? to : Offset.lerp(start, to, done)!;
+  }
+}
+
 /// The settings that change how the graph is drawn, 0 to 1 except [nodeSize] and [linkThickness]
 /// (the web's graph settings).
 class GraphLook {
@@ -318,6 +364,11 @@ Rect pickedCardRect(Offset dot, double radius) => Rect.fromLTWH(
 );
 
 class GraphCanvas extends StatefulWidget {
+  /// Whether dots move: a need dot's ring spreads, a new dot's glow breathes, and dots slide to
+  /// another grouping. Off under the system's reduce-motion setting too. Tests turn it off (in
+  /// test/flutter_test_config.dart) so screens with a map can settle.
+  static bool moves = true;
+
   const GraphCanvas({
     super.key,
     required this.graph,
@@ -417,7 +468,115 @@ class GraphCanvas extends StatefulWidget {
   State<GraphCanvas> createState() => _GraphCanvasState();
 }
 
-class _GraphCanvasState extends State<GraphCanvas> {
+class _GraphCanvasState extends State<GraphCanvas>
+    with TickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: pulsePeriod,
+  );
+  late final AnimationController _slide = AnimationController(
+    vsync: this,
+    duration: regroupDuration,
+    value: 1,
+  );
+  late final Animation<double> _slideT = CurvedAnimation(
+    parent: _slide,
+    curve: regroupCurve,
+  );
+
+  /// The dots under way to their new places, or null when they're where they belong.
+  GraphSlide? _sliding;
+
+  bool get _still =>
+      !GraphCanvas.moves ||
+      (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+
+  /// The beat runs only while some dot needs it, and motion is allowed.
+  void _syncPulse() {
+    final want =
+        !_still &&
+        (widget.statusOf?.values.any((s) => s == 'need' || s == 'new') ??
+            false);
+    if (want && !_pulse.isAnimating) {
+      _pulse.repeat();
+    } else if (!want && _pulse.isAnimating) {
+      _pulse
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPulse();
+  }
+
+  @override
+  void didUpdateWidget(GraphCanvas old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.positions, widget.positions)) _slideFrom(old);
+    _syncPulse();
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    _slide.dispose();
+    super.dispose();
+  }
+
+  /// The dots moved (another grouping, or the case changed): each one that was drawn slides from
+  /// where it was on screen to its new place, as the new fit settles.
+  void _slideFrom(GraphCanvas old) {
+    if (_still || _size.isEmpty) {
+      _sliding = null;
+      return;
+    }
+    final drawn = _drawnAt(old);
+    final from = <String, Offset>{};
+    var moved = false;
+    for (final e in widget.positions.entries) {
+      final was = drawn[e.key];
+      if (was == null) continue;
+      from[e.key] = was;
+      final before = old.positions[e.key];
+      if (!moved && before != null && (before - e.value).distance > 1e-6) {
+        moved = true;
+      }
+    }
+    if (!moved || from.isEmpty) {
+      _sliding = null;
+      return;
+    }
+    _sliding = GraphSlide(from, _slideT);
+    _slide.forward(from: 0).whenCompleteOrCancel(() {
+      if (mounted && _slide.isCompleted) _sliding = null;
+    });
+  }
+
+  /// Where [old]'s dots and cards were on screen, mid-slide included.
+  Map<String, Offset> _drawnAt(GraphCanvas old) {
+    final view = widget.viewport;
+    final kept = _cardLayout;
+    final cardsAt =
+        old.cards != null &&
+            cardsShown(view.zoom) &&
+            kept != null &&
+            identical(kept.positions, old.positions)
+        ? kept.layout.at
+        : const <String, Offset>{};
+    final sliding = _sliding;
+    return {
+      for (final e in old.positions.entries)
+        e.key: () {
+          final p = cardsAt[e.key] ?? e.value;
+          final to = view.toScreen(p.dx, p.dy);
+          return sliding == null ? to : sliding.at(e.key, to);
+        }(),
+    };
+  }
+
   double _startScale = 1;
   Offset _lastFocal = Offset.zero;
   Size _size = Size.zero;
@@ -586,32 +745,68 @@ class _GraphCanvasState extends State<GraphCanvas> {
                   );
                 }
               },
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  size: size,
-                  painter: GraphPainter(
-                    graph: widget.graph,
-                    positions: widget.positions,
-                    viewport: widget.viewport,
-                    groups: widget.groups,
-                    pitch: widget.pitch,
-                    selected: widget.selected,
-                    matches: widget.matches,
-                    look: widget.look,
-                    colors: widget.colors,
-                    linkLabels: widget.linkLabels,
-                    statusOf: widget.statusOf,
-                    dimmed: widget.dimmed,
-                    packed: widget.packed,
-                    cards: widget.cards,
-                    thumbs: widget.thumbs,
-                    cardLayout: _cards,
-                    timeline: widget.timeline,
-                    todayLabel: widget.todayLabel,
-                    brand: brand,
-                    textDirection: Directionality.of(context),
+              child: Stack(
+                children: [
+                  RepaintBoundary(
+                    child: CustomPaint(
+                      size: size,
+                      painter: GraphPainter(
+                        graph: widget.graph,
+                        positions: widget.positions,
+                        viewport: widget.viewport,
+                        groups: widget.groups,
+                        pitch: widget.pitch,
+                        selected: widget.selected,
+                        matches: widget.matches,
+                        look: widget.look,
+                        colors: widget.colors,
+                        linkLabels: widget.linkLabels,
+                        statusOf: widget.statusOf,
+                        dimmed: widget.dimmed,
+                        packed: widget.packed,
+                        cards: widget.cards,
+                        thumbs: widget.thumbs,
+                        cardLayout: _cards,
+                        timeline: widget.timeline,
+                        todayLabel: widget.todayLabel,
+                        slide: _sliding,
+                        slideProgress: _slideT,
+                        brand: brand,
+                        textDirection: Directionality.of(context),
+                      ),
+                    ),
                   ),
-                ),
+                  // The moving rings and glows on a layer of their own, so the beat repaints
+                  // only them and not the whole map.
+                  if (_pulse.isAnimating)
+                    IgnorePointer(
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          size: size,
+                          painter: GraphPulsePainter(
+                            graph: widget.graph,
+                            positions: widget.positions,
+                            viewport: widget.viewport,
+                            statusOf: widget.statusOf!,
+                            lit: litDots(
+                              widget.graph,
+                              widget.selected,
+                              widget.matches,
+                            ),
+                            dimmed: widget.dimmed,
+                            look: widget.look,
+                            pitch: widget.pitch,
+                            cards: widget.cards,
+                            cardLayout: _cards,
+                            slide: _sliding,
+                            slideProgress: _slideT,
+                            beat: _pulse,
+                            glow: brand.highlight,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
@@ -641,9 +836,11 @@ class GraphPainter extends CustomPainter {
     this.cardLayout,
     this.timeline,
     this.todayLabel,
+    this.slide,
+    this.slideProgress,
     required this.brand,
     required this.textDirection,
-  }) : super(repaint: Listenable.merge([viewport, ?thumbs]));
+  }) : super(repaint: Listenable.merge([viewport, ?thumbs, ?slideProgress]));
 
   final CanvasGraph graph;
   final Map<String, Offset> positions;
@@ -665,21 +862,16 @@ class GraphPainter extends CustomPainter {
   final CardLayout? Function()? cardLayout;
   final Timeline? timeline;
   final String? todayLabel;
+
+  /// The dots under way to another grouping, if they are.
+  final GraphSlide? slide;
+
+  /// Ticks while they slide, to draw each step.
+  final Animation<double>? slideProgress;
   final Brand brand;
   final TextDirection textDirection;
 
-  /// The dots that stay bright: the picked one and its neighbours, or the search matches.
-  Set<String>? _lit() {
-    final pick = selected;
-    if (pick != null) {
-      return {
-        pick,
-        for (final e in graph.edges)
-          if (e.source == pick) e.target else if (e.target == pick) e.source,
-      };
-    }
-    return matches;
-  }
+  Set<String>? _lit() => litDots(graph, selected, matches);
 
   Color _dotColor(CanvasNode node) {
     if (node.kind == CanvasNodeKind.entity) return brand.muted;
@@ -706,10 +898,28 @@ class GraphPainter extends CustomPainter {
         for (final e in layout.at.entries)
           e.key: viewport.toScreen(e.value.dx, e.value.dy),
     };
+    // Sliding to another grouping: each dot and card is part way from where it was. The group
+    // names and the timeline fade in as they arrive.
+    final moving = slide;
+    final arriving = moving == null ? 1.0 : moving.t;
+    if (moving != null && arriving < 1) {
+      for (final key in screen.keys.toList()) {
+        screen[key] = moving.at(key, screen[key]!);
+      }
+    }
+    void faded(void Function() draw) {
+      if (arriving >= 1) return draw();
+      canvas.saveLayer(
+        null,
+        Paint()..color = Color.fromRGBO(0, 0, 0, arriving.clamp(0.0, 1.0)),
+      );
+      draw();
+      canvas.restore();
+    }
 
     // By date: the timeline and the Today mark, under everything else.
     final track = timeline;
-    if (track != null) _timeline(canvas, track);
+    if (track != null) faded(() => _timeline(canvas, track));
 
     // Links first, under the dots.
     final line = Paint()..style = PaintingStyle.stroke;
@@ -746,13 +956,15 @@ class GraphPainter extends CustomPainter {
     }
 
     // Group names over their circles.
-    for (final g in groups) {
-      final box = layout?.boxes[g.key];
-      final top = box != null
-          ? viewport.toScreen(box.center.dx, box.top)
-          : viewport.toScreen(g.x, g.y - g.height / 2);
-      _pill(canvas, g.label, g.color, Offset(top.dx, top.dy - 8));
-    }
+    faded(() {
+      for (final g in groups) {
+        final box = layout?.boxes[g.key];
+        final top = box != null
+            ? viewport.toScreen(box.center.dx, box.top)
+            : viewport.toScreen(g.x, g.y - g.height / 2);
+        _pill(canvas, g.label, g.color, Offset(top.dx, top.dy - 8));
+      }
+    });
 
     // Dots, then the names of those big enough to read.
     final dot = Paint();
@@ -1003,5 +1215,101 @@ class GraphPainter extends CustomPainter {
       old.thumbs != thumbs ||
       old.timeline != timeline ||
       old.todayLabel != todayLabel ||
+      old.slide != slide ||
       old.brand != brand;
+}
+
+/// The map's moving marks, over the dots: a need dot sends out a ring that spreads and fades, and a
+/// new dot breathes a soft gold glow (the plan's "pulsing need, breathing new"). Faded dots, cards
+/// and dots off screen stay still. Drawn on its own layer by [GraphCanvas] while [beat] runs.
+class GraphPulsePainter extends CustomPainter {
+  GraphPulsePainter({
+    required this.graph,
+    required this.positions,
+    required this.viewport,
+    required this.statusOf,
+    required this.lit,
+    required this.dimmed,
+    required this.look,
+    required this.pitch,
+    required this.cards,
+    required this.cardLayout,
+    required this.slide,
+    required this.slideProgress,
+    required this.beat,
+    required this.glow,
+  }) : super(repaint: Listenable.merge([viewport, beat, slideProgress]));
+
+  final CanvasGraph graph;
+  final Map<String, Offset> positions;
+  final GraphViewport viewport;
+  final Map<String, String> statusOf;
+  final Set<String>? lit, dimmed;
+  final GraphLook look;
+  final double? pitch;
+  final Map<String, CardInfo>? cards;
+  final CardLayout? Function() cardLayout;
+  final GraphSlide? slide;
+  final Animation<double> slideProgress, beat;
+  final Color glow;
+
+  /// Each moving mark this frame: the dot's centre and radius on screen, and its status.
+  List<(Offset, double, String)> marks(Size size) {
+    final zoom = viewport.zoom;
+    final pitchPixels = pitch == null ? null : pitch! * viewport.scale;
+    final layout = cards != null && cardsShown(zoom) ? cardLayout() : null;
+    final out = <(Offset, double, String)>[];
+    for (final node in graph.nodes) {
+      final status = statusOf[node.key];
+      if (status != 'need' && status != 'new') continue;
+      if (node.kind == CanvasNodeKind.entity) continue;
+      if (layout?.at.containsKey(node.key) ?? false) continue;
+      if (!(lit?.contains(node.key) ?? true)) continue;
+      if (dimmed?.contains(node.key) ?? false) continue;
+      final p = positions[node.key];
+      if (p == null) continue;
+      final to = viewport.toScreen(p.dx, p.dy);
+      final at = slide?.at(node.key, to) ?? to;
+      final r = dotRadius(
+        node.size,
+        zoom,
+        nodeScale: look.nodeSize,
+        pitchPixels: pitchPixels,
+      );
+      const reach = 14.0;
+      if (at.dx < -r - reach ||
+          at.dy < -r - reach ||
+          at.dx > size.width + r + reach ||
+          at.dy > size.height + r + reach) {
+        continue;
+      }
+      out.add((at, r, status!));
+    }
+    return out;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    final t = beat.value;
+    final spread = Curves.easeOut.transform(t);
+    final breath = 0.5 - 0.5 * math.cos(2 * math.pi * t);
+    final ring = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = needColor.withValues(alpha: 0.55 * (1 - spread));
+    final halo = Paint()
+      ..color = glow.withValues(alpha: 0.35 + 0.4 * breath)
+      ..maskFilter = MaskFilter.blur(BlurStyle.outer, 2 + 3 * breath);
+    for (final (at, r, status) in marks(size)) {
+      if (status == 'need') {
+        canvas.drawCircle(at, r + 4 + 9 * spread, ring);
+      } else {
+        canvas.drawCircle(at, r, halo);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(GraphPulsePainter old) => true;
 }

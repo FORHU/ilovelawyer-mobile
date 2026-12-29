@@ -113,4 +113,113 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(taps.last, isNull);
   });
+
+  group('moving dots (Phase 6)', () {
+    setUp(() => GraphCanvas.moves = true);
+    tearDown(() => GraphCanvas.moves = false);
+
+    final graph = CanvasGraph([
+      dot('a'),
+      dot('b'),
+      dot('c'),
+      dot('d'),
+    ], const []);
+    const spread = {
+      'a': Offset(-10, 0),
+      'b': Offset(10, 0),
+      'c': Offset(0, 10),
+      'd': Offset(0, -10),
+    };
+    GraphPulsePainter? pulse(WidgetTester tester) => tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((p) => p.painter)
+        .whereType<GraphPulsePainter>()
+        .firstOrNull;
+    GraphPainter painter(WidgetTester tester) => tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((p) => p.painter)
+        .whereType<GraphPainter>()
+        .single;
+
+    testWidgets(
+      'need and new dots move on a layer of their own; faded and seen dots stay still',
+      (tester) async {
+        final view = GraphViewport();
+        Widget canvas(Map<String, String> status, {bool still = false}) => host(
+          MediaQuery(
+            data: MediaQueryData(disableAnimations: still),
+            child: GraphCanvas(
+              graph: graph,
+              positions: spread,
+              viewport: view,
+              statusOf: status,
+              dimmed: const {'d'},
+            ),
+          ),
+        );
+        const status = {'a': 'need', 'b': 'new', 'c': 'seen', 'd': 'need'};
+        await tester.pumpWidget(canvas(status));
+        await tester.pump();
+        final layer = pulse(tester)!;
+        expect(layer.marks(const Size(400, 400)).map((m) => m.$3), [
+          'need',
+          'new',
+        ]);
+        final before = layer.beat.value;
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(layer.beat.value, isNot(before));
+
+        // Nothing needs the client or is new: no beat, no layer.
+        await tester.pumpWidget(canvas(const {'a': 'seen', 'b': 'seen'}));
+        expect(pulse(tester), isNull);
+        await tester.pump();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // Reduce motion holds every dot still.
+        await tester.pumpWidget(canvas(status, still: true));
+        expect(pulse(tester), isNull);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets('dots slide to another grouping and its names fade in', (
+      tester,
+    ) async {
+      final view = GraphViewport();
+      Widget canvas(Map<String, Offset> positions) =>
+          host(GraphCanvas(graph: graph, positions: positions, viewport: view));
+      await tester.pumpWidget(canvas(spread));
+      await tester.pump();
+      final was = view.toScreen(-10, 0);
+
+      const regrouped = {
+        'a': Offset(10, 10),
+        'b': Offset(-10, -10),
+        'c': Offset(0, 10),
+        'd': Offset(0, -10),
+      };
+      await tester.pumpWidget(canvas(regrouped));
+      await tester.pump(const Duration(milliseconds: 200));
+      final slide = painter(tester).slide!;
+      expect(slide.t, inExclusiveRange(0, 1));
+      final to = view.toScreen(10, 10);
+      final now = slide.at('a', to);
+      expect((now - was).distance, greaterThan(0));
+      expect((now - to).distance, greaterThan(0));
+      expect(
+        (now - was).distance + (now - to).distance,
+        closeTo((to - was).distance, 0.01),
+      );
+
+      await tester.pump(regroupDuration);
+      expect(slide.t, 1);
+      expect(slide.at('a', to), to);
+
+      // Still: the dots jump.
+      GraphCanvas.moves = false;
+      await tester.pumpWidget(canvas(spread));
+      expect(painter(tester).slide, isNull);
+    });
+  });
 }
