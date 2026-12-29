@@ -39,10 +39,15 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('profile-name')), '  ');
     await t.pump();
     expect(
-      t.widget<FilledButton>(find.byKey(const ValueKey('profile-name-save'))).onPressed,
+      t
+          .widget<FilledButton>(find.byKey(const ValueKey('profile-name-save')))
+          .onPressed,
       isNull,
     );
-    await t.enterText(find.byKey(const ValueKey('profile-name')), ' Ana Reyes ');
+    await t.enterText(
+      find.byKey(const ValueKey('profile-name')),
+      ' Ana Reyes ',
+    );
     await t.pump();
     await t.tap(find.byKey(const ValueKey('profile-name-save')));
     await t.pumpAndSettle();

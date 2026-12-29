@@ -201,46 +201,10 @@ class _SettingsState extends State<NativeSettingsPage> {
   /// Settings > Profile: the client changes the name their account shows (PATCH /users/me).
   Future<void> editName() async {
     final current = (user?['name'] as String?)?.trim() ?? '';
-    final field = TextEditingController(text: current);
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialog) {
-          final trimmed = field.text.trim();
-          return AlertDialog(
-            title: Text(tr('Edit name', '이름 수정')),
-            content: TextField(
-              key: const ValueKey('profile-name'),
-              controller: field,
-              autofocus: true,
-              maxLength: nameMaxLength,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(labelText: tr('Name', '이름')),
-              onChanged: (_) => setDialog(() {}),
-              onSubmitted: (_) {
-                if (field.text.trim().isNotEmpty) {
-                  Navigator.pop(ctx, field.text.trim());
-                }
-              },
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(tr('Cancel', '취소')),
-              ),
-              FilledButton(
-                key: const ValueKey('profile-name-save'),
-                onPressed: trimmed.isEmpty
-                    ? null
-                    : () => Navigator.pop(ctx, trimmed),
-                child: Text(tr('Save', '저장')),
-              ),
-            ],
-          );
-        },
-      ),
+      builder: (_) => _NameDialog(current: current, tr: tr),
     );
-    field.dispose();
     if (name == null || name == current || !mounted) return;
     await action(() async {
       final saved = await widget.session.request(
@@ -482,6 +446,60 @@ class _SettingsState extends State<NativeSettingsPage> {
           ...widgets,
         ],
       ),
+    );
+  }
+}
+
+/// The name field: owns its controller, so it lives until the dialog has closed.
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.current, required this.tr});
+  final String current;
+  final String Function(String en, String ko) tr;
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final field = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    field.dispose();
+    super.dispose();
+  }
+
+  void save() {
+    final name = field.text.trim();
+    if (name.isNotEmpty) Navigator.pop(context, name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tr = widget.tr;
+    final empty = field.text.trim().isEmpty;
+    return AlertDialog(
+      title: Text(tr('Edit name', '이름 수정')),
+      content: TextField(
+        key: const ValueKey('profile-name'),
+        controller: field,
+        autofocus: true,
+        maxLength: _SettingsState.nameMaxLength,
+        textCapitalization: TextCapitalization.words,
+        decoration: InputDecoration(labelText: tr('Name', '이름')),
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (_) => save(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(tr('Cancel', '취소')),
+        ),
+        FilledButton(
+          key: const ValueKey('profile-name-save'),
+          onPressed: empty ? null : save,
+          child: Text(tr('Save', '저장')),
+        ),
+      ],
     );
   }
 }
