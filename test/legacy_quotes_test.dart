@@ -47,7 +47,10 @@ void main() {
                   calls.add('$method $path${body == null ? '' : ' $body'}');
                   if (path.endsWith('/payment') && method == 'POST') {
                     return {
-                      'intent': {'clientSecret': 'pi_x_secret', 'publishableKey': 'pk_test'},
+                      'intent': {
+                        'clientSecret': 'pi_x_secret',
+                        'publishableKey': 'pk_test',
+                      },
                     };
                   }
                   if (path.endsWith('/payment')) {
@@ -75,7 +78,11 @@ void main() {
         {
           'claimId': 'c1',
           'lawyer': {'name': 'Sarah Kim'},
-          'quote': {'type': 'FIXED_FEE', 'amount': money(45000), 'message': 'I can help'},
+          'quote': {
+            'type': 'FIXED_FEE',
+            'amount': money(45000),
+            'message': 'I can help',
+          },
           'quotation': quotation(),
         },
       ],
@@ -92,7 +99,9 @@ void main() {
     ]);
   });
 
-  testWidgets('the accepted quote is paid through Stripe, then checked', (t) async {
+  testWidgets('the accepted quote is paid through Stripe, then checked', (
+    t,
+  ) async {
     Json? opened;
     final calls = await pump(
       t,
@@ -120,7 +129,9 @@ void main() {
     );
   });
 
-  testWidgets('a quote that expired before it was paid can\'t be paid', (t) async {
+  testWidgets('a quote that expired before it was paid can\'t be paid', (
+    t,
+  ) async {
     await pump(t, {
       'status': 'CONFIRMED',
       'awaitingPayment': true,
