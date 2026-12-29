@@ -1232,6 +1232,8 @@ class _OverviewTabState extends State<_OverviewTab> {
           onOpenChat: () => context.go(path),
           onOpenDocument: (doc, name) =>
               _openOriginal(context, docs, id, doc, name),
+          // A finished translation can have changed the case's title too.
+          onTranslated: repo.refresh,
           // The timeline the client keeps, with the intake's events to suggest.
           timeline: (generated) => CaseTimeline(
             api: TimelineApi(repo.request),

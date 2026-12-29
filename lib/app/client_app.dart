@@ -36,6 +36,7 @@ import '../features/notices/client_notices.dart';
 import '../features/support/support_engine.dart';
 import '../features/tour/client_tour.dart';
 import '../core/app_socket.dart';
+import '../core/network/api_client.dart';
 import '../features/voice/live_dictation.dart';
 import '../features/support/support_page.dart';
 
@@ -251,7 +252,10 @@ class _ClientAppState extends State<ClientApp> {
   void initState() {
     super.initState();
     session = widget.session ?? SessionController.production();
+    ApiClient.appLanguage = (tenant) =>
+        tenant == 'KR' ? nativePreferences.koreanLocale.languageCode : 'en';
     nativePreferences.restore();
+    nativePreferences.addListener(languageSwitched);
     approvalAlerts = ApprovalAlerts(session.request);
     session.addListener(checkAccount);
     checkAccount();
@@ -797,9 +801,22 @@ class _ClientAppState extends State<ClientApp> {
     );
   }
 
+  /// The language last asked of the API, so a theme change doesn't reload the cases.
+  late String askedLanguage = nativePreferences.koreanLocale.languageCode;
+
+  /// After the language switch (KR): the case list, case page and Overview are read again, since
+  /// the API answers them in the app's language.
+  void languageSwitched() {
+    final language = nativePreferences.koreanLocale.languageCode;
+    if (language == askedLanguage) return;
+    askedLanguage = language;
+    cases.refresh();
+  }
+
   @override
   void dispose() {
     clearIntake();
+    nativePreferences.removeListener(languageSwitched);
     session.removeListener(checkAccount);
     approvalAlerts.dispose();
     caseDrafts.dispose();

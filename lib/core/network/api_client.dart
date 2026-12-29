@@ -59,6 +59,13 @@ class ApiClient {
   final http.Client _transport;
   static const tenants = {'KR', 'UK', 'PH'};
 
+  /// The language the client has chosen in the app, sent on every call as X-App-Language, as the
+  /// web client does (lib/api/fetch.ts). The API writes what the AI produces for a case (title,
+  /// Overview, timeline) in it, not in whatever language the documents are in. KR offers Korean
+  /// and English; the other sites are in English. The app sets this to follow its language switch.
+  static String Function(String tenant) appLanguage = (tenant) =>
+      tenant == 'KR' ? 'ko' : 'en';
+
   Uri _uri(String path, String tenant) {
     if (!tenants.contains(tenant)) {
       throw const ApiException(400, 'Choose a supported market.');
@@ -104,6 +111,7 @@ class ApiClient {
   Map<String, String> _headers(String tenant, String? token) => {
     'X-Client-App': 'user',
     'X-Client-Tenant': tenant,
+    'X-App-Language': appLanguage(tenant),
     if (token != null) 'Authorization': 'Bearer $token',
   };
 
