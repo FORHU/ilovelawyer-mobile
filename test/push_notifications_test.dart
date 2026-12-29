@@ -10,8 +10,15 @@ class _Messaging implements PushMessaging {
   final openedEvents = StreamController<PushData>.broadcast();
   final refresh = StreamController<String>.broadcast();
   PushData? first;
+  int asks = 0;
   @override
-  Future<bool> requestPermission() async => allow;
+  Future<bool> requestPermission() async {
+    asks++;
+    return allow;
+  }
+
+  @override
+  Future<bool> permitted() async => allow;
   @override
   Future<String?> token() async => 'fcm-token-0123456789-abcdef';
   @override
@@ -157,5 +164,38 @@ void main() {
 
   test('a build without Firebase values has no push', () {
     expect(PushConfig.fromEnvironment.complete, isFalse);
+  });
+
+  test('a no is asked once, and nothing registers at the next sync', () async {
+    messaging.allow = false;
+    final r = registrar();
+    await r.start();
+    account = ('KR', 'u2');
+    await r.sync();
+    expect(messaging.asks, 1);
+    expect(calls, isEmpty);
+  });
+
+  test(
+    'allowed later in the phone settings, the next sync registers',
+    () async {
+      messaging.allow = false;
+      final r = registrar();
+      await r.start();
+      messaging.allow = true;
+      account = ('KR', 'u2');
+      await r.sync();
+      expect(messaging.asks, 1);
+      expect(calls, ['PUT /client/push-devices']);
+    },
+  );
+
+  test('a session that ends without sign-out drops the token', () async {
+    final r = registrar();
+    await r.start();
+    account = null;
+    await r.sync();
+    expect(messaging.deleted, isTrue);
+    expect(messaging.topics, isEmpty);
   });
 }

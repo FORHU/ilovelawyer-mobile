@@ -53,6 +53,10 @@ typedef PushData = Map<String, String>;
 abstract class PushMessaging {
   /// Asks to show notifications (Android 13+, iOS). False when the client said no.
   Future<bool> requestPermission();
+
+  /// Whether notifications may show now, without asking (the client may have changed it in the
+  /// phone's settings since).
+  Future<bool> permitted();
   Future<String?> token();
   Stream<String> get tokenRefresh;
 
@@ -120,16 +124,30 @@ class FirebasePushMessaging implements PushMessaging {
       if (e.value != null) e.key: '${e.value}',
   };
 
-  @override
-  Future<bool> requestPermission() async {
-    final settings = await _fcm.requestPermission();
-    return settings.authorizationStatus == AuthorizationStatus.authorized ||
-        settings.authorizationStatus == AuthorizationStatus.provisional;
-  }
+  static bool _allowed(NotificationSettings settings) =>
+      settings.authorizationStatus == AuthorizationStatus.authorized ||
+      settings.authorizationStatus == AuthorizationStatus.provisional;
 
   @override
-  // ignore: deprecated_member_use
-  Future<String?> token() => _fcm.getToken();
+  Future<bool> requestPermission() async =>
+      _allowed(await _fcm.requestPermission());
+
+  @override
+  Future<bool> permitted() async =>
+      _allowed(await _fcm.getNotificationSettings());
+
+  @override
+  Future<String?> token() async {
+    // On iOS the FCM token needs the APNs token, which can come a moment after launch.
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      for (var i = 0; i < 10 && await _fcm.getAPNSToken() == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
+    // ignore: deprecated_member_use
+    return _fcm.getToken();
+  }
+
   @override
   // ignore: deprecated_member_use
   Stream<String> get tokenRefresh => _fcm.onTokenRefresh;
@@ -230,12 +248,34 @@ class PushRegistrar {
     if (first != null) _tapped(first);
   }
 
-  /// After a sign-in, sign-out or account switch.
-  Future<void> sync() async {
+  Future<void>? _syncing;
+
+  /// After a sign-in, sign-out or account switch. One at a time: a change while one runs is
+  /// taken up when it ends.
+  Future<void> sync() =>
+      _syncing ??= _syncUntilSettled().whenComplete(() => _syncing = null);
+
+  Future<void> _syncUntilSettled() async {
+    for (var round = 0; round < 3; round++) {
+      final target = account();
+      await _sync();
+      if (account() == target) return;
+    }
+  }
+
+  Future<void> _sync() async {
     final now = account();
     if (now == _registered) return;
-    if (_registered != null) await _forgetTopic();
+    final was = _registered;
+    if (was != null) await _forgetTopic();
     _registered = null;
+    if (was != null && now == null) {
+      // Signed out without signOut() (the session ended): the API can't be asked any more, so
+      // the token goes, and a send to it fails and is forgotten there.
+      try {
+        await messaging.deleteToken();
+      } catch (_) {}
+    }
     if (now != null) await _register();
   }
 
@@ -243,10 +283,12 @@ class PushRegistrar {
     final now = account();
     if (now == null || (!force && now == _registered)) return;
     try {
-      if (!_asked) {
-        _asked = true;
-        if (!await messaging.requestPermission()) return;
-      }
+      // Asked once; after that only checked, so a no isn't asked again at every sign-in.
+      final allowed = _asked
+          ? await messaging.permitted()
+          : await messaging.requestPermission();
+      _asked = true;
+      if (!allowed) return;
       final token = await messaging.token();
       if (token == null || token.length < 20) return;
       await request(
