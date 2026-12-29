@@ -24,9 +24,13 @@ void main() {
     );
   });
 
-  test('the other side: the people entered, or else the overview\\'s', () {
+  test("the other side: the people entered, or else the overview's", () {
     expect(
-      ClientCase.from(record({'otherSide': ['Bright Homes Ltd']})).otherPartyNames,
+      ClientCase.from(
+        record({
+          'otherSide': ['Bright Homes Ltd'],
+        }),
+      ).otherPartyNames,
       ['Bright Homes Ltd'],
     );
     expect(
