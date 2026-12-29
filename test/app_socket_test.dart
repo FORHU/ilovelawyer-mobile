@@ -109,7 +109,7 @@ void main() {
         return null;
       }
       if (path.startsWith('/client/lawyer-requests')) return {'data': []};
-      if (path.endsWith('/messages')) loads++;
+      if (path.endsWith('/messages?account=true')) loads++;
       return {
         'replying': replying,
         'messages': [
