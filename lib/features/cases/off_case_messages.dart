@@ -63,7 +63,8 @@ List<Map> withOffCase(List messages, Object? accountMessages) {
 /// The AI message the API sends when no reply could be written: only a short note that the
 /// client's message (and its files) was recorded (ilovelawyer-api #926). Never an answer: the chat
 /// shows it as a muted line under their message, and it isn't the latest answer.
-bool isRecordedNote(Map m) => m['role'] != 'user' && m['replyUnavailable'] == true;
+bool isRecordedNote(Map m) =>
+    m['role'] != 'user' && m['replyUnavailable'] == true;
 
 /// The words under a client's message that isn't (or isn't all) on the case, in English and
 /// Korean, by its reason.

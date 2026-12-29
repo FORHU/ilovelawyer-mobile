@@ -11,12 +11,35 @@ void main() {
     test('puts kept-off messages back in order, marked', () {
       final merged = withOffCase(
         [
-          {'id': 'm1', 'role': 'user', 'text': 'Deposit', 'createdAt': '2026-12-28T10:00:00Z'},
-          {'id': 'a1', 'role': 'ai', 'text': 'Noted', 'createdAt': '2026-12-28T10:00:05Z'},
+          {
+            'id': 'm1',
+            'role': 'user',
+            'text': 'Deposit',
+            'createdAt': '2026-12-28T10:00:00Z',
+          },
+          {
+            'id': 'a1',
+            'role': 'ai',
+            'text': 'Noted',
+            'createdAt': '2026-12-28T10:00:05Z',
+          },
         ],
         [
-          {'id': 'm2', 'role': 'user', 'text': 'What is a tort?', 'offCaseReason': 'general', 'createdAt': '2026-12-28T10:01:00Z'},
-          {'id': 'a2', 'role': 'assistant', 'text': 'A civil wrong.', 'replyToId': 'm2', 'offCaseReason': 'general', 'createdAt': '2026-12-28T10:01:05Z'},
+          {
+            'id': 'm2',
+            'role': 'user',
+            'text': 'What is a tort?',
+            'offCaseReason': 'general',
+            'createdAt': '2026-12-28T10:01:00Z',
+          },
+          {
+            'id': 'a2',
+            'role': 'assistant',
+            'text': 'A civil wrong.',
+            'replyToId': 'm2',
+            'offCaseReason': 'general',
+            'createdAt': '2026-12-28T10:01:05Z',
+          },
         ],
       );
       expect([for (final m in merged) m['id']], ['m1', 'a1', 'm2', 'a2']);
@@ -29,10 +52,23 @@ void main() {
     test('marks a partly added message on the case with what was left out', () {
       final merged = withOffCase(
         [
-          {'id': 'm1', 'role': 'user', 'text': 'My landlord kept it. Also my phone number is…', 'createdAt': '2026-12-28T10:00:00Z'},
+          {
+            'id': 'm1',
+            'role': 'user',
+            'text': 'My landlord kept it. Also my phone number is…',
+            'createdAt': '2026-12-28T10:00:00Z',
+          },
         ],
         [
-          {'id': 'a1', 'role': 'assistant', 'text': 'Thanks.', 'replyToId': 'm1', 'offCaseReason': 'partial', 'leftOut': 'my phone number', 'createdAt': '2026-12-28T10:00:05Z'},
+          {
+            'id': 'a1',
+            'role': 'assistant',
+            'text': 'Thanks.',
+            'replyToId': 'm1',
+            'offCaseReason': 'partial',
+            'leftOut': 'my phone number',
+            'createdAt': '2026-12-28T10:00:05Z',
+          },
         ],
       );
       expect(merged.first['offCaseReason'], 'partial');
@@ -43,11 +79,16 @@ void main() {
     test('a recorded note is never an answer', () {
       expect(isRecordedNote({'role': 'ai', 'replyUnavailable': true}), isTrue);
       expect(isRecordedNote({'role': 'ai'}), isFalse);
-      expect(isRecordedNote({'role': 'user', 'replyUnavailable': true}), isFalse);
+      expect(
+        isRecordedNote({'role': 'user', 'replyUnavailable': true}),
+        isFalse,
+      );
     });
   });
 
-  testWidgets('says why a message is off the case and adds it on tap', (tester) async {
+  testWidgets('says why a message is off the case and adds it on tap', (
+    tester,
+  ) async {
     final calls = <String>[];
     var added = false;
     final repo = CaseRepository((method, path, {body}) async {
@@ -61,14 +102,38 @@ void main() {
         return {
           'replying': false,
           'messages': [
-            {'id': 'm1', 'role': 'user', 'text': 'Deposit kept', 'replyStatus': 'DONE', 'createdAt': '2026-12-28T10:00:00Z'},
-            {'id': 'n1', 'role': 'ai', 'text': 'Your message was recorded.', 'replyUnavailable': true, 'createdAt': '2026-12-28T10:00:05Z'},
+            {
+              'id': 'm1',
+              'role': 'user',
+              'text': 'Deposit kept',
+              'replyStatus': 'DONE',
+              'createdAt': '2026-12-28T10:00:00Z',
+            },
+            {
+              'id': 'n1',
+              'role': 'ai',
+              'text': 'Your message was recorded.',
+              'replyUnavailable': true,
+              'createdAt': '2026-12-28T10:00:05Z',
+            },
             if (added)
-              {'id': 'm2', 'role': 'user', 'text': 'What is a tort?', 'replyStatus': 'DONE', 'createdAt': '2026-12-28T10:01:00Z'},
+              {
+                'id': 'm2',
+                'role': 'user',
+                'text': 'What is a tort?',
+                'replyStatus': 'DONE',
+                'createdAt': '2026-12-28T10:01:00Z',
+              },
           ],
           'accountMessages': [
             if (!added)
-              {'id': 'm2', 'role': 'user', 'text': 'What is a tort?', 'offCaseReason': 'general', 'createdAt': '2026-12-28T10:01:00Z'},
+              {
+                'id': 'm2',
+                'role': 'user',
+                'text': 'What is a tort?',
+                'offCaseReason': 'general',
+                'createdAt': '2026-12-28T10:01:00Z',
+              },
           ],
         };
       }

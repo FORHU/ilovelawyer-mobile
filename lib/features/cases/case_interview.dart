@@ -700,7 +700,8 @@ class _CaseInterviewState extends State<CaseInterview>
     final leftOut = m['leftOut'];
     final ids = (m['documentIds'] as List? ?? const []).whereType<String>();
     final filesStay =
-        !partial && ids.any((id) => attachments?.names.containsKey(id) ?? false);
+        !partial &&
+        ids.any((id) => attachments?.names.containsKey(id) ?? false);
     final (en, ko) = offCaseWhy(why);
     final words = [
       label(context, en, ko),
@@ -817,7 +818,7 @@ class _CaseInterviewState extends State<CaseInterview>
               ids: [...(message['documentIds'] as List).whereType<String>()],
               names: attachments?.names ?? const {},
             ),
-          if (note != null) note,
+          ?note,
           if (failed)
             Padding(
               padding: const EdgeInsets.only(top: 6),

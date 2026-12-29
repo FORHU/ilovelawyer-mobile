@@ -37,7 +37,7 @@ class _Session extends ChangeNotifier implements SessionController {
     final record = {'id': 'case-2', 'title': 'Second case', 'documents': []};
     if (path == '/client/cases') return [record];
     if (path == '/client/cases/case-2') return record;
-    if (path == '/client/cases/case-2/messages?account=true') {
+    if (path == '/client/cases/case-2/messages') {
       return {'messages': [], 'replying': false};
     }
     if (path == '/client/cases/case-2/intake') return {'missing': []};
@@ -109,6 +109,6 @@ void main() {
       '/cases/case-2',
     );
     expect(find.byType(CaseInterview), findsOneWidget);
-    expect(session.requests, contains('GET /client/cases/case-2/messages?account=true'));
+    expect(session.requests, contains('GET /client/cases/case-2/messages'));
   });
 }
