@@ -117,6 +117,11 @@ class CaseIntake {
       leftToday = json['updates'] is Map && json['updates']['leftToday'] is int
           ? json['updates']['leftToday'] as int
           : 0,
+      translation = switch (json['translation']) {
+        'PENDING' => 'PENDING',
+        'FAILED' => 'FAILED',
+        _ => null,
+      },
       summary = (json['summary'] as String?)?.trim(),
       people = [for (final p in _rows(json['people'])) IntakePerson.from(p)],
       timeline = [for (final e in _rows(json['timeline'])) IntakeEvent.from(e)],
@@ -150,6 +155,10 @@ class CaseIntake {
 
   /// EMPTY, RUNNING, READY, STALE or FAILED.
   final String status;
+
+  /// KR: the Overview isn't fully in the app's language yet. PENDING while the API translates
+  /// it, FAILED when that didn't work this time (lines without a translation come as written).
+  final String? translation;
   final DateTime? generatedAt;
   final bool updatesAllowed;
   final int leftToday;
@@ -168,6 +177,9 @@ class CaseIntake {
   final bool ready;
   final IntakeForm form;
   bool get running => status == 'RUNNING';
+
+  /// The API is still writing the Overview, or putting it in the app's language.
+  bool get busy => running || translation == 'PENDING';
 }
 
 /// A stated date this close is flagged: a nudge to show a lawyer, never a calculation.
@@ -211,6 +223,7 @@ class IntakeOverview extends StatefulWidget {
     required this.onOpenDocument,
     this.timeline,
     this.pollEvery = const Duration(seconds: 4),
+    this.onTranslated,
   });
   final CaseRepository repo;
   final String caseId, tenant;
@@ -218,6 +231,9 @@ class IntakeOverview extends StatefulWidget {
   final void Function(String documentId, String name) onOpenDocument;
   final Widget Function(List<IntakeEvent> generated)? timeline;
   final Duration pollEvery;
+
+  /// A translation has just ended: it can have given the case's title its other language too.
+  final VoidCallback? onTranslated;
   @override
   State<IntakeOverview> createState() => IntakeOverviewState();
 }
@@ -231,10 +247,25 @@ class IntakeOverviewState extends State<IntakeOverview> {
   int run = 0;
   String get path => '/client/cases/${Uri.encodeComponent(widget.caseId)}';
 
+  /// The app language the Overview was last asked in; a switch asks again, since the API answers
+  /// in it.
+  String? language;
+
   @override
   void initState() {
     super.initState();
     load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final now = Localizations.maybeLocaleOf(context)?.languageCode;
+    if (language != null && now != language) {
+      // An answer still on its way is in the old language: [run] drops it.
+      load();
+    }
+    language = now;
   }
 
   @override
@@ -246,12 +277,17 @@ class IntakeOverviewState extends State<IntakeOverview> {
   void show(Object? data) {
     if (data is! Map) return;
     final next = CaseIntake.from(data.cast<String, dynamic>());
+    final wasTranslating = intake?.translation == 'PENDING';
     setState(() {
       intake = next;
       failed = false;
     });
     poll?.cancel();
-    if (next.running) poll = Timer(widget.pollEvery, load);
+    if (next.busy) poll = Timer(widget.pollEvery, load);
+    // One that failed in part may still have translated the title.
+    if (wasTranslating && next.translation != 'PENDING') {
+      widget.onTranslated?.call();
+    }
   }
 
   Future<void> load() async {
@@ -345,6 +381,23 @@ class IntakeOverviewState extends State<IntakeOverview> {
           onUpdate: update,
           onContinue: widget.onOpenChat,
         ),
+        if (data.translation != null && !data.running)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                key: const ValueKey('intake-translation'),
+                data.translation == 'PENDING'
+                    ? t('Translating your overview…', '개요를 한국어로 바꾸고 있습니다…')
+                    : t(
+                        'We couldn’t translate your overview just now, so some of it is shown as it was written.',
+                        '지금은 개요를 번역하지 못해 일부 내용이 작성된 언어 그대로 표시됩니다.',
+                      ),
+                style: TextStyle(fontSize: 12.5, color: b.muted),
+              ),
+            ),
+          ),
         if (updateError != null)
           Padding(
             padding: const EdgeInsets.only(top: 10),
