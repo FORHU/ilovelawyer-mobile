@@ -4,14 +4,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../design_system/auth_frame.dart';
 import '../../design_system/password_field.dart';
-import '../../design_system/toast.dart';
 import 'package:go_router/go_router.dart';
 import 'google_auth.dart';
 import 'session_controller.dart';
-
-/// "Email me a sign-in code instead" under the password. Off until the API can send and check a
-/// sign-in code (backend task B3); build with `--dart-define=EMAIL_CODE_SIGN_IN=true` to show it.
-const emailCodeSignIn = bool.fromEnvironment('EMAIL_CODE_SIGN_IN');
+import 'sign_in_code_page.dart';
+import 'signup_controller.dart' show checkEmail;
 
 class SessionSignInPage extends StatefulWidget {
   const SessionSignInPage({
@@ -94,6 +91,37 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  /// "Email me a sign-in code instead": the code page for the email typed, on the chosen market.
+  Future<void> emailCode() async {
+    if (busy) return;
+    final market = tenant;
+    final strings = AppLocalizations.of(context)!;
+    if (market == null) {
+      setState(() => error = strings.chooseMarket);
+      return;
+    }
+    final address = email.text.trim();
+    final problem = checkEmail(address, kr: market == 'KR');
+    if (problem != null) {
+      setState(() {
+        error = problem;
+        mismatch = false;
+      });
+      return;
+    }
+    setState(() => error = null);
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SignInCodePage(
+          session: widget.session,
+          tenant: market,
+          email: address,
+          remember: remember,
+        ),
+      ),
+    );
   }
 
   Future<void> google(bool ko) async {
@@ -407,22 +435,15 @@ class _SessionSignInPageState extends State<SessionSignInPage> {
               ),
               child: Text(busy ? strings.signingIn : tr('Log in', '로그인')),
             ),
-            if (emailCodeSignIn)
-              Center(
-                child: TextButton(
-                  key: const ValueKey('signin-email-code'),
-                  // Wired to the code screen once B3 adds the API calls.
-                  onPressed: busy
-                      ? null
-                      : () => showToast(
-                          context,
-                          tr('Coming soon', '곧 제공될 예정입니다'),
-                        ),
-                  child: Text(
-                    tr('Email me a sign-in code instead', '대신 로그인 코드를 이메일로 받기'),
-                  ),
+            Center(
+              child: TextButton(
+                key: const ValueKey('signin-email-code'),
+                onPressed: busy ? null : emailCode,
+                child: Text(
+                  tr('Email me a sign-in code instead', '대신 로그인 코드를 이메일로 받기'),
                 ),
               ),
+            ),
             if (!kIsWeb)
               GoogleAuthSection(
                 ko: ko,

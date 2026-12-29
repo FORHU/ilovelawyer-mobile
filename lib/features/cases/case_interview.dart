@@ -37,9 +37,12 @@ class InterviewScope {
 }
 
 class CaseInterview extends StatefulWidget {
-  /// The scope chip waits for the API's message scope (backend B7): on with
-  /// --dart-define=INTERVIEW_SCOPE=true, and in tests.
-  static bool scopeOffered = const bool.fromEnvironment('INTERVIEW_SCOPE');
+  /// The scope chip, for the API's message scope (backend B7). On unless built with
+  /// --dart-define=INTERVIEW_SCOPE=false; an API without B7 ignores the scope.
+  static bool scopeOffered = const bool.fromEnvironment(
+    'INTERVIEW_SCOPE',
+    defaultValue: true,
+  );
 
   const CaseInterview({
     super.key,

@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../design_system/theme.dart';
 import 'case_repository.dart';
 import 'client_shell.dart';
+import 'summary_card.dart';
 import 'timeline_events.dart';
 
 // What the AI understood from the intake, as the client web app's Overview (overview-sections.tsx,
@@ -118,6 +119,9 @@ class CaseIntake {
           ? json['updates']['leftToday'] as int
           : 0,
       summary = (json['summary'] as String?)?.trim(),
+      summaryByClient = json['summaryBy'] == 'CLIENT',
+      aiSummary = (json['aiSummary'] as String?)?.trim(),
+      aiSummaryNewer = json['aiSummaryNewer'] == true,
       people = [for (final p in _rows(json['people'])) IntakePerson.from(p)],
       timeline = [for (final e in _rows(json['timeline'])) IntakeEvent.from(e)],
       facts = _items(json['facts']),
@@ -154,6 +158,12 @@ class CaseIntake {
   final bool updatesAllowed;
   final int leftToday;
   final String? summary;
+
+  /// [summary] is the client's own (B2); the AI's is then [aiSummary], and [aiSummaryNewer] says the
+  /// AI has read the case again since their edit.
+  final bool summaryByClient;
+  final String? aiSummary;
+  final bool aiSummaryNewer;
   final List<IntakePerson> people;
   final List<IntakeEvent> timeline;
   final List<IntakeItem> facts, goals, concerns, questions, conflicts;
@@ -272,6 +282,19 @@ class IntakeOverviewState extends State<IntakeOverview> {
     }
   }
 
+  /// Saves the client's own summary, or with null goes back to the AI's. Throws when the API
+  /// refuses, for the card to say so.
+  Future<void> saveSummary(String? text) async {
+    final data = await widget.repo.request(
+      'PUT',
+      '$path/intake/summary',
+      body: {'summary': text},
+    );
+    if (!mounted) return;
+    ++run;
+    show(data);
+  }
+
   Future<void> update() async {
     setState(() {
       updating = true;
@@ -340,6 +363,7 @@ class IntakeOverviewState extends State<IntakeOverview> {
       onOpenChat: widget.onOpenChat,
       onOpenDocument: widget.onOpenDocument,
       onAddProof: widget.onAddProof,
+      onSaveSummary: saveSummary,
       editableTimeline: widget.timeline?.call(data.timeline),
     );
     final gap = const SizedBox(height: 16);
@@ -391,6 +415,7 @@ class _Sections {
     required this.onOpenChat,
     required this.onOpenDocument,
     this.onAddProof,
+    this.onSaveSummary,
     this.editableTimeline,
   }) {
     build();
@@ -400,6 +425,9 @@ class _Sections {
   final VoidCallback onOpenChat;
   final VoidCallback? onAddProof;
   final void Function(String, String) onOpenDocument;
+
+  /// The summary's Save; none, no Edit.
+  final Future<void> Function(String? text)? onSaveSummary;
   final Widget? editableTimeline;
   final ordered = <Widget>[];
   final empties = <EmptySection>[];
@@ -595,42 +623,12 @@ class _Sections {
         'Once you’ve told us a bit about your case, you’ll get a short AI summary of it here.',
         '사건에 대해 조금 알려 주시면 여기에 짧은 AI 요약이 표시됩니다.',
       ),
-      () => _Card(
-        title: t('Summary', '요약'),
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Container(
-                key: const ValueKey('summary-ai-chip'),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: b.accent.withValues(alpha: .14),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                child: Text(
-                  t('✦ AI-written', '✦ AI 작성'),
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: b.accent,
-                  ),
-                ),
-              ),
-              Text(
-                t('Check it against what you said', '말씀하신 내용과 비교해 확인하세요'),
-                style: small,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          SelectableText(
-            i.summary ?? '',
-            style: display(19).copyWith(color: b.text, height: 1.5),
-          ),
-        ],
+      () => SummaryCard(
+        summary: i.summary ?? '',
+        byClient: i.summaryByClient,
+        aiSummary: i.aiSummary,
+        aiNewer: i.aiSummaryNewer,
+        onSave: onSaveSummary ?? (_) async {},
       ),
     );
 

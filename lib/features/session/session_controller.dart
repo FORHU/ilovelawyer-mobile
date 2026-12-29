@@ -205,6 +205,22 @@ class SessionController extends ChangeNotifier {
     }, remember);
   }
 
+  /// The six-digit code from "Email me a sign-in code instead" (B3): signs in as [signIn] does.
+  /// 400 SIGN_IN_CODE_INVALID for a wrong, spent or expired code; SIGN_IN_CODE_LOCKED after five
+  /// wrong tries, when a new code is needed.
+  Future<void> signInWithCode({
+    required String tenant,
+    required String email,
+    required String code,
+    required bool remember,
+  }) async {
+    await _begin(tenant, '/auth/native/sign-in-code/verify', {
+      'email': email.trim().toLowerCase(),
+      'code': code,
+      'remember': remember,
+    }, remember);
+  }
+
   /// Google sign-in or sign-up from the native Google SDK's ID token. Returns whether this
   /// call created the account. A 409 GOOGLE_LINK_REQUIRED (an existing password account owns
   /// the email, named in [ApiException.details]) is finished with [linkGoogle]; a 428

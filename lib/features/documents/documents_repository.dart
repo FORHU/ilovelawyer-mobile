@@ -25,8 +25,14 @@ class EvidenceFile {
       size = (json['size'] as num?)?.toInt(),
       added = DateTime.tryParse(
         (json['uploadedAt'] ?? json['createdAt']) as String? ?? '',
-      );
+      ),
+      question = _questionText(json['question']),
+      answer = _questionAnswer(json['question']);
   final DateTime? added;
+
+  /// The assistant's question about this file when it was added (B4), and the client's tap answer
+  /// (null until they answer).
+  final String? question, answer;
   final String id, name, status;
 
   /// [folder] is the old flat category; [folderId] the nested folder it's in (null = top level).
@@ -35,6 +41,49 @@ class EvidenceFile {
   /// Who wrote [note]: "AI" (a draft) or "CLIENT"; and where the file came from (GMAIL, FILE…).
   final String? noteBy, evidenceSource;
   final int? size;
+}
+
+String? _questionText(Object? q) =>
+    q is Map && q['text'] is String && (q['text'] as String).isNotEmpty
+    ? q['text'] as String
+    : null;
+String? _questionAnswer(Object? q) =>
+    q is Map && q['answer'] is String && (q['answer'] as String).isNotEmpty
+    ? q['answer'] as String
+    : null;
+
+/// A lawyer's comment on one of the case's documents, or the client's answer to one (B6): from
+/// GET /client/cases/{id}/document-comments, or live as a document:comment event.
+class DocumentComment {
+  DocumentComment.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      documentId = json['documentId'] as String,
+      byLawyer = json['side'] != 'CLIENT',
+      author = json['author'] as String? ?? '',
+      body = json['body'] as String? ?? '',
+      replyTo = json['replyTo'] as String?,
+      canReply = json['canReply'] == true,
+      createdAt = DateTime.tryParse(json['createdAt'] as String? ?? '');
+  final String id, documentId, author, body;
+  final bool byLawyer;
+
+  /// On the client's answer: the lawyer comment it answers.
+  final String? replyTo;
+
+  /// On a lawyer's comment: the client can still answer it (that lawyer is still on the case).
+  final bool canReply;
+  final DateTime? createdAt;
+}
+
+/// The case's document comments by document, oldest first, each list kept in order.
+Map<String, List<DocumentComment>> commentsByDocument(
+  Iterable<DocumentComment> comments,
+) {
+  final out = <String, List<DocumentComment>>{};
+  for (final c in comments) {
+    (out[c.documentId] ??= []).add(c);
+  }
+  return out;
 }
 
 /// A folder of the case's documents (the API's Folder, shared with the lawyer app): nested, and
@@ -531,6 +580,31 @@ class DocumentsRepository {
 
   /// The case's open evidence gaps. Null where the API won't say (the AI is off for this
   /// site, or the client hasn't agreed to it): the screen then shows no suggestion.
+  /// Every lawyer comment on the case's documents and the client's answers (B6), oldest first.
+  Future<List<DocumentComment>> documentComments(String caseId) async {
+    final result = await request('GET', '${_case(caseId)}/document-comments');
+    return [
+      for (final c in (result as List? ?? const []).whereType<Map>())
+        DocumentComment.fromJson(c.cast<String, dynamic>()),
+    ];
+  }
+
+  /// The client's answer to the lawyer's comment [replyTo] on [documentId]. A 409
+  /// DOCUMENT_COMMENTS_CLOSED: that lawyer is no longer on the case.
+  Future<DocumentComment> replyToComment(
+    String caseId,
+    String documentId,
+    String replyTo,
+    String body,
+  ) async {
+    final result = await request(
+      'POST',
+      '${_case(caseId)}/documents/${Uri.encodeComponent(documentId)}/comments',
+      body: {'replyTo': replyTo, 'body': body},
+    );
+    return DocumentComment.fromJson((result as Map).cast<String, dynamic>());
+  }
+
   Future<MissingEvidence?> missingEvidence(String caseId) async {
     try {
       final result = await request('GET', '${_case(caseId)}/missing-evidence');

@@ -9,8 +9,10 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/app_socket.dart';
 import '../../core/network/api_client.dart';
 import 'documents_repository.dart';
+import 'feed_threads.dart';
 import 'folder_tree.dart';
 import 'proof_email_picker.dart';
 import 'add_proof_sheet.dart';
@@ -159,6 +161,13 @@ class _LibraryState extends State<_LibraryScreen> {
   List<TimelineEvent>? events;
   bool eventsAsked = false;
 
+  /// The lawyers' comments on the case's files and the client's answers (B6), by file. KR has
+  /// none: the lawyer there sees frozen copies, not the client's files.
+  Map<String, List<DocumentComment>> comments = const {};
+  StreamSubscription<LiveEvent>? liveEvents;
+  AppSocket? liveSocket;
+  bool get commentsOffered => widget.tenant != 'KR';
+
   /// Photo and page previews for the Feed and Boxes.
   late final ThumbCache thumbs = ThumbCache(
     caseId: widget.caseId,
@@ -186,7 +195,53 @@ class _LibraryState extends State<_LibraryScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final socket = LiveUpdates.maybeOf(context);
+    if (identical(socket, liveSocket)) return;
+    liveEvents?.cancel();
+    liveSocket = socket;
+    // A lawyer's new comment shows on its file at once.
+    liveEvents = socket?.events.listen((event) {
+      if (event.name != 'document:comment' ||
+          event.data['caseId'] != widget.caseId ||
+          !commentsOffered) {
+        return;
+      }
+      final comment = event.data['comment'];
+      if (comment is Map) {
+        addComment(DocumentComment.fromJson(comment.cast<String, dynamic>()));
+      }
+    });
+  }
+
+  /// Adds [c] to its file's comments, once.
+  void addComment(DocumentComment c) {
+    if (!mounted) return;
+    final list = comments[c.documentId] ?? const [];
+    if (list.any((x) => x.id == c.id)) return;
+    setState(
+      () => comments = {
+        ...comments,
+        c.documentId: [...list, c],
+      },
+    );
+  }
+
+  /// The client's answer to a lawyer's comment, shown once the API has it.
+  Future<void> replyTo(DocumentComment to, String body) async {
+    final sent = await widget.repo.replyToComment(
+      widget.caseId,
+      to.documentId,
+      to.id,
+      body,
+    );
+    addComment(sent);
+  }
+
+  @override
   void dispose() {
+    liveEvents?.cancel();
     for (final row in queue) {
       row.control.cancel();
     }
@@ -262,6 +317,9 @@ class _LibraryState extends State<_LibraryScreen> {
     final shelved = _settle(
       at == null ? repo.archivedFolders(caseId) : Future.value(archived),
     );
+    final said = commentsOffered
+        ? _settle(repo.documentComments(caseId))
+        : null;
     bool current() => mounted && attempt == revision;
     final loaded = await files;
     if (!current()) return;
@@ -277,6 +335,12 @@ class _LibraryState extends State<_LibraryScreen> {
       if (trail.value case final t?) path = t;
       if (gone.value case final g?) archived = g;
     });
+    // Comments are extra: a list that won't load leaves the files as they are.
+    final notes = await said;
+    if (!current()) return;
+    if (notes?.value case final list?) {
+      setState(() => comments = commentsByDocument(list));
+    }
   }
 
   Future<void> loadGaps() async {
@@ -945,6 +1009,20 @@ class _LibraryState extends State<_LibraryScreen> {
                   padding: const EdgeInsets.only(right: 10),
                   child: FeedNote(file: f),
                 ),
+                if (f.question != null && f.answer != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10, top: 10),
+                    child: FeedQuestion(file: f),
+                  ),
+                if (comments[f.id] case final said? when said.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10, top: 2),
+                    child: FeedComments(
+                      documentId: f.id,
+                      comments: said,
+                      onReply: replyTo,
+                    ),
+                  ),
                 ...fileNotes(f),
               ],
             ),

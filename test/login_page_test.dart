@@ -59,9 +59,9 @@ void main() {
           expect(find.text('Keep me logged in on this device'), findsOneWidget);
           expect(find.byKey(const ValueKey('forgot-password')), findsOneWidget);
           expect(find.text('Show'), findsOneWidget);
-          // No phone tab and no emailed sign-in code: the API supports neither for log in.
+          // No phone tab: the API has no phone log-in. The emailed code is offered (B3).
           expect(find.text('Phone'), findsNothing);
-          expect(find.textContaining('sign-in code'), findsNothing);
+          expect(find.text('Email me a sign-in code instead'), findsOneWidget);
         },
       );
 

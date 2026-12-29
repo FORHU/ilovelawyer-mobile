@@ -300,7 +300,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('no scope chip or scope until the API takes it', (
+    testWidgets('switched off, no scope chip and no scope', (
       tester,
     ) async {
       final (_, bodies) = await pumpChat(tester);
