@@ -19,8 +19,23 @@ class ClientCase {
     this.areaCodes = const [],
     this.side,
     this.others = const [],
+    this.region,
+    this.otherSide = const [],
   });
   final CaseProgress? progress;
+
+  /// Off the UK site, the region or province the client gave for the case ("Rizal", "경기도"),
+  /// apart from the town; read from their story (ilovelawyer-api#928). Null when not given.
+  final String? region;
+
+  /// On the case list only: the other side the case's overview names, when nobody was entered
+  /// in [others] (ilovelawyer-api#928).
+  final List<String> otherSide;
+
+  /// Who is on the other side: the people entered on the case, or else the ones its overview
+  /// names. Empty when neither has anyone.
+  List<String> get otherPartyNames =>
+      others.isNotEmpty ? [for (final o in others) o.name] : otherSide;
 
   /// The codes of [areas], in the same order: what an edit sends back.
   final List<String> areaCodes;
@@ -39,10 +54,13 @@ class ClientCase {
   final List<String> areas;
   final String id, title, notes, location;
 
+  /// Where a case is, for its header: the town and the part of the UK, or off the UK site the
+  /// region the client gave in place of the town (as the web's placeLabel, #928).
   String placeLabel({required bool korean}) {
     if (outsideUk) return korean ? '영국 외 지역' : 'Outside the UK';
+    final given = region?.trim() ?? '';
     return {
-      location.trim(),
+      given.isNotEmpty && ukJurisdiction == null ? given : location.trim(),
       ukJurisdiction?.trim() ?? '',
     }.where((part) => part.isNotEmpty).join(', ');
   }
@@ -77,6 +95,11 @@ class ClientCase {
         .toList(),
     ukJurisdiction: json['ukJurisdiction'] as String?,
     outsideUk: json['outsideUk'] == true,
+    region: json['region'] is String ? json['region'] as String : null,
+    otherSide: ((json['otherSide'] as List?) ?? const [])
+        .whereType<String>()
+        .where((name) => name.trim().isNotEmpty)
+        .toList(),
     progress: json['progress'] is Map
         ? CaseProgress.from((json['progress'] as Map).cast<String, dynamic>())
         : null,
