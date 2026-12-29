@@ -195,6 +195,64 @@ class _SettingsState extends State<NativeSettingsPage> {
     if (mounted) user = data as Map;
   }
 
+  /// The longest name the API takes (its updateMeSchema), as on the web.
+  static const nameMaxLength = 100;
+
+  /// Settings > Profile: the client changes the name their account shows (PATCH /users/me).
+  Future<void> editName() async {
+    final current = (user?['name'] as String?)?.trim() ?? '';
+    final field = TextEditingController(text: current);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) {
+          final trimmed = field.text.trim();
+          return AlertDialog(
+            title: Text(tr('Edit name', '이름 수정')),
+            content: TextField(
+              key: const ValueKey('profile-name'),
+              controller: field,
+              autofocus: true,
+              maxLength: nameMaxLength,
+              textCapitalization: TextCapitalization.words,
+              decoration: InputDecoration(labelText: tr('Name', '이름')),
+              onChanged: (_) => setDialog(() {}),
+              onSubmitted: (_) {
+                if (field.text.trim().isNotEmpty) {
+                  Navigator.pop(ctx, field.text.trim());
+                }
+              },
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(tr('Cancel', '취소')),
+              ),
+              FilledButton(
+                key: const ValueKey('profile-name-save'),
+                onPressed: trimmed.isEmpty
+                    ? null
+                    : () => Navigator.pop(ctx, trimmed),
+                child: Text(tr('Save', '저장')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    field.dispose();
+    if (name == null || name == current || !mounted) return;
+    await action(() async {
+      final saved = await widget.session.request(
+        'PATCH',
+        '/users/me',
+        body: {'name': name},
+      );
+      if (!mounted) return;
+      user = saved is Map ? saved : {...?user, 'name': name};
+    });
+  }
+
   Widget button(String text, Future<void> Function() fn) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 5),
     child: OutlinedButton(
@@ -225,6 +283,14 @@ class _SettingsState extends State<NativeSettingsPage> {
               title: Text(tr('Name', '이름')),
               subtitle: Text(
                 (user!['name'] ?? user!['username'] ?? '').toString(),
+              ),
+              trailing: TextButton(
+                key: const ValueKey('profile-edit-name'),
+                onPressed: busy ? null : editName,
+                child: Text(
+                  tr('Edit', '수정'),
+                  semanticsLabel: tr('Edit name', '이름 수정'),
+                ),
               ),
             ),
             ListTile(
