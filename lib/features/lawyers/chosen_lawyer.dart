@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/network/api_client.dart' show ApiException;
 import '../../design_system/theme.dart';
 import '../cases/case_repository.dart' show Json;
 import '../cases/client_shell.dart';
@@ -271,7 +272,7 @@ class ChosenLawyerBanner extends StatelessWidget {
 
 /// On the case's Overview, for a lawyer chosen before the case existed: send the case to them
 /// (the lawyer request checks that the case is ready), or why they don't take it.
-class ChosenLawyerCard extends StatelessWidget {
+class ChosenLawyerCard extends StatefulWidget {
   const ChosenLawyerCard({
     super.key,
     required this.caseId,
@@ -280,8 +281,18 @@ class ChosenLawyerCard extends StatelessWidget {
     required this.ukJurisdiction,
     required this.onSend,
     required this.onChooseAnother,
+    this.kept,
+    this.known = false,
+    this.choose,
   });
   final String caseId, tenant;
+
+  /// Who the API keeps on the case ([known]: an API that says; an older one doesn't).
+  final Json? kept;
+  final bool known;
+
+  /// Puts a lawyer on the case, or takes them off (null): PUT .../chosen-lawyer.
+  final Future<void> Function(String? lawyerId)? choose;
   final List<String> areas;
   final String? ukJurisdiction;
 
@@ -292,10 +303,117 @@ class ChosenLawyerCard extends StatelessWidget {
   final VoidCallback onChooseAnother;
 
   @override
+  State<ChosenLawyerCard> createState() => _ChosenLawyerCardState();
+}
+
+/// What to do with a lawyer the phone holds for a case, as the web's handOverStep: once the API
+/// says who it keeps, one it already has is forgotten here, and one it hasn't is sent.
+enum ChosenLawyerHandOver { none, send, forget }
+
+ChosenLawyerHandOver chosenLawyerHandOver(
+  ChosenLawyer? held, {
+  required bool known,
+  required Json? kept,
+}) {
+  if (held == null || !known) return ChosenLawyerHandOver.none;
+  return kept != null ? ChosenLawyerHandOver.forget : ChosenLawyerHandOver.send;
+}
+
+class _ChosenLawyerCardState extends State<ChosenLawyerCard> {
+  /// The case whose held lawyer was sent this visit: once per visit, as on the web.
+  String? handedOver;
+  bool dropping = false;
+
+  String get caseId => widget.caseId;
+  String get tenant => widget.tenant;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    handOver();
+  }
+
+  @override
+  void didUpdateWidget(ChosenLawyerCard old) {
+    super.didUpdateWidget(old);
+    handOver();
+  }
+
+  /// A lawyer only the phone has for the case goes to the API, so it's kept with the case and not
+  /// only on this phone. One the API refuses (no longer listed, or a request is open) is dropped.
+  void handOver() {
+    final lawyers = ChosenLawyerScope.read(context);
+    final held = lawyers?.forCase(caseId);
+    final step = chosenLawyerHandOver(
+      held,
+      known: widget.known,
+      kept: widget.kept,
+    );
+    if (step == ChosenLawyerHandOver.forget) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => lawyers?.forget(caseId));
+      return;
+    }
+    final choose = widget.choose;
+    if (step != ChosenLawyerHandOver.send ||
+        choose == null ||
+        handedOver == caseId) {
+      return;
+    }
+    handedOver = caseId;
+    unawaited(
+      choose(held!.id).then(
+        (_) => lawyers?.forget(caseId),
+        onError: (Object e) {
+          if (e is ApiException && (e.statusCode == 404 || e.statusCode == 409)) {
+            lawyers?.forget(caseId);
+          }
+        },
+      ),
+    );
+  }
+
+  /// The client goes another way: the lawyer comes off the case, then they browse again. If the
+  /// API can't take them off, they stay, and the client is told.
+  Future<void> another(ChosenLawyers lawyers) async {
+    if (dropping) return;
+    final choose = widget.choose;
+    if (widget.known && widget.kept != null && choose != null) {
+      setState(() => dropping = true);
+      try {
+        await choose(null);
+      } catch (_) {
+        if (mounted) {
+          setState(() => dropping = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                label(
+                  context,
+                  'We couldn’t change the lawyer on this case. Try again.',
+                  '이 사건의 변호사를 바꾸지 못했습니다. 다시 시도하세요.',
+                ),
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      if (!mounted) return;
+      setState(() => dropping = false);
+    }
+    lawyers.forget(caseId);
+    widget.onChooseAnother();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final lawyers = ChosenLawyerScope.maybeOf(context);
-    final lawyer = lawyers?.forCase(caseId);
+    // The API's first; until it has one, the one this phone holds.
+    final lawyer = ChosenLawyer.from(widget.kept) ?? lawyers?.forCase(caseId);
     if (lawyers == null || lawyer == null) return const SizedBox.shrink();
+    final areas = widget.areas;
+    final ukJurisdiction = widget.ukJurisdiction;
+    final onSend = widget.onSend;
     final b = Brand.of(context);
     final short = chosenLawyerShortName(lawyer, tenant);
     String t(String en, String ko) => label(context, en, ko);
@@ -305,10 +423,6 @@ class ChosenLawyerCard extends StatelessWidget {
       ukJurisdiction: ukJurisdiction,
       tenant: tenant,
     );
-    void another() {
-      lawyers.forget(caseId);
-      onChooseAnother();
-    }
 
     final mismatch = fit == ChosenLawyerFit.mismatch;
     return Padding(
@@ -354,7 +468,7 @@ class ChosenLawyerCard extends StatelessWidget {
               ),
             TextButton(
               key: const Key('chosen-lawyer-another'),
-              onPressed: another,
+              onPressed: dropping ? null : () => another(lawyers),
               child: Text(t('Choose someone else', '다른 변호사 선택')),
             ),
           ],

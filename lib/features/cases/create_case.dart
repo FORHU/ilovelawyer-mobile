@@ -277,6 +277,7 @@ class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
           'What I want: ${outcome.text.trim()}',
       ].join('\n\n');
       final c = await widget.repo.create(
+        chosenLawyerId: ChosenLawyerScope.read(context)?.pending?.id,
         title: title.text,
         areas: areas.toList(),
         jurisdiction: region == 'Outside the UK' ? null : region,
@@ -479,7 +480,11 @@ class _CreateCaseState extends State<CreateCase> with WidgetsBindingObserver {
       final result = await widget.repo.request(
         'POST',
         '/client/cases/story',
-        body: {'text': text},
+        body: {
+          'text': text,
+          // The lawyer chosen on Find a lawyer before the case: kept with it.
+          'chosenLawyerId': ?ChosenLawyerScope.read(context)?.pending?.id,
+        },
       );
       final id = result['case']['id'] as String;
       if (mounted) {

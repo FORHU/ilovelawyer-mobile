@@ -19,8 +19,18 @@ class ClientCase {
     this.areaCodes = const [],
     this.side,
     this.others = const [],
+    this.chosenLawyer,
+    this.chosenLawyerKnown = false,
   });
   final CaseProgress? progress;
+
+  /// The lawyer the client chose before the case (Find a lawyer), as the API keeps it on the case;
+  /// null when none is, or the request to them was made.
+  final Json? chosenLawyer;
+
+  /// The API says who it keeps (an API older than the web's f6ee831 doesn't): only then does the
+  /// phone hand over a lawyer it holds, or take one off.
+  final bool chosenLawyerKnown;
 
   /// The codes of [areas], in the same order: what an edit sends back.
   final List<String> areaCodes;
@@ -80,6 +90,10 @@ class ClientCase {
     progress: json['progress'] is Map
         ? CaseProgress.from((json['progress'] as Map).cast<String, dynamic>())
         : null,
+    chosenLawyer: json['chosenLawyer'] is Map
+        ? (json['chosenLawyer'] as Map).cast<String, dynamic>()
+        : null,
+    chosenLawyerKnown: json.containsKey('chosenLawyer'),
   );
 }
 
@@ -301,6 +315,7 @@ class CaseRepository extends ChangeNotifier {
     String? side,
     List<Map<String, String>> others = const [],
     Map<String, Object?>? budget,
+    String? chosenLawyerId,
   }) async {
     final created = ClientCase.from(
       await request(
@@ -316,11 +331,24 @@ class CaseRepository extends ChangeNotifier {
               'side': side,
               'others': others,
               'budget': ?budget,
+              // The lawyer chosen on Find a lawyer before the case: kept with it.
+              'chosenLawyerId': ?chosenLawyerId,
             },
           )
           as Json,
     );
     refresh();
     return created;
+  }
+
+  /// The lawyer chosen for the case, or null once the client goes another way. Nothing is sent to
+  /// the lawyer. 404 LAWYER_NOT_FOUND, 409 REQUEST_ALREADY_OPEN.
+  Future<void> chooseLawyer(String caseId, String? lawyerId) async {
+    await request(
+      'PUT',
+      '/client/cases/${Uri.encodeComponent(caseId)}/chosen-lawyer',
+      body: {'lawyerId': lawyerId},
+    );
+    refresh();
   }
 }
