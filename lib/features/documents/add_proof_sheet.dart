@@ -230,7 +230,11 @@ class _AddProofState extends State<AddProofSheet> {
 
   void scheduleRefresh() {
     nextPoll?.cancel();
-    if (pollsLeft <= 0 || !drafts.any((d) => d['dateSuggestion'] == null)) {
+    // Dates and the AI's question (backend B4) are both written a few seconds after an upload.
+    if (pollsLeft <= 0 ||
+        !drafts.any(
+          (d) => d['dateSuggestion'] == null || d['question'] == null,
+        )) {
       return;
     }
     nextPoll = Timer(const Duration(seconds: 4), () async {
@@ -1053,6 +1057,17 @@ class _AddProofState extends State<AddProofSheet> {
                   widget.tenant != 'PH' && widget.confirmRecording != null
                   ? () => run(() => dictate(draft))
                   : null,
+              onAnswer: (answer) => run(
+                () => answerProofQuestion(
+                  draft,
+                  answer,
+                  request: widget.documents.request,
+                  draftsPath: base,
+                  update: (change) {
+                    if (mounted) setState(change);
+                  },
+                ),
+              ),
               extra: ProofDateChoice(
                 draft: draft,
                 chosen: dates[draft['id']],

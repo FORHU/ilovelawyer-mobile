@@ -982,6 +982,12 @@ class _ProofState extends State<CaseProof> {
   /// No connection: proof can't be added until it's back, as the web's "You're offline".
   bool offline = false;
   Timer? reconnect;
+
+  /// The AI's question about a staged file (backend B4) is written a few seconds after its
+  /// upload: the drafts alone are fetched again (not the suggestions) until each has one, a few
+  /// times at most.
+  Timer? questionPoll;
+  int questionPolls = 8;
   bool get locked => busy || offline;
   String get base => '/client${_root(widget.caseId)}';
   String t(String e, String k) => _copy(context, e, k);
@@ -994,7 +1000,30 @@ class _ProofState extends State<CaseProof> {
   @override
   void dispose() {
     reconnect?.cancel();
+    questionPoll?.cancel();
     super.dispose();
+  }
+
+  void watchQuestions() {
+    questionPoll?.cancel();
+    if (questionPolls <= 0 || !drafts.any((d) => d['question'] == null)) {
+      return;
+    }
+    questionPoll = Timer(const Duration(seconds: 4), () async {
+      if (!mounted) return;
+      if (!busy) {
+        questionPolls--;
+        try {
+          final latest = await widget.request('GET', '$base/evidence/drafts');
+          if (mounted && takeProofQuestions(drafts, _rows(latest))) {
+            setState(() {});
+          }
+        } catch (_) {
+          /* The next try, or the next refresh, brings it. */
+        }
+      }
+      if (mounted) watchQuestions();
+    });
   }
 
   /// A request that never reached the API, as opposed to one it refused.
@@ -1060,6 +1089,7 @@ class _ProofState extends State<CaseProof> {
         drafts = _rows(result[1]);
         loaded = true;
       });
+      watchQuestions();
       unawaited(loadSuggestions());
     }
   }
@@ -1217,6 +1247,7 @@ class _ProofState extends State<CaseProof> {
       );
       if (saved && mounted) widget.onProofChanged?.call();
     }
+    questionPolls = 8;
     if (mounted) await load();
   }
 
@@ -1957,6 +1988,17 @@ class _ProofState extends State<CaseProof> {
                       onNoteChanged: (v) =>
                           setState(() => edits[d['id'] as String] = v),
                       onDone: () => doneWith(d),
+                      onAnswer: (answer) => action(
+                        () => answerProofQuestion(
+                          d,
+                          answer,
+                          request: widget.request,
+                          draftsPath: '$base/evidence/drafts',
+                          update: (change) {
+                            if (mounted) setState(change);
+                          },
+                        ),
+                      ),
                       onView: StagedProof.instance.of(d['id'] as String) == null
                           ? null
                           : () => viewStaged(d),

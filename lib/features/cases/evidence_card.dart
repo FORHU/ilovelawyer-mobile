@@ -9,8 +9,53 @@ import '../documents/staged_proof.dart';
 /// Where an item is: on the case already, explained, or waiting for the client's words.
 enum ProofStatus { needsNote, explained, uploaded }
 
+/// Saves the client's tap answer to the AI's question about a staged file (backend B4), or null
+/// to take it back, at `PUT [draftsPath]/<id>/answer`. The card shows it at once: [update] makes
+/// each change (the screen's setState, when still mounted). If the API refuses, the question goes
+/// back as it was and the error is rethrown for the screen to show.
+Future<void> answerProofQuestion(
+  Map<String, dynamic> draft,
+  String? answer, {
+  required Future<dynamic> Function(String method, String path, {Object? body})
+  request,
+  required String draftsPath,
+  required void Function(VoidCallback change) update,
+}) async {
+  final before = draft['question'];
+  if (before is! Map) return;
+  update(() => draft['question'] = {...before, 'answer': answer});
+  try {
+    final result = await request(
+      'PUT',
+      '$draftsPath/${Uri.encodeComponent(draft['id'] as String)}/answer',
+      body: {'answer': answer},
+    );
+    final saved = result is Map ? result['question'] : null;
+    if (saved is Map) update(() => draft['question'] = saved);
+  } catch (_) {
+    update(() => draft['question'] = before);
+    rethrow;
+  }
+}
+
+/// Copies the AI's question and description from [latest] (the drafts as the API lists them now)
+/// onto the same drafts in [shown] that have no question yet: the AI writes them a few seconds
+/// after an upload. Returns whether any arrived.
+bool takeProofQuestions(List<Map<String, dynamic>> shown, Iterable latest) {
+  var arrived = false;
+  for (final row in latest.whereType<Map>()) {
+    if (row['question'] == null) continue;
+    final draft = shown.where((d) => d['id'] == row['id']).firstOrNull;
+    if (draft == null || draft['question'] != null) continue;
+    draft['question'] = row['question'];
+    draft['aiDescription'] = row['aiDescription'];
+    arrived = true;
+  }
+  return arrived;
+}
+
 /// The assistant's question about an item (backend B4): its text, the tap answers, and the
-/// answer chosen. The API doesn't send these yet; the block hides when there is none.
+/// answer chosen. The block hides when there is none (the AI found nothing to ask, or hasn't yet).
 class ProofQuestion {
   const ProofQuestion(this.text, this.answers, {this.answer});
   final String text;
@@ -56,7 +101,7 @@ class EvidenceCard extends StatefulWidget {
     this.noteRevision = 0,
   });
 
-  /// The draft or document: id, name, note, source, createdAt, and (once B4 ships) question
+  /// The draft or document: id, name, note, source, createdAt, and (backend B4) question
   /// and aiDescription.
   final Map<String, dynamic> item;
   final bool open, korean, enabled;
