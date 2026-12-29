@@ -252,7 +252,9 @@ void main() {
     expect(find.text('New case page'), findsOneWidget);
   });
 
-  testWidgets('a lawyer only the phone holds goes to the API with the case', (t) async {
+  testWidgets('a lawyer only the phone holds goes to the API with the case', (
+    t,
+  ) async {
     final lawyers = ChosenLawyers();
     await lawyers.sync('UK/u1');
     lawyers.choose(kim);
@@ -306,7 +308,9 @@ void main() {
     expect(lawyers.forCase('c1'), isNull);
   });
 
-  testWidgets('the API keeps the lawyer: choosing another takes them off', (t) async {
+  testWidgets('the API keeps the lawyer: choosing another takes them off', (
+    t,
+  ) async {
     final lawyers = ChosenLawyers();
     await lawyers.sync('UK/u1');
     final chosen = <String?>[];
