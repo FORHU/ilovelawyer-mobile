@@ -24,11 +24,14 @@ typedef RequestCall =
 
 /// Whether a request shows quotes: everything but the direct (approval) workflows.
 bool usesQuotes(Json? detail) =>
-    detail != null && !const {'KR_DIRECT', 'DIRECT'}.contains(detail['workflow']);
+    detail != null &&
+    !const {'KR_DIRECT', 'DIRECT'}.contains(detail['workflow']);
 
 /// "£450" or "₩300,000": an API Money ({amountMinor, currency}).
 String formatMoney(Object? money) {
-  if (money is! Map || money['amountMinor'] is! num || money['currency'] is! String) {
+  if (money is! Map ||
+      money['amountMinor'] is! num ||
+      money['currency'] is! String) {
     return '';
   }
   final currency = money['currency'] as String;
@@ -53,8 +56,9 @@ bool quoteExpired(Json quotation, [DateTime? now]) {
 String _day(BuildContext context, Object? iso) {
   final at = DateTime.tryParse('$iso');
   if (at == null) return '';
-  return DateFormat.yMMMd(Localizations.localeOf(context).toLanguageTag())
-      .format(at.toLocal());
+  return DateFormat.yMMMd(
+    Localizations.localeOf(context).toLanguageTag(),
+  ).format(at.toLocal());
 }
 
 String _first(Object? name, String tenant) {
@@ -238,7 +242,10 @@ class _LegacyQuoteStageState extends State<LegacyQuoteStage> {
               ),
             ),
           ),
-          Text(v, style: TextStyle(fontWeight: strong ? FontWeight.w600 : null)),
+          Text(
+            v,
+            style: TextStyle(fontWeight: strong ? FontWeight.w600 : null),
+          ),
         ],
       ),
     );
@@ -247,7 +254,10 @@ class _LegacyQuoteStageState extends State<LegacyQuoteStage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           row(t('$first’s quote', '$first 변호사 견적'), total),
-          row(t('Added by ilovelawyer', 'ilovelawyer 추가 요금'), t('Nothing', '없음')),
+          row(
+            t('Added by ilovelawyer', 'ilovelawyer 추가 요금'),
+            t('Nothing', '없음'),
+          ),
           row(
             direct
                 ? t('You pay $first directly', '$first 변호사에게 직접 결제')
@@ -274,7 +284,11 @@ class _LegacyQuoteStageState extends State<LegacyQuoteStage> {
       padding: const EdgeInsets.only(top: 10),
       child: Text(
         text,
-        style: TextStyle(fontSize: 12.5, height: 1.5, color: Brand.of(context).muted),
+        style: TextStyle(
+          fontSize: 12.5,
+          height: 1.5,
+          color: Brand.of(context).muted,
+        ),
       ),
     );
   }
@@ -288,7 +302,7 @@ class _LegacyQuoteStageState extends State<LegacyQuoteStage> {
     final quotation = (o['quotation'] as Map?)?.cast<String, dynamic>();
     final claimId = '${o['claimId'] ?? ''}';
     final expired = quotation != null && quoteExpired(quotation);
-    final due = quotation == null ? quote?['amount'] : amountDue(quotation);
+    final due = quotation == null ? (quote?['amount']) : amountDue(quotation);
     final dueMinor = due is Map ? due['amountMinor'] : null;
     final busy = widget.locked || acting != null;
     return Padding(
@@ -303,7 +317,10 @@ class _LegacyQuoteStageState extends State<LegacyQuoteStage> {
               Text('${lawyer['firmName']}', style: TextStyle(color: b.muted)),
             if ((lawyer['bio'] as String?)?.isNotEmpty == true) ...[
               const SizedBox(height: 6),
-              Text('${lawyer['bio']}', style: TextStyle(fontSize: 13, color: b.muted)),
+              Text(
+                '${lawyer['bio']}',
+                style: TextStyle(fontSize: 13, color: b.muted),
+              ),
             ],
             const SizedBox(height: 10),
             if (quote == null)
@@ -321,7 +338,10 @@ class _LegacyQuoteStageState extends State<LegacyQuoteStage> {
                     : t('First consultation', '첫 상담'),
                 style: TextStyle(fontSize: 12, color: b.muted),
               ),
-              Text(formatMoney(due), style: display(28).copyWith(color: b.text)),
+              Text(
+                formatMoney(due),
+                style: display(28).copyWith(color: b.text),
+              ),
               if ((quote['message'] as String?)?.isNotEmpty == true)
                 Text('${quote['message']}'),
               if (quotation != null) ...[
@@ -352,12 +372,17 @@ class _LegacyQuoteStageState extends State<LegacyQuoteStage> {
               const SizedBox(height: 10),
               FilledButton(
                 key: ValueKey('quote-accept-$claimId'),
-                onPressed: busy || expired ? null : () => act('confirm', claimId),
+                onPressed: busy || expired
+                    ? null
+                    : () => act('confirm', claimId),
                 child: Text(
                   acting == 'confirm:$claimId'
                       ? t('Accepting…', '수락하는 중…')
                       : dueMinor is num && dueMinor > 0 && !direct
-                      ? t('Accept and pay ${formatMoney(due)}', '수락하고 ${formatMoney(due)} 결제')
+                      ? t(
+                          'Accept and pay ${formatMoney(due)}',
+                          '수락하고 ${formatMoney(due)} 결제',
+                        )
                       : t('Hire $name', '$name 변호사 선임'),
                 ),
               ),
@@ -432,7 +457,10 @@ class _LegacyQuoteStageState extends State<LegacyQuoteStage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(t('Pay $first’s quote', '$first 변호사 견적 결제'), style: display(20).copyWith(color: b.text)),
+        Text(
+          t('Pay $first’s quote', '$first 변호사 견적 결제'),
+          style: display(20).copyWith(color: b.text),
+        ),
         const SizedBox(height: 6),
         Text(
           expired
@@ -460,7 +488,10 @@ class _LegacyQuoteStageState extends State<LegacyQuoteStage> {
           ),
         const SizedBox(height: 12),
         if (checking)
-          Text(t('Confirming your payment…', '결제 확인 중…'), textAlign: TextAlign.center)
+          Text(
+            t('Confirming your payment…', '결제 확인 중…'),
+            textAlign: TextAlign.center,
+          )
         else if (paid)
           Text(
             t(
@@ -506,10 +537,14 @@ class _LegacyQuoteStageState extends State<LegacyQuoteStage> {
 
 /// Where Stripe returns after a payment method that leaves the page (a bank, some 3D Secure):
 /// the client site, which the web view stops at.
-Uri _returnUrl(String tenant) =>
-    clientSite(tenant, '/payments/return');
+Uri _returnUrl(String tenant) => clientSite(tenant, '/payments/return');
 
-String _stripePage(String publishableKey, String clientSecret, String payLabel, String returnUrl) =>
+String _stripePage(
+  String publishableKey,
+  String clientSecret,
+  String payLabel,
+  String returnUrl,
+) =>
     '''<!DOCTYPE html><html><head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
