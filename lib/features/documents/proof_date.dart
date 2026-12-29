@@ -47,7 +47,10 @@ bool sameProofDates(Map<dynamic, dynamic> a, Map<dynamic, dynamic> b) =>
     listEquals(suggestedProofDates(a), suggestedProofDates(b));
 
 /// The ticked dates the file still offers, in its order.
-List<ProofDate> stillOffered(List<ProofDate>? chosen, Map<dynamic, dynamic> draft) => [
+List<ProofDate> stillOffered(
+  List<ProofDate>? chosen,
+  Map<dynamic, dynamic> draft,
+) => [
   for (final date in suggestedProofDates(draft))
     if (chosen?.contains(date) ?? false) date,
 ];
@@ -94,13 +97,13 @@ class ProofDateChoice extends StatelessWidget {
         for (final (i, date) in dates.indexed)
           CheckboxListTile(
             key: ValueKey(
-              i == 0 ? 'proof-date-${draft['id']}' : 'proof-date-${draft['id']}-$i',
+              i == 0
+                  ? 'proof-date-${draft['id']}'
+                  : 'proof-date-${draft['id']}-$i',
             ),
             contentPadding: EdgeInsets.zero,
             title: Text(
-              ko
-                  ? '타임라인에 ${date.date} 추가'
-                  : 'Add ${date.date} to the timeline',
+              ko ? '타임라인에 ${date.date} 추가' : 'Add ${date.date} to the timeline',
             ),
             subtitle: Text(
               '${ko ? '자료에서 찾은 날짜' : 'Date found on proof'} · ${date.purpose}',

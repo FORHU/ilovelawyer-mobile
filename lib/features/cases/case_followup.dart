@@ -1644,7 +1644,9 @@ class _ProofState extends State<CaseProof> {
     final b = Brand.of(context);
     if (finished) {
       // Only what the client said they don't have: one they just haven't added says nothing (api#930).
-      final missing = suggestions.where((s) => s['state'] == 'DISMISSED').length;
+      final missing = suggestions
+          .where((s) => s['state'] == 'DISMISSED')
+          .length;
       final proof = docs.length + drafts.length;
       return _FollowupFrame(
         id: widget.caseId,
