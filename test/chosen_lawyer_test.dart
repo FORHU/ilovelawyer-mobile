@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ilovelawyer_mobile/core/network/api_client.dart';
 import 'package:ilovelawyer_mobile/features/lawyers/chosen_lawyer.dart';
 import 'package:ilovelawyer_mobile/features/lawyers/consultation_request.dart';
 import 'package:ilovelawyer_mobile/l10n/app_localizations.dart';
@@ -249,5 +250,91 @@ void main() {
     expect(lawyers.pending?.id, 'l1');
     expect(lawyers.pending?.caseAreas, ['HOUSING']);
     expect(find.text('New case page'), findsOneWidget);
+  });
+
+  testWidgets('a lawyer only the phone holds goes to the API with the case', (
+    t,
+  ) async {
+    final lawyers = ChosenLawyers();
+    await lawyers.sync('UK/u1');
+    lawyers.choose(kim);
+    lawyers.attach('c1');
+    final chosen = <String?>[];
+    await t.pumpWidget(
+      app(
+        lawyers,
+        ChosenLawyerCard(
+          caseId: 'c1',
+          tenant: 'UK',
+          areas: const ['HOUSING'],
+          ukJurisdiction: 'ENGLAND_WALES',
+          known: true,
+          choose: (id) async => chosen.add(id),
+          onSend: (_) {},
+          onChooseAnother: () {},
+        ),
+      ),
+    );
+    await t.pump();
+    expect(chosen, ['l1']);
+    expect(lawyers.forCase('c1'), isNull);
+  });
+
+  testWidgets('one the API refuses is dropped from the phone too', (t) async {
+    final lawyers = ChosenLawyers();
+    await lawyers.sync('UK/u1');
+    lawyers.choose(kim);
+    lawyers.attach('c1');
+    await t.pumpWidget(
+      app(
+        lawyers,
+        ChosenLawyerCard(
+          caseId: 'c1',
+          tenant: 'UK',
+          areas: const ['HOUSING'],
+          ukJurisdiction: 'ENGLAND_WALES',
+          known: true,
+          choose: (id) async => throw const ApiException(
+            409,
+            'A request is open',
+            code: 'REQUEST_ALREADY_OPEN',
+          ),
+          onSend: (_) {},
+          onChooseAnother: () {},
+        ),
+      ),
+    );
+    await t.pump();
+    expect(lawyers.forCase('c1'), isNull);
+  });
+
+  testWidgets('the API keeps the lawyer: choosing another takes them off', (
+    t,
+  ) async {
+    final lawyers = ChosenLawyers();
+    await lawyers.sync('UK/u1');
+    final chosen = <String?>[];
+    var browsing = false;
+    await t.pumpWidget(
+      app(
+        lawyers,
+        ChosenLawyerCard(
+          caseId: 'c1',
+          tenant: 'UK',
+          areas: const ['HOUSING'],
+          ukJurisdiction: 'ENGLAND_WALES',
+          kept: kim.toJson(),
+          known: true,
+          choose: (id) async => chosen.add(id),
+          onSend: (_) {},
+          onChooseAnother: () => browsing = true,
+        ),
+      ),
+    );
+    expect(find.text('Send your case to Sarah'), findsOneWidget);
+    await t.tap(find.byKey(const Key('chosen-lawyer-another')));
+    await t.pump();
+    expect(chosen, [null]);
+    expect(browsing, isTrue);
   });
 }

@@ -6,6 +6,7 @@ import 'consultation_consent.dart';
 import 'consultation_evidence.dart';
 import 'evidence.dart';
 import 'evidence_file_card.dart';
+import 'legacy_quotes.dart';
 import '../../core/app_socket.dart';
 import '../../design_system/theme.dart';
 import 'package:flutter/material.dart';
@@ -205,9 +206,7 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
             ),
             const SizedBox(height: 6),
             ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: noticeListHeight(context),
-              ),
+              constraints: BoxConstraints(maxHeight: noticeListHeight(context)),
               child: Scrollbar(
                 child: SingleChildScrollView(
                   key: const Key('unreadable-files-list'),
@@ -1324,6 +1323,18 @@ class _ConsultationRequestState extends State<ConsultationRequestPage>
               style: Theme.of(context).textTheme.titleLarge,
             ),
             Text('${status ?? ''}'),
+            // A request from before the direct flow: its quotes, then paying the one accepted.
+            if (usesQuotes(detail) &&
+                (status == 'QUOTED' || status == 'CONFIRMED'))
+              LegacyQuoteStage(
+                detail: detail!,
+                item: item,
+                request: widget.request,
+                tenant: widget.tenant,
+                locked: locked,
+                run: run,
+                onChanged: fetch,
+              ),
             if (renewalGeneration != null && upfront != null) ...[
               Text(
                 t(

@@ -15,6 +15,7 @@ import '../documents/documents_repository.dart';
 import 'chat_attachments.dart';
 import 'unsent_text.dart';
 import 'citation_text.dart';
+import 'off_case_messages.dart';
 import '../voice/live_dictation.dart';
 
 class CaseInterview extends StatefulWidget {
@@ -90,6 +91,9 @@ class _CaseInterviewState extends State<CaseInterview>
   bool stopping = false;
   String? stoppedId;
   ChatAttachments? attachments;
+
+  /// The kept-off message whose "Add to my case" is in flight.
+  String? adding;
 
   /// The intake's questions still to cover (the Overview's "Still needed"), and whether they're
   /// showing as chips.
@@ -198,10 +202,15 @@ class _CaseInterviewState extends State<CaseInterview>
   Future<void> load() async {
     poll?.cancel();
     try {
-      final result = await widget.repo.request('GET', path) as Json;
+      // With what was said here but kept off the case (ilovelawyer-api #908).
+      final result =
+          await widget.repo.request('GET', '$path?account=true') as Json;
       if (!mounted) return;
       setState(() {
-        messages = result['messages'] as List;
+        messages = withOffCase(
+          result['messages'] as List,
+          result['accountMessages'],
+        );
         waiting = result['replying'] == true;
         loading = false;
         failed = false;
@@ -628,9 +637,137 @@ class _CaseInterviewState extends State<CaseInterview>
     }
   }
 
+  /// "Add to my case" under a message kept off it (#927): the API adds it, and the AI reads it into
+  /// the Overview.
+  Future<void> addToCase(Map message) async {
+    final id = message['id'];
+    if (id is! String || sending || waiting || adding != null) return;
+    setState(() => adding = id);
+    try {
+      await widget.repo.request(
+        'POST',
+        '$path/${Uri.encodeComponent(id)}/add',
+        body: {},
+      );
+      if (mounted) await load();
+    } on ApiException catch (e) {
+      // Refused: the API says why, and trying again may not help.
+      if (mounted) {
+        notice(
+          e.statusCode >= 400 && e.statusCode < 500 && e.message.isNotEmpty
+              ? e.message
+              : label(
+                  context,
+                  'Couldn\'t add that to your case. Try again.',
+                  '사건에 추가하지 못했습니다. 다시 시도하세요.',
+                ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        notice(
+          label(
+            context,
+            'Couldn\'t add that to your case. Try again.',
+            '사건에 추가하지 못했습니다. 다시 시도하세요.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => adding = null);
+    }
+  }
+
+  /// Under a message of the client's that no lawyer sees on the case, or sees only a part of: why,
+  /// and a way to add all of it. Its files are the case's own either way.
+  Widget? offCaseNote(BuildContext context, Map m) {
+    final b = Brand.of(context);
+    final why = m['offCaseReason'];
+    final style = TextStyle(fontSize: 12.5, color: b.muted);
+    if (why is! String) {
+      // An API older than this app gives no reason, and has no way to add it.
+      if (m['offCase'] != true) return null;
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          label(context, 'Not added to your case.', '사건에는 추가되지 않았어요.'),
+          textAlign: TextAlign.end,
+          style: style,
+        ),
+      );
+    }
+    final partial = why == 'partial';
+    final leftOut = m['leftOut'];
+    final ids = (m['documentIds'] as List? ?? const []).whereType<String>();
+    final filesStay =
+        !partial &&
+        ids.any((id) => attachments?.names.containsKey(id) ?? false);
+    final (en, ko) = offCaseWhy(why);
+    final words = [
+      label(context, en, ko),
+      if (partial && leftOut is String && leftOut.isNotEmpty)
+        label(context, 'Left out: “$leftOut”', '빠진 내용: “$leftOut”'),
+      if (filesStay)
+        label(
+          context,
+          'The files you sent with it are still in your case.',
+          '함께 보낸 파일은 사건에 그대로 있어요.',
+        ),
+    ].join(' ');
+    final busy = adding == m['id'];
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 4,
+        children: [
+          Text(words, textAlign: TextAlign.end, style: style),
+          if (!partial || leftOut != null)
+            OutlinedButton(
+              key: ValueKey('add-to-case-${m['id']}'),
+              onPressed: sending || waiting || adding != null
+                  ? null
+                  : () => addToCase(m),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(44, 36),
+                shape: const StadiumBorder(),
+                side: BorderSide(color: b.line),
+              ),
+              child: Text(
+                busy
+                    ? label(context, 'Adding…', '추가 중…')
+                    : partial
+                    ? label(context, 'Add all of it', '전체 추가')
+                    : label(context, 'Add to my case', '내 사건에 추가'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget bubble(BuildContext context, Map message) {
     final b = Brand.of(context);
     final mine = message['role'] == 'user';
+    if (isRecordedNote(message)) {
+      // No reply could be written (api #926): only the API's short note that the client's message
+      // was recorded, as a muted line under it. No bubble and no Try again.
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Text(
+            message['text'] as String? ?? '',
+            key: ValueKey('recorded-note-${message['id']}'),
+            textAlign: TextAlign.end,
+            style: TextStyle(fontSize: 12.5, height: 1.45, color: b.muted),
+          ),
+        ),
+      );
+    }
+    final note = mine ? offCaseNote(context, message) : null;
     final body = Container(
       constraints: BoxConstraints(
         maxWidth: MediaQuery.sizeOf(context).width * (mine ? .78 : .74),
@@ -681,6 +818,7 @@ class _CaseInterviewState extends State<CaseInterview>
               ids: [...(message['documentIds'] as List).whereType<String>()],
               names: attachments?.names ?? const {},
             ),
+          ?note,
           if (failed)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -784,7 +922,9 @@ class _CaseInterviewState extends State<CaseInterview>
   /// lawyer offer (on sites whose lawyers take requests), then its suggested replies.
   List<Widget> suggestions(BuildContext context) {
     final last = messages.whereType<Map>().lastOrNull;
-    if (last == null || last['role'] != 'ai') return const [];
+    if (last == null || last['role'] != 'ai' || isRecordedNote(last)) {
+      return const [];
+    }
     final options = ((last['suggestions'] as List?) ?? const [])
         .whereType<String>()
         .where((o) => o.trim().isNotEmpty)

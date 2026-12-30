@@ -55,6 +55,51 @@ AttachmentStatus statusOf(Object? status) => switch (status) {
   _ => AttachmentStatus.reading,
 };
 
+/// The file types the app offers for a case, as the web's DOCUMENT_ACCEPT: the API may take
+/// fewer (GET /client/limits), never more.
+const offeredExtensions = [
+  'pdf',
+  'doc',
+  'docx',
+  'xlsx',
+  'txt',
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'heic',
+  'mp3',
+  'm4a',
+  'wav',
+  'mp4',
+  'webm',
+];
+
+String _extensionOf(String name) {
+  final dot = name.lastIndexOf('.');
+  return dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
+}
+
+/// "PDF, DOC or PNG", in the app's language.
+String fileTypesList(List<String> types, {required bool korean}) {
+  final upper = [for (final t in types) t.toUpperCase()];
+  if (upper.length < 2) return upper.join();
+  final list = upper.sublist(0, upper.length - 1).join(', ');
+  return korean ? '$list 또는 ${upper.last}' : '$list or ${upper.last}';
+}
+
+/// Why a file was turned away, as the web's refusedMessage.
+String refusedFileMessage(
+  String name,
+  List<String> types, {
+  required bool korean,
+}) {
+  final list = fileTypesList(types, korean: korean);
+  return korean
+      ? '$name은(는) 읽을 수 없는 형식입니다. $list 형식만 올릴 수 있습니다.'
+      : '$name isn\'t a type we can read. We accept $list.';
+}
+
 class ChatAttachments extends ChangeNotifier {
   ChatAttachments({
     required this.caseId,
@@ -91,6 +136,45 @@ class ChatAttachments extends ChangeNotifier {
 
   void _changed() {
     if (!_disposed) notifyListeners();
+  }
+
+  Future<List<String>>? _types;
+
+  /// The types this case takes: the app's, as far as the API accepts them. Read once; when the
+  /// API can't say, the app's own (the API still checks).
+  Future<List<String>> types() =>
+      _types ??= request('GET', '/client/limits').then(
+        (v) {
+          final list = v is Map && v['upload'] is Map
+              ? v['upload']['extensions']
+              : null;
+          if (list is! List) return offeredExtensions;
+          final taken = {
+            ...list.whereType<String>().map((e) => e.toLowerCase()),
+          };
+          return [
+            for (final e in offeredExtensions)
+              if (taken.contains(e)) e,
+          ];
+        },
+        onError: (_) {
+          _types = null;
+          return offeredExtensions;
+        },
+      );
+
+  /// Splits picked files into those the case takes and the names of those it won't, so a file
+  /// is turned away before it uploads, as the Documents tab and the web's Interview do.
+  Future<({List<XFile> accepted, List<String> refused})> checkTypes(
+    List<XFile> files,
+  ) async {
+    final allowed = await types();
+    final accepted = <XFile>[];
+    final refused = <XFile>[];
+    for (final f in files) {
+      (allowed.contains(_extensionOf(f.name)) ? accepted : refused).add(f);
+    }
+    return (accepted: accepted, refused: [for (final f in refused) f.name]);
   }
 
   /// Uploads [files] (as many as there's room for); returns how many were left out.
@@ -302,7 +386,26 @@ Future<void> showAttachSheet(
   );
   if (choice == null || !context.mounted) return;
   if (choice is AttachSource) {
-    final files = await pickFiles(choice);
+    final picked = await pickFiles(choice);
+    if (picked.isEmpty) return;
+    final checked = await attachments.checkTypes(picked);
+    if (checked.refused.isNotEmpty && context.mounted) {
+      final allowed = await attachments.types();
+      if (context.mounted) {
+        final ko = korean(context);
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              [
+                for (final name in checked.refused)
+                  refusedFileMessage(name, allowed, korean: ko),
+              ].join(' '),
+            ),
+          ),
+        );
+      }
+    }
+    final files = checked.accepted;
     if (files.isEmpty) return;
     final left = await attachments.addFiles(files);
     if (left > 0) messenger.showSnackBar(SnackBar(content: Text(capText)));

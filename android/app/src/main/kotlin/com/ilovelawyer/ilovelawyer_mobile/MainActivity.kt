@@ -1,6 +1,10 @@
 ﻿package com.ilovelawyer.ilovelawyer_mobile
 
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -27,6 +31,33 @@ class MainActivity : FlutterActivity() {
     private lateinit var messenger: BinaryMessenger
     private var pending: Export? = null
     private val saveRequest = 0x4e31
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        createPushChannels()
+    }
+
+    /** The channels ilovelawyer-api's pushes name (PushSvc channelFor): account notices, and
+     * everything about a case. The client can turn either off in the phone's settings. */
+    private fun createPushChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val korean = resources.configuration.locales[0].language == "ko"
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannels(
+            listOf(
+                NotificationChannel(
+                    "case_updates",
+                    if (korean) "사건 업데이트" else "Case updates",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ),
+                NotificationChannel(
+                    "account",
+                    if (korean) "계정" else "Account",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ),
+            ),
+        )
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

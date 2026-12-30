@@ -90,7 +90,7 @@ class _AddProofState extends State<AddProofSheet> {
   final savedNotes = <String, String>{};
   List<Map<String, dynamic>> drafts = [];
   final dictatedRevisions = <String, int>{};
-  final dates = <String, ProofDate?>{};
+  final dates = <String, List<ProofDate>>{};
   Timer? nextPoll;
   int pollsLeft = 8;
   int revision = 0;
@@ -161,18 +161,25 @@ class _AddProofState extends State<AddProofSheet> {
     if (!mounted || revisionAtStart != revision) return;
     setState(() {
       drafts = rows.cast<Map<String, dynamic>>().toList();
-      dates.removeWhere(
-        (id, choice) => !drafts.any(
-          (d) => d['id'] == id && suggestedProofDate(d) == choice,
-        ),
-      );
+      // Only the ticks the files still offer stay.
+      for (final id in [...dates.keys]) {
+        final draft = drafts.where((d) => d['id'] == id).firstOrNull;
+        final kept = draft == null
+            ? const <ProofDate>[]
+            : stillOffered(dates[id], draft);
+        if (kept.isEmpty) {
+          dates.remove(id);
+        } else {
+          dates[id] = kept;
+        }
+      }
     });
     scheduleRefresh();
   }
 
   void scheduleRefresh() {
     nextPoll?.cancel();
-    if (pollsLeft <= 0 || !drafts.any((d) => d['dateSuggestion'] == null)) {
+    if (pollsLeft <= 0 || !drafts.any((d) => suggestedProofDates(d).isEmpty)) {
       return;
     }
     nextPoll = Timer(const Duration(seconds: 4), () async {

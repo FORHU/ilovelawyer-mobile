@@ -63,7 +63,7 @@ class FakeCase {
       });
       return {'messageId': 'm'};
     }
-    if (path.endsWith('/messages')) {
+    if (path.endsWith('/messages?account=true')) {
       return {'replying': false, 'messages': messages};
     }
     if (path.endsWith('/questions')) return null;
@@ -261,19 +261,43 @@ void main() {
     });
   });
 
+  testWidgets(
+    'a file of a type the case can’t take is turned away before it uploads',
+    (tester) async {
+      final api = FakeCase()..startStatus = 'READY';
+      await pump(tester, api, pick: (_) => [file('clip.mov'), file('ok.pdf')]);
+      await attachFiles(tester);
+      expect(
+        find.textContaining(
+          'clip.mov isn\'t a type we can read. We accept PDF,',
+        ),
+        findsOneWidget,
+      );
+      expect([for (final d in api.docs) d['name']], ['ok.pdf']);
+      // The notice sits over the message box until it goes.
+      ScaffoldMessenger.of(
+        tester.element(find.byType(TextField)),
+      ).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'See attached');
+      await tap(tester, key('chat-send'));
+      expect(api.lastSent()!['documentIds'], ['doc-1']);
+    },
+  );
+
   testWidgets('a failed upload shows, and is removed before sending', (
     tester,
   ) async {
     final api = FakeCase()
       ..startStatus = 'READY'
-      ..failing.add('huge.mov');
-    await pump(tester, api, pick: (_) => [file('huge.mov'), file('ok.pdf')]);
+      ..failing.add('huge.mp4');
+    await pump(tester, api, pick: (_) => [file('huge.mp4'), file('ok.pdf')]);
     await attachFiles(tester);
-    expect(find.text('Couldn’t upload huge.mov'), findsOneWidget);
+    expect(find.text('Couldn’t upload huge.mp4'), findsOneWidget);
     // A failed file doesn't hold the message back, and isn't sent.
     expect(sendEnabled(tester), isTrue);
     await tap(tester, valueKey('attachment-remove-0'));
-    expect(find.text('Couldn’t upload huge.mov'), findsNothing);
+    expect(find.text('Couldn’t upload huge.mp4'), findsNothing);
     await tester.enterText(find.byType(TextField), 'See attached');
     await tap(tester, key('chat-send'));
     expect(api.lastSent()!['documentIds'], ['doc-1']);

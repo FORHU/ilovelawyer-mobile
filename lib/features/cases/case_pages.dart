@@ -737,6 +737,8 @@ class _MyCasesState extends State<MyCases> {
                           c.title,
                           c.notes,
                           ...c.areas,
+                          // The other side, entered or named by the overview (#928).
+                          ...c.otherPartyNames,
                         ].any((value) => value.toLowerCase().contains(query)),
                       )
                       .toList();
@@ -1232,6 +1234,8 @@ class _OverviewTabState extends State<_OverviewTab> {
           onOpenChat: () => context.go(path),
           onOpenDocument: (doc, name) =>
               _openOriginal(context, docs, id, doc, name),
+          // A finished translation can have changed the case's title too.
+          onTranslated: repo.refresh,
           // The timeline the client keeps, with the intake's events to suggest.
           timeline: (generated) => CaseTimeline(
             api: TimelineApi(repo.request),
@@ -1260,12 +1264,17 @@ class _OverviewTabState extends State<_OverviewTab> {
           ),
         ),
       // A lawyer chosen before the case existed (Find a lawyer first).
-      if (ChosenLawyerScope.maybeOf(context)?.forCase(id) != null)
+      if (c.chosenLawyer != null ||
+          ChosenLawyerScope.maybeOf(context)?.forCase(id) != null)
         ChosenLawyerCard(
           caseId: id,
           tenant: tenant,
           areas: c.areaCodes,
           ukJurisdiction: c.ukJurisdiction,
+          // Kept with the case by the API, not only on this phone (web f6ee831).
+          kept: c.chosenLawyer,
+          known: c.chosenLawyerKnown,
+          choose: (lawyerId) => repo.chooseLawyer(id, lawyerId),
           onSend: (lawyer) => Navigator.push(
             context,
             MaterialPageRoute(

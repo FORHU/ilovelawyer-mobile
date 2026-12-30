@@ -33,9 +33,11 @@ import '../features/session/session_controller.dart';
 import '../features/session/session_sign_in_page.dart';
 import '../features/notices/approval_alerts.dart';
 import '../features/notices/client_notices.dart';
+import '../features/notices/push_notifications.dart';
 import '../features/support/support_engine.dart';
 import '../features/tour/client_tour.dart';
 import '../core/app_socket.dart';
+import '../core/network/api_client.dart';
 import '../features/voice/live_dictation.dart';
 import '../features/support/support_page.dart';
 
@@ -214,6 +216,8 @@ class _ClientAppState extends State<ClientApp> {
   }
 
   Future<void> leaveAccount() async {
+    // While the session can still ask: this phone stops getting this client's notifications.
+    await push?.signOut();
     final cleanup = session.signOut();
     router.go('/');
     await cleanup;
@@ -251,7 +255,13 @@ class _ClientAppState extends State<ClientApp> {
   void initState() {
     super.initState();
     session = widget.session ?? SessionController.production();
+    ApiClient.appLanguage = (tenant) =>
+        tenant == 'KR' ? nativePreferences.koreanLocale.languageCode : 'en';
+    // Taken before the saved language is read back, so a KR client who chose English gets the
+    // cases read again once it is (the first ones may have gone out in Korean).
+    askedLanguage = nativePreferences.koreanLocale.languageCode;
     nativePreferences.restore();
+    nativePreferences.addListener(languageSwitched);
     approvalAlerts = ApprovalAlerts(session.request);
     session.addListener(checkAccount);
     checkAccount();
@@ -291,6 +301,7 @@ class _ClientAppState extends State<ClientApp> {
     );
     graphs = GraphRepository(session.request);
     graphTabs = GraphAvailability(graphs);
+    if (native && !kIsWeb) unawaited(startPush());
     if (native) session.restore();
     live?.sync();
     router = GoRouter(
@@ -797,9 +808,59 @@ class _ClientAppState extends State<ClientApp> {
     );
   }
 
+  /// The language last asked of the API, so a theme change doesn't reload the cases.
+  late String askedLanguage;
+
+  /// After the language switch (KR): the case list, case page and Overview are read again, since
+  /// the API answers them in the app's language.
+  void languageSwitched() {
+    final language = nativePreferences.koreanLocale.languageCode;
+    if (language == askedLanguage) return;
+    askedLanguage = language;
+    cases.refresh();
+  }
+
+  /// Push notifications, when this build has Firebase (see push_notifications.dart).
+  PushRegistrar? push;
+
+  /// Bumped when a push says the market's notices changed.
+  final noticesChanged = ValueNotifier(0);
+
+  Future<void> startPush() async {
+    final messaging = await FirebasePushMessaging.start();
+    if (messaging == null || !mounted) return;
+    final registrar = PushRegistrar(
+      messaging: messaging,
+      request: session.request,
+      account: () =>
+          session.signedIn &&
+              session.tenantCode != null &&
+              session.userId != null
+          ? (session.tenantCode!, session.userId!)
+          : null,
+      locale: () => session.tenantCode == 'KR'
+          ? nativePreferences.koreanLocale.languageCode
+          : 'en',
+      // The app has no notifications page: the bell is on the cases.
+      onOpen: (link) =>
+          router.go(link.startsWith('/notifications') ? '/cases' : link),
+      onNoticesChanged: (_) => noticesChanged.value++,
+      onNotification: () => unawaited(approvalAlerts.refresh()),
+    );
+    push = registrar;
+    session.addListener(registrar.sync);
+    await registrar.start();
+  }
+
   @override
   void dispose() {
+    if (push case final registrar?) {
+      session.removeListener(registrar.sync);
+      registrar.dispose();
+    }
+    noticesChanged.dispose();
     clearIntake();
+    nativePreferences.removeListener(languageSwitched);
     session.removeListener(checkAccount);
     approvalAlerts.dispose();
     caseDrafts.dispose();
@@ -839,6 +900,7 @@ class _ClientAppState extends State<ClientApp> {
             builder: (context, child) {
               final notices = ClientNotices(
                 session: session,
+                recheck: noticesChanged,
                 openPath: (path) => router.push(path),
                 child: child ?? const SizedBox.shrink(),
               );

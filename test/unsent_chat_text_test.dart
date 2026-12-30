@@ -24,7 +24,8 @@ void main() {
     tester,
   ) async {
     Future<dynamic> request(String method, String path, {Object? body}) async {
-      if (method == 'GET' && path == '/client/cases/case-1/messages') {
+      if (method == 'GET' &&
+          path == '/client/cases/case-1/messages?account=true') {
         return {'replying': false, 'messages': []};
       }
       throw StateError('No request expected: $method $path');

@@ -35,7 +35,7 @@
           "title": "사건 및 결제",
           "blocks": [
             "사건은 무료로 만들 수 있습니다. 사건에 관해 AI에게 질문하는 것도 무료입니다. 모든 이용자가 원활하게 서비스를 이용할 수 있도록 짧은 시간에 보낼 수 있는 메시지 수를 일시적으로 제한할 수 있습니다. 서류 첨부와 변호사 요청은 무료입니다.",
-            "이전에 구매한 크레딧은 구매한 사건에 속합니다. 해당 구매에는 환불 정책, 제9조 및 소비자 관련 법령에 따른 이용자의 권리가 계속 적용됩니다."
+            "이전에 구매한 크레딧은 구매한 사건에 속합니다. 해당 구매에는 환불 정책, 이 약관의 '이용 정지 및 계정 해지' 조항 및 소비자 관련 법령에 따른 이용자의 권리가 계속 적용됩니다."
           ]
         },
         {
@@ -78,7 +78,7 @@
           "title": "이용 정지 및 계정 해지",
           "blocks": [
             "이용자는 계정 설정에서 계정 해지를 요청할 수 있습니다. 진행 중인 변호사 요청이 있으면 먼저 취소하거나 종료해야 합니다. 해지를 요청하면 30일의 유예 기간이 시작되며, 그 기간 안에 다시 로그인하면 해지가 취소됩니다. 회사는 이 약관을 위반한 계정을 정지하거나 해지할 수 있으며, 가능한 경우 먼저 그 이유를 알려 드립니다.",
-            "유예 기간이 지나면 해지가 확정되고, 제7조에 따라 남는 정보를 제외하고 사건과 서류를 삭제합니다.",
+            "유예 기간이 지나면 해지가 확정되고, '서류와 개인정보' 조항에 따라 남는 정보를 제외하고 사건과 서류를 삭제합니다.",
             "해지가 확정되면 유료로 구매한 미사용 크레딧은 환불 정책에 따라 실제 결제한 금액을 기준으로 계산해 결제한 수단으로 자동 환불합니다. 사건에 무료로 포함된 크레딧은 환불되지 않습니다. 유예 기간 중 해지를 취소하면 크레딧은 그대로 남습니다. 구매 후 7일 이내의 청약철회는 해지와 관계없이 환불 정책에 따라 처리됩니다.",
             "회사가 약관 위반을 이유로 계정을 해지하는 경우에도 유료로 구매한 미사용 크레딧은 같은 기준으로 환불합니다. 다만 부정 결제나 결제 분쟁과 관련된 금액은 따로 확인합니다."
           ]
@@ -251,7 +251,7 @@
         {
           "title": "What ilovelawyer Is",
           "blocks": [
-            "ilovelawyer helps you understand a legal problem. Its AI organises the facts and documents you give it and gives general legal information, not legal advice about your case. You can ask a registered solicitor to take a look.",
+            "ilovelawyer helps you understand a legal problem. Its AI organises the facts and documents you give it and gives general legal information, not legal advice about your case. You can ask a lawyer registered with the Korean Bar Association to take a look.",
             "The AI's answers are legal information, not legal advice, and they can be wrong or incomplete. Using the Platform does not create a lawyer-client relationship. That relationship starts only when a lawyer accepts your request and agrees the terms of their help with you.",
             "If you face a deadline, a hearing, or a risk to your safety, contact a lawyer or the proper authorities directly. Don't wait for an answer here."
           ]
@@ -272,7 +272,7 @@
           "title": "Cases and Payment",
           "blocks": [
             "Creating a case is free. Asking the AI about your case is also free. To keep the service running smoothly for everyone, we may briefly limit how many messages you can send in a short time. Attaching documents and requesting a lawyer are free.",
-            "Previously purchased credits remain tied to the case they were bought for. The Refunds Policy, Section 09 and your rights under consumer law continue to apply to those purchases."
+            "Previously purchased credits remain tied to the case they were bought for. The Refunds Policy, the section of these Terms on suspension and closing your account, and your rights under consumer law continue to apply to those purchases."
           ]
         },
         {
@@ -315,7 +315,7 @@
           "title": "Suspension and Closing Your Account",
           "blocks": [
             "You can ask to close your account from your account settings. Any open lawyer request must be withdrawn or ended first. Closing starts a 30-day grace period, and signing in again during it cancels the closure. We may suspend or close an account that breaks these Terms. Where we can, we will tell you why first.",
-            "When the grace period ends, the closure is final and we delete the account's cases and documents, except for what Section 07 says may remain.",
+            "When the grace period ends, the closure is final and we delete the account's cases and documents, except for what the section on your documents and privacy says may remain.",
             "When the closure is final, we automatically refund your unused paid credits to your original payment method, based on the amount you actually paid, as the Refunds Policy explains. Credits included free with a case aren't refunded. If you cancel the closure during the grace period, your credits stay. A cancellation within 7 days of purchase is handled under the Refunds Policy whether or not you close your account.",
             "If we close an account because it broke these Terms, we still refund its unused paid credits on the same basis. Amounts linked to fraudulent payments or payment disputes are reviewed separately."
           ]
@@ -476,7 +476,7 @@
   "UK-en": {
     "terms": {
       "title": "Terms of Service",
-      "updated": "Effective Date: October 20, 2026. Governing law: England and Wales.",
+      "updated": "Effective Date: 20 October 2026. Governing law: England and Wales.",
       "sections": [
         {
           "title": "Acceptance of Terms",
@@ -509,7 +509,7 @@
           "title": "Cases and Payment",
           "blocks": [
             "Creating a case is free, and so is asking the AI about it. To keep the service running smoothly for everyone, we may briefly limit how many messages you can send in a short time. Attaching documents and requesting a lawyer are free too.",
-            "If you bought chat credits in the past, the Refunds Policy and your rights under consumer law continue to apply to that purchase."
+            "If you bought AI credits in the past, the Refunds Policy and your rights under consumer law continue to apply to that purchase."
           ]
         },
         {
@@ -531,7 +531,7 @@
           "title": "Your Documents and Privacy",
           "blocks": [
             "You keep ownership of everything you upload. You give us permission to store and process it only to run the Platform for you, including the AI processing described above.",
-            "Only upload documents you have the right to share. You can delete a case and its documents at any time. Our Privacy Notice explains what we collect, how long we keep it, and your rights."
+            "Only upload documents you have the right to share. You can delete a case and its documents at any time. Our Privacy Policy explains what we collect, how long we keep it, and your rights."
           ]
         },
         {
@@ -550,7 +550,7 @@
           "title": "Suspension and Closing Your Account",
           "blocks": [
             "You can close your account at any time from your account settings. We may suspend or close an account that breaks these Terms. Where we can, we will tell you why first.",
-            "When an account closes, we delete its cases and documents after the grace period described in the Privacy Notice, except for records the law requires us to keep."
+            "When an account closes, we delete its cases and documents after the grace period described in the Privacy Policy, except for records the law requires us to keep."
           ]
         },
         {
@@ -612,8 +612,8 @@
     },
     "refunds": {
       "title": "Refunds Policy",
-      "updated": "Last updated: [date]",
-      "description": "When and how ilovelawyer refunds chat credits bought in the past.",
+      "updated": "Last updated: 28 December 2026",
+      "description": "When and how ilovelawyer refunds AI credits bought in the past, and where to complain anywhere in the UK.",
       "sections": [
         {
           "title": "1. Who this covers",
@@ -630,37 +630,37 @@
         {
           "title": "3. If you have already started using the service",
           "blocks": [
-            "You can ask us to start the service straight away. If you then cancel within the 14 days, we may keep a fair amount for what you have already used, and we will refund the rest. [DECISION: define the amount. Typical option: refund the amount paid minus the value of AI credits already used.]"
+            "You can ask us to start the service straight away. If you then cancel within the 14 days, we will keep only the part of the price that covers what you used up to the moment you told us you were cancelling, and refund the rest."
           ]
         },
         {
           "title": "4. AI credits bought in the past",
           "blocks": [
-            "Unused credits can be refunded within 14 days of purchase. Credits that have been used cannot be refunded. [DECISION: whether credits expire and when.]"
+            "Unused credits can be refunded within 14 days of purchase. Credits that have been used cannot be refunded. Credits don't expire."
           ]
         },
         {
           "title": "5. Paying your solicitor",
           "blocks": [
-            "You pay your solicitor directly. Contact your solicitor about a refund of legal fees. If you need help with an earlier payment collected by ilovelawyer, contact our support team."
+            "You pay your solicitor directly. Contact your solicitor about a refund of legal fees. For help with any other past payment to ilovelawyer, email ilovelawyer@forhu.ai."
           ]
         },
         {
           "title": "6. If something went wrong",
           "blocks": [
-            "If the service was faulty, or was not as described, tell us at ilovelawyer@forhu.ai within [30] days and we will review it and, where fair, refund you."
+            "If the service was faulty, or was not as described, tell us at ilovelawyer@forhu.ai and we will review it and, where fair, refund you. This policy doesn't affect your legal rights under the Consumer Rights Act 2015."
           ]
         },
         {
           "title": "7. How refunds are paid",
           "blocks": [
-            "Refunds go back to the original payment method within [14] days of us agreeing the refund."
+            "Refunds go back to the original payment method without undue delay, and within 14 days of you telling us you are cancelling. For any other refund, the 14 days run from the day we agree it."
           ]
         },
         {
           "title": "8. Complaints",
           "blocks": [
-            "If you are unhappy with how we handled your refund, contact ilovelawyer@forhu.ai. You can also use [ADR scheme, if any]. Complaints about a solicitor's service go to the solicitor first, and then to the Legal Ombudsman."
+            "If you are unhappy with how we handled your refund, contact ilovelawyer@forhu.ai. We don't use an alternative dispute resolution (ADR) scheme. Complaints about a solicitor's service go to the solicitor first. If you are still unhappy, you can then go to the body for the part of the UK where your solicitor practises: the Legal Ombudsman in England and Wales, the Scottish Legal Complaints Commission in Scotland, or the Law Society of Northern Ireland in Northern Ireland."
           ]
         }
       ]
@@ -681,7 +681,7 @@
         {
           "title": "What ilovelawyer Is",
           "blocks": [
-            "ilovelawyer helps you understand a legal problem. Its AI organises the facts and documents you give it and gives general legal information, not legal advice about your case. You can ask a registered solicitor to take a look.",
+            "ilovelawyer helps you understand a legal problem. Its AI organises the facts and documents you give it and gives general legal information, not legal advice about your case. You can ask a verified lawyer to take a look.",
             "The AI's answers are legal information, not legal advice, and they can be wrong or incomplete. Using the Platform does not create a lawyer-client relationship. That relationship starts only when a lawyer accepts your request and agrees the terms of their help with you.",
             "If you face a deadline, a hearing, or a risk to your safety, contact a lawyer or the proper authorities directly. Don't wait for an answer here."
           ]
@@ -702,7 +702,7 @@
           "title": "Cases and Payment",
           "blocks": [
             "Creating a case is free, and so is asking the AI about it. To keep the service running smoothly for everyone, we may briefly limit how many messages you can send in a short time. Attaching documents and requesting a lawyer are free too.",
-            "If you bought chat credits in the past, the Refunds Policy and your rights under consumer law continue to apply to that purchase."
+            "If you bought AI credits in the past, the Refunds Policy and your rights under consumer law continue to apply to that purchase."
           ]
         },
         {
@@ -724,7 +724,7 @@
           "title": "Your Documents and Privacy",
           "blocks": [
             "You keep ownership of everything you upload. You give us permission to store and process it only to run the Platform for you, including the AI processing described above.",
-            "Only upload documents you have the right to share. You can delete a case and its documents at any time. Our Privacy Notice explains what we collect, how long we keep it, and your rights."
+            "Only upload documents you have the right to share. You can delete a case and its documents at any time. Our Privacy Policy explains what we collect, how long we keep it, and your rights."
           ]
         },
         {
@@ -743,7 +743,7 @@
           "title": "Suspension and Closing Your Account",
           "blocks": [
             "You can close your account at any time from your account settings. We may suspend or close an account that breaks these Terms. Where we can, we will tell you why first.",
-            "When an account closes, we delete its cases and documents after the grace period described in the Privacy Notice, except for records the law requires us to keep."
+            "When an account closes, we delete its cases and documents after the grace period described in the Privacy Policy, except for records the law requires us to keep."
           ]
         },
         {
@@ -764,7 +764,7 @@
         {
           "title": "Using the Philippine workspace",
           "blocks": [
-            "This interim notice covers the Philippine client site. You can create an account, organise a case, upload documents and contact support. Lawyer requests and the intake chat are closed on this site."
+            "This interim notice covers the Philippine client site. You can create an account, organise a case, upload documents and contact support. With your AI processing consent, intake can organise your account and relevant document text into a case brief. You can correct it in chat. Lawyer requests are closed on this site."
           ]
         },
         {
@@ -820,55 +820,51 @@
     },
     "refunds": {
       "title": "Refunds Policy",
-      "updated": "Last updated: [date]",
-      "description": "When and how ilovelawyer refunds chat credits bought in the past.",
+      "updated": "Last updated: 28 December 2026",
+      "description": "When and how ilovelawyer Philippines refunds AI credits bought in the past, and where to raise a complaint.",
       "sections": [
         {
-          "title": "1. Who this covers",
+          "title": "1. What this covers",
           "blocks": [
-            "Creating a case and requesting a solicitor are free. ilovelawyer no longer sells AI credits: this policy covers AI credits bought in the past. You pay your solicitor directly for their services."
+            "Creating a case is free. ilovelawyer no longer sells AI credits: this policy covers AI credits bought in the past.",
+            "If you agree a fee with a lawyer, that fee falls under your own agreement with the lawyer and is not covered by this policy."
           ]
         },
         {
-          "title": "2. Your right to cancel (14 days)",
+          "title": "2. AI credits bought in the past",
           "blocks": [
-            "If you are a consumer, you can cancel your purchase within 14 days of buying it, without giving a reason. To cancel, email ilovelawyer@forhu.ai with your name and the email on your account."
+            "Unused credits can be refunded within 14 days of purchase. Credits that have been used cannot be refunded. Credits don't expire."
           ]
         },
         {
-          "title": "3. If you have already started using the service",
+          "title": "3. How to ask for a refund",
           "blocks": [
-            "You can ask us to start the service straight away. If you then cancel within the 14 days, we may keep a fair amount for what you have already used, and we will refund the rest. [DECISION: define the amount. Typical option: refund the amount paid minus the value of AI credits already used.]"
+            "Email ilovelawyer@forhu.ai with your name, the email on your account and the purchase you are asking about."
           ]
         },
         {
-          "title": "4. AI credits bought in the past",
+          "title": "4. If something went wrong",
           "blocks": [
-            "Unused credits can be refunded within 14 days of purchase. Credits that have been used cannot be refunded. [DECISION: whether credits expire and when.]"
+            "If the service was faulty, or was not as described, tell us at ilovelawyer@forhu.ai and we will review it and, where fair, refund you. This policy doesn't affect your rights under Philippine law, including the Consumer Act of the Philippines (Republic Act No. 7394)."
           ]
         },
         {
-          "title": "5. Paying your solicitor",
+          "title": "5. How refunds are paid",
           "blocks": [
-            "You pay your solicitor directly. Contact your solicitor about a refund of legal fees. If you need help with an earlier payment collected by ilovelawyer, contact our support team."
+            "Refunds go back to the original payment method without undue delay, and within 14 days of the day we agree the refund."
           ]
         },
         {
-          "title": "6. If something went wrong",
+          "title": "6. Complaints",
           "blocks": [
-            "If the service was faulty, or was not as described, tell us at ilovelawyer@forhu.ai within [30] days and we will review it and, where fair, refund you."
+            "If you are unhappy with how we handled your refund, contact ilovelawyer@forhu.ai. You can also file a complaint with the Department of Trade and Industry (DTI).",
+            "Complaints about a lawyer's service go to that lawyer first. You can also bring them to the Integrated Bar of the Philippines."
           ]
         },
         {
-          "title": "7. How refunds are paid",
+          "title": "7. Who we are",
           "blocks": [
-            "Refunds go back to the original payment method within [14] days of us agreeing the refund."
-          ]
-        },
-        {
-          "title": "8. Complaints",
-          "blocks": [
-            "If you are unhappy with how we handled your refund, contact ilovelawyer@forhu.ai. You can also use [ADR scheme, if any]. Complaints about a solicitor's service go to the solicitor first, and then to the Legal Ombudsman."
+            "ilovelawyer is operated by FORHU Inc., a Delaware corporation (File No. 10371682). Representative: Jungkwan Shin. Address: 30 Wall Street, 8th Floor, New York, NY 10005, USA. Contact: ilovelawyer@forhu.ai."
           ]
         }
       ]
