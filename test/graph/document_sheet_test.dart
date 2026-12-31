@@ -81,7 +81,7 @@ void main() {
     expect(find.textContaining('PDF · 4 pages · Uploaded'), findsOneWidget);
     expect(find.text('Group: Tenancy'), findsOneWidget);
     expect(find.text('Deposit receipt.jpg'), findsOneWidget);
-    expect(find.text('Shared names'), findsOneWidget);
+    expect(find.text('Shared details'), findsOneWidget);
     expect(find.text('Both mention Maria Santos'), findsOneWidget);
     final semantics = tester.ensureSemantics();
     expect(find.bySemanticsLabel('Link strength 70%'), findsOneWidget);

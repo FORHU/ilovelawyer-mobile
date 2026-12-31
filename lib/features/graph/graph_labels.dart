@@ -140,11 +140,12 @@ String linkKindLabel(BuildContext context, LinkKind kind) => switch (kind) {
     '이메일 대화',
     'Email thread',
   ),
+  // Names, amounts, dates or IDs both files mention (#929: a payment's amount read "Shared names").
   LinkKind.sharesEntity => words(
     context,
-    'Shared names',
-    '공통 이름',
-    'Parehong pangalan',
+    'Shared details',
+    '공통 정보',
+    'Parehong detalye',
   ),
   LinkKind.references => words(context, 'Reference', '참조', 'Pagbanggit'),
   LinkKind.sameEvent => words(

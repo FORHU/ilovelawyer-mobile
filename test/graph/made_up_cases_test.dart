@@ -39,7 +39,7 @@ void main() {
       'Another version',
       'Similar',
       'Email thread',
-      'Shared names',
+      'Shared details',
       'Reference',
       'Same event',
     ];
