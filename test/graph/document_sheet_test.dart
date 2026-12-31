@@ -232,7 +232,7 @@ void main() {
       await tapDot(tester, 'd1');
       expect(find.text('Buksan ang dokumento'), findsOneWidget);
       expect(find.text('Pangkat: Tenancy'), findsOneWidget);
-      expect(find.text('Parehong pangalan'), findsOneWidget);
+      expect(find.text('Parehong detalye'), findsOneWidget);
       expect(
         find.text('Parehong binabanggit ang Maria Santos'),
         findsOneWidget,
