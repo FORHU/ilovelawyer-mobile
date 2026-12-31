@@ -81,7 +81,7 @@ void main() {
     expect(find.textContaining('PDF · 4 pages · Uploaded'), findsOneWidget);
     expect(find.text('Group: Tenancy'), findsOneWidget);
     expect(find.text('Deposit receipt.jpg'), findsOneWidget);
-    expect(find.text('Shared names'), findsOneWidget);
+    expect(find.text('Shared details'), findsOneWidget);
     expect(find.text('Both mention Maria Santos'), findsOneWidget);
     final semantics = tester.ensureSemantics();
     expect(find.bySemanticsLabel('Link strength 70%'), findsOneWidget);
@@ -232,7 +232,7 @@ void main() {
       await tapDot(tester, 'd1');
       expect(find.text('Buksan ang dokumento'), findsOneWidget);
       expect(find.text('Pangkat: Tenancy'), findsOneWidget);
-      expect(find.text('Parehong pangalan'), findsOneWidget);
+      expect(find.text('Parehong detalye'), findsOneWidget);
       expect(
         find.text('Parehong binabanggit ang Maria Santos'),
         findsOneWidget,
